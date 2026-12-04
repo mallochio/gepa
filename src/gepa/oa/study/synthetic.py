@@ -51,6 +51,9 @@ class Rung:
             ``n_clusters``. Set equal to ``n_items`` for an unclustered,
             paired-only design.
         cost: Abstract compute cost, used only for the affordability gate.
+        role: ``"screen"`` is the first effect-size filter, ``"scale"`` checks
+            that the effect remains positive at a larger scale without
+            re-testing the same null, and ``"confirm"`` makes the claim.
     """
 
     label: str
@@ -58,10 +61,13 @@ class Rung:
     n_items: int
     n_clusters: int
     cost: float
+    role: str = "screen"
 
     def __post_init__(self) -> None:
         if not self.label:
             raise ValueError("rung label must not be empty")
+        if self.role not in {"screen", "scale", "confirm"}:
+            raise ValueError(f"role must be screen, scale, or confirm, got {self.role!r}")
         if self.scale <= 0:
             raise ValueError(f"scale must be positive, got {self.scale}")
         if self.n_items < 2:
