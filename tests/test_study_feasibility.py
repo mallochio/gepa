@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from gepa.oa.study.feasibility import (
+    DEFAULT_CONFIRM_SEEDS,
+    DEFAULT_SCREEN_SEEDS,
     SD_RATIOS,
     SEED_COUNTS,
     format_cells,
@@ -56,11 +58,20 @@ def test_six_seed_high_noise_cell_is_unaffordable() -> None:
     assert "power" in cell.failing_checks
 
 
-def test_reference_grid_records_the_default_screen_and_confirm_counts() -> None:
-    cells = run_reference_grid(screen_seeds=4, confirm_seeds=6, reps=20, n_resamples=10, sd_ratios=(0.50,))
+def test_default_ladder_is_six_six_six() -> None:
+    assert DEFAULT_SCREEN_SEEDS == 6
+    assert DEFAULT_CONFIRM_SEEDS == 6
+
+    cells = run_reference_grid(
+        screen_seeds=DEFAULT_SCREEN_SEEDS,
+        confirm_seeds=DEFAULT_CONFIRM_SEEDS,
+        reps=20,
+        n_resamples=10,
+        sd_ratios=(0.50,),
+    )
 
     assert len(cells) == 1
-    assert cells[0].screen_seeds == 4
+    assert cells[0].screen_seeds == 6
     assert cells[0].confirm_seeds == 6
 
 

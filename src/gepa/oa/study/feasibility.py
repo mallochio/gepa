@@ -15,10 +15,11 @@ This follows the gate rules in the Gauntlet design:
 
 The simulation is a paired per-seed difference ``delta ~ Normal(effect,
 sigma)``. Each cell uses the same seed count for the screen and the confirm
-rung, so the grid is a diagonal through the 2-6 seed space. The design's
-default screen=4, confirm=6 point is reported separately. A study starts at
-the screen rung; only screens that promote reach the confirm rung. Screen and
-confirm samples are independent, which models fresh confirmation seeds.
+rung, so the grid is a diagonal through the 2-6 seed space. The approved
+default is screen=6, confirm=6; the earlier design default screen=4, confirm=6
+point is reported separately for comparison. A study starts at the screen
+rung; only screens that promote reach the confirm rung. Screen and confirm
+samples are independent, which models fresh confirmation seeds.
 
 Run with::
 
@@ -66,7 +67,7 @@ SD_RATIOS = (
     2.00,
 )
 SEED_COUNTS = (2, 3, 4, 5, 6)
-DEFAULT_SCREEN_SEEDS = 4
+DEFAULT_SCREEN_SEEDS = 6
 DEFAULT_CONFIRM_SEEDS = 6
 
 
@@ -414,7 +415,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print()
         print(summarize(cells))
         print()
-        print(f"Reference: design default screen={DEFAULT_SCREEN_SEEDS}, confirm={DEFAULT_CONFIRM_SEEDS}")
+        print(f"Reference: approved default screen={DEFAULT_SCREEN_SEEDS}, confirm={DEFAULT_CONFIRM_SEEDS}")
         print(format_cells(reference))
     return 0 if any(cell.status == "feasible" for cell in cells) else 1
 
