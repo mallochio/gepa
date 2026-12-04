@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resume only verifies the environment. Never install here: Amp waits at most
+# 10 seconds, and a missing or stale environment is setup's job.
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+export PATH="$HOME/.local/bin:$PATH"
+
+if ! command -v uv >/dev/null 2>&1; then
+  printf 'uv is missing; run .agents/setup.\n' >&2
+  exit 1
+fi
+
+if ! UV_NO_PROGRESS=1 uv sync --locked --extra dev --python 3.11 --check --quiet; then
+  printf 'The GEPA environment is missing or out of sync; run .agents/setup.\n' >&2
+  exit 1
+fi

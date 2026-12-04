@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Prepare a fresh GEPA orb for development and the default test suite.
+# Re-running is cheap: uv only changes the environment when the lockfile or
+# the selected Python version changes.
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+started_at=${SECONDS}
+
+step() {
+  printf '\n==> %s\n' "$*"
+}
+
+# The uv installer writes here, and a clean login shell may not have it yet.
+export PATH="$HOME/.local/bin:$PATH"
+
+if ! command -v uv >/dev/null 2>&1; then
+  step "Installing uv"
+  if ! command -v curl >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then
+      apt=(apt-get)
+    else
+      apt=(sudo apt-get)
+    fi
+    "${apt[@]}" update
+    DEBIAN_FRONTEND=noninteractive "${apt[@]}" install -y --no-install-recommends ca-certificates curl
+  fi
+
+  installer="$(mktemp)"
+  trap 'rm -f "$installer"' EXIT
+  curl --proto '=https' --tlsv1.2 --retry 3 --retry-delay 1 -LsSf --compressed \
+    https://astral.sh/uv/install.sh -o "$installer"
+  sh "$installer"
+  rm -f "$installer"
+  trap - EXIT
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+
+step "Using $(uv --version)"
+
+# CONTRIBUTING.md selects Python 3.11 for the dev environment. If this orb does
+# not have it, uv downloads a managed interpreter automatically.
+step "Syncing the Python 3.11 dev environment"
+UV_NO_PROGRESS=1 uv sync --locked --extra dev --python 3.11
+
+step "Checking the checkout is importable"
+uv run --no-sync python - <<'PY'
+from pathlib import Path
+
+import gepa
+import pytest
+
+module = Path(gepa.__file__).resolve()
+root = Path.cwd().resolve()
+assert root in module.parents, f"gepa imported from {module}, expected a checkout under {root}"
+print(f"gepa: {module}")
+print(f"pytest: {pytest.__version__}")
+PY
+
+printf '\nOrb setup finished in %ss.\n' "$((SECONDS - started_at))"

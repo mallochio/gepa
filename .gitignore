@@ -221,3 +221,6 @@ archive/
 # Local MLflow tracking artifacts (TrackingConfig(use_mlflow=True))
 mlflow.db
 mlruns/
+
+# Amp orb local state (service definitions in .amp/services.yaml stay tracked)
+.amp/portals/
