@@ -1,12 +1,14 @@
-"""Tests for the Phase 1 feasibility grid."""
+"""Tests for the Phase 1 screen-then-confirm feasibility grid."""
 
 from __future__ import annotations
 
 from gepa.oa.study.feasibility import (
     SD_RATIOS,
     SEED_COUNTS,
+    format_cells,
     format_grid,
     run_grid,
+    run_reference_grid,
     summarize,
 )
 
@@ -18,22 +20,21 @@ def test_grid_is_complete_and_reproducible() -> None:
     assert len(first) == len(SD_RATIOS) * len(SEED_COUNTS)
     assert first == second
     assert {cell.status for cell in first} <= {"feasible", "borderline", "fails"}
+    assert all(cell.screen_seeds == cell.confirm_seeds for cell in first)
     assert all(cell.reps == 20 for cell in first)
 
 
-def test_known_alpha_failure_cell_fails_at_high_noise() -> None:
-    cells = run_grid(reps=300, n_resamples=50, seed=0, sd_ratios=(0.50,), seed_counts=(6,))
+def test_two_seed_screen_overkills_a_true_effect() -> None:
+    cells = run_grid(reps=500, n_resamples=50, seed=0, sd_ratios=(0.50,), seed_counts=(2,))
 
     assert len(cells) == 1
     cell = cells[0]
-    # The percentile bootstrap at 2-6 seeds is anti-conservative around this
-    # noise level; the simulation should show a clear false-CONFIRMED excess.
-    assert cell.false_confirmed > 0.05
+    assert cell.screen_kill > 0.10
     assert cell.status == "fails"
-    assert "alpha" in cell.failing_checks
+    assert "screen_kill" in cell.failing_checks
 
 
-def test_known_low_noise_cell_passes_the_targets() -> None:
+def test_six_seed_low_noise_cell_passes_the_targets() -> None:
     cells = run_grid(reps=500, n_resamples=50, seed=0, sd_ratios=(0.25,), seed_counts=(6,))
 
     assert len(cells) == 1
@@ -42,15 +43,35 @@ def test_known_low_noise_cell_passes_the_targets() -> None:
     assert cell.false_high <= 0.05
     assert cell.power >= 0.80
     assert cell.screen_kill <= 0.10
-    assert cell.status == "feasible"
+    assert cell.status != "fails"
 
 
-def test_grid_formatting_and_summary_name_the_failure_region() -> None:
+def test_six_seed_high_noise_cell_is_unaffordable() -> None:
+    cells = run_grid(reps=500, n_resamples=50, seed=0, sd_ratios=(1.00,), seed_counts=(6,))
+
+    assert len(cells) == 1
+    cell = cells[0]
+    assert cell.power == 0.0
+    assert cell.unaffordable > 0.80
+    assert "power" in cell.failing_checks
+
+
+def test_reference_grid_records_the_default_screen_and_confirm_counts() -> None:
+    cells = run_reference_grid(screen_seeds=4, confirm_seeds=6, reps=20, n_resamples=10, sd_ratios=(0.50,))
+
+    assert len(cells) == 1
+    assert cells[0].screen_seeds == 4
+    assert cells[0].confirm_seeds == 6
+
+
+def test_grid_formatting_and_summary_name_the_constraints() -> None:
     cells = run_grid(reps=20, n_resamples=10, seed=3)
     grid = format_grid(cells)
+    table = format_cells(cells)
     summary = summarize(cells)
 
     assert "SD/min_effect" in grid
-    assert "0.50" in grid
+    assert "screen" in grid
+    assert "screen" in table
     assert "90 cells" in summary
     assert "feasible" in summary

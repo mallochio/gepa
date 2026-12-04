@@ -1,27 +1,31 @@
-"""Phase 1 feasibility grid for Gauntlet's seed-level gated ladder.
+"""Phase 1 feasibility grid for Gauntlet's screen-then-confirm ladder.
 
-This is deliberately smaller than the general study harness. The question is
-whether a ladder whose rungs use only 2-6 seeds per arm can meet three targets
-across realistic paired per-seed noise:
+This follows the gate rules in the Gauntlet design:
 
-* false CONFIRMED at most ``alpha`` when the true effect is zero;
-* CONFIRMED at least ``target_power`` when the true effect equals ``min_effect``;
-* first-rung ("screening") KILL of a true effect below 10%.
+* A **screen** rung is not inferential. It promotes when the effect's upper
+  confidence bound is at least ``min_effect`` and the point estimate is above
+  zero. It kills when the upper bound is below ``min_effect``. A screen that
+  promotes releases the confirm rung's budget; it does not make the claim.
+* A **confirm** rung runs the claim's test on fresh seeds. It confirms when the
+  lower confidence bound is above zero. The power check must be satisfied
+  before the confirm rung is affordable: if the required number of seeds
+  exceeds the rung's seed cap, the study is UNAFFORDABLE.
+* Only the confirm rung can return CONFIRMED, so screening looks do not
+  accumulate false positives.
 
-The model is a paired per-seed difference ``delta ~ Normal(effect, sigma)``.
-At each rung the ladder draws ``n`` seeds, runs a paired percentile bootstrap,
-and applies the same gates as the general harness with a frozen design SD.
-A study runs rungs ``2, 3, ..., max_seeds``; ``max_seeds`` ranges over 2-6.
-The simulation shares one trajectory per replicate across all ``max_seeds``
-values: a study truncated at N sees exactly the rungs up to N, so its terminal
-CONFIRMED/FAILED rung is the first terminal rung at or below N.
+The simulation is a paired per-seed difference ``delta ~ Normal(effect,
+sigma)``. Each cell uses the same seed count for the screen and the confirm
+rung, so the grid is a diagonal through the 2-6 seed space. The design's
+default screen=4, confirm=6 point is reported separately. A study starts at
+the screen rung; only screens that promote reach the confirm rung. Screen and
+confirm samples are independent, which models fresh confirmation seeds.
 
 Run with::
 
     uv run python -m gepa.oa.study.feasibility --reps 2000 --bootstrap 250
 
-The output is a JSON or text grid. Wilson 95% intervals describe Monte Carlo
-noise in the simulated rate, not uncertainty about a real experiment.
+Wilson 95% intervals describe Monte Carlo noise in the simulated rate, not
+uncertainty about a real experiment.
 """
 
 from __future__ import annotations
@@ -33,14 +37,12 @@ import sys
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 
-from gepa.oa.study.gates import EffectType, GateAction, GateConfig, decide_gate
 from gepa.oa.study.harness import wilson_interval
-from gepa.oa.study.stats import paired_bootstrap
+from gepa.oa.study.stats import paired_bootstrap, required_sample_size
 
 ALPHA = 0.05
 TARGET_POWER = 0.80
 SCREEN_KILL_MAX = 0.10
-FUTILITY_FRACTION = 0.5
 MIN_EFFECT = 1.0
 
 SD_RATIOS = (
@@ -64,21 +66,17 @@ SD_RATIOS = (
     2.00,
 )
 SEED_COUNTS = (2, 3, 4, 5, 6)
-
-
-@dataclass(frozen=True)
-class _Trajectory:
-    confirmed_rung: int | None
-    failed_rung: int | None
-    first_rung_killed: bool
+DEFAULT_SCREEN_SEEDS = 4
+DEFAULT_CONFIRM_SEEDS = 6
 
 
 @dataclass(frozen=True)
 class SeedCell:
-    """One cell of the SD-ratio x max-seeds feasibility grid."""
+    """One cell of the SD-ratio x seed-count feasibility grid."""
 
     sd_ratio: float
-    max_seeds: int
+    screen_seeds: int
+    confirm_seeds: int
     reps: int
     false_confirmed: float
     false_low: float
@@ -89,9 +87,9 @@ class SeedCell:
     screen_kill: float
     screen_low: float
     screen_high: float
-    any_kill: float
-    any_kill_low: float
-    any_kill_high: float
+    unaffordable: float
+    unaffordable_low: float
+    unaffordable_high: float
     status: str
     failing_checks: tuple[str, ...]
     borderline_checks: tuple[str, ...]
@@ -100,68 +98,69 @@ class SeedCell:
         return asdict(self)
 
 
-def _simulate_trajectory(
-    *,
+def _screen_decision(sigma: float, screen_seeds: int, true_effect: float, rng: random.Random, n_resamples: int) -> str:
+    deltas = [rng.gauss(true_effect, sigma) for _ in range(screen_seeds)]
+    analysis = paired_bootstrap([0.0] * screen_seeds, deltas, n_resamples=n_resamples, rng=rng)
+    if analysis.ci_high < MIN_EFFECT:
+        return "killed"
+    if analysis.estimate <= 0.0:
+        # The upper bound can reach min_effect with a negative point estimate
+        # only with a very wide interval. The screen cannot promote it.
+        return "unaffordable"
+    return "promoted"
+
+
+def _confirm_decision(
     sigma: float,
+    confirm_seeds: int,
     true_effect: float,
-    max_seeds: int,
     rng: random.Random,
     n_resamples: int,
-) -> _Trajectory:
-    config = GateConfig(
-        min_effect=MIN_EFFECT,
-        alpha=ALPHA,
-        target_power=TARGET_POWER,
-        futility_fraction=FUTILITY_FRACTION,
-    )
-    confirmed_rung: int | None = None
-    failed_rung: int | None = None
-    first_rung_killed = False
+) -> str:
+    deltas = [rng.gauss(true_effect, sigma) for _ in range(confirm_seeds)]
+    analysis = paired_bootstrap([0.0] * confirm_seeds, deltas, n_resamples=n_resamples, rng=rng)
+    if analysis.ci_low > 0.0:
+        return "confirmed"
+    if analysis.ci_high < 0.0:
+        return "refuted"
+    return "inconclusive"
 
-    for rung_index, n_seeds in enumerate(range(2, max_seeds + 1)):
-        deltas = [rng.gauss(true_effect, sigma) for _ in range(n_seeds)]
-        analysis = paired_bootstrap([0.0] * n_seeds, deltas, n_resamples=n_resamples, rng=rng)
-        decision = decide_gate(
-            analysis,
-            scale=1.0,
-            config=config,
-            effect_type=EffectType.CONSTANT,
-            reference_scale=1.0,
-            growth_exponent=0.5,
-            design_sd=sigma,
-            has_next_rung=n_seeds < max_seeds,
-            next_rung_affordable=n_seeds < max_seeds,
-        )
-        if rung_index == 0 and decision.action is GateAction.KILL:
-            first_rung_killed = True
-        if decision.action is GateAction.PROMOTE:
-            confirmed_rung = n_seeds
-            break
-        if decision.action is GateAction.KILL:
-            failed_rung = n_seeds
-            break
 
-    return _Trajectory(
-        confirmed_rung=confirmed_rung,
-        failed_rung=failed_rung,
-        first_rung_killed=first_rung_killed,
-    )
+def _trial(
+    *,
+    sigma: float,
+    screen_seeds: int,
+    confirm_seeds: int,
+    true_effect: float,
+    rng: random.Random,
+    n_resamples: int,
+) -> str:
+    screen = _screen_decision(sigma, screen_seeds, true_effect, rng, n_resamples)
+    if screen != "promoted":
+        return screen
+
+    required = required_sample_size(MIN_EFFECT, sigma, alpha=ALPHA, target_power=TARGET_POWER)
+    if required > confirm_seeds:
+        return "unaffordable"
+    return _confirm_decision(sigma, confirm_seeds, true_effect, rng, n_resamples)
 
 
 def _batch(
     *,
     sigma: float,
+    screen_seeds: int,
+    confirm_seeds: int,
     true_effect: float,
-    max_seeds: int,
     reps: int,
     n_resamples: int,
     rng: random.Random,
-) -> list[_Trajectory]:
+) -> list[str]:
     return [
-        _simulate_trajectory(
+        _trial(
             sigma=sigma,
+            screen_seeds=screen_seeds,
+            confirm_seeds=confirm_seeds,
             true_effect=true_effect,
-            max_seeds=max_seeds,
             rng=rng,
             n_resamples=n_resamples,
         )
@@ -200,6 +199,76 @@ def _status(
     return "feasible", failing, borderline
 
 
+def _cell(
+    *,
+    sd_ratio: float,
+    screen_seeds: int,
+    confirm_seeds: int,
+    reps: int,
+    n_resamples: int,
+    seed: int,
+) -> SeedCell:
+    null_rng = random.Random(seed + 1)
+    effect_rng = random.Random(seed + 2)
+    null = _batch(
+        sigma=sd_ratio,
+        screen_seeds=screen_seeds,
+        confirm_seeds=confirm_seeds,
+        true_effect=0.0,
+        reps=reps,
+        n_resamples=n_resamples,
+        rng=null_rng,
+    )
+    effect = _batch(
+        sigma=sd_ratio,
+        screen_seeds=screen_seeds,
+        confirm_seeds=confirm_seeds,
+        true_effect=MIN_EFFECT,
+        reps=reps,
+        n_resamples=n_resamples,
+        rng=effect_rng,
+    )
+
+    false_successes = sum(outcome == "confirmed" for outcome in null)
+    power_successes = sum(outcome == "confirmed" for outcome in effect)
+    screen_successes = sum(outcome == "killed" for outcome in effect)
+    unaffordable_successes = sum(outcome == "unaffordable" for outcome in effect)
+
+    false_estimate, false_low, false_high = _rate(false_successes, reps)
+    power_estimate, power_low, power_high = _rate(power_successes, reps)
+    screen_estimate, screen_low, screen_high = _rate(screen_successes, reps)
+    unaffordable_estimate, unaffordable_low, unaffordable_high = _rate(unaffordable_successes, reps)
+    status, failing, borderline = _status(
+        false_estimate,
+        false_high,
+        power_estimate,
+        power_low,
+        screen_estimate,
+        screen_high,
+    )
+    return SeedCell(
+        sd_ratio=sd_ratio,
+        screen_seeds=screen_seeds,
+        confirm_seeds=confirm_seeds,
+        reps=reps,
+        false_confirmed=false_estimate,
+        false_low=false_low,
+        false_high=false_high,
+        power=power_estimate,
+        power_low=power_low,
+        power_high=power_high,
+        screen_kill=screen_estimate,
+        screen_low=screen_low,
+        screen_high=screen_high,
+        unaffordable=unaffordable_estimate,
+        unaffordable_low=unaffordable_low,
+        unaffordable_high=unaffordable_high,
+        status=status,
+        failing_checks=failing,
+        borderline_checks=borderline,
+    )
+
+
 def run_grid(
     *,
     reps: int = 2000,
@@ -208,80 +277,49 @@ def run_grid(
     sd_ratios: Sequence[float] = SD_RATIOS,
     seed_counts: Sequence[int] = SEED_COUNTS,
 ) -> list[SeedCell]:
-    """Simulate the full SD-ratio x max-seeds grid."""
+    """Simulate the diagonal screen=confirm=N grid."""
     if reps <= 0:
         raise ValueError(f"reps must be positive, got {reps}")
     if n_resamples < 2:
         raise ValueError(f"n_resamples must be at least 2, got {n_resamples}")
-    max_seeds = max(seed_counts)
     cells: list[SeedCell] = []
-
-    for index, sd_ratio in enumerate(sd_ratios):
-        null_rng = random.Random(seed + index * 1000 + 1)
-        effect_rng = random.Random(seed + index * 1000 + 2)
-        null = _batch(
-            sigma=sd_ratio,
-            true_effect=0.0,
-            max_seeds=max_seeds,
-            reps=reps,
-            n_resamples=n_resamples,
-            rng=null_rng,
-        )
-        effect = _batch(
-            sigma=sd_ratio,
-            true_effect=MIN_EFFECT,
-            max_seeds=max_seeds,
-            reps=reps,
-            n_resamples=n_resamples,
-            rng=effect_rng,
-        )
-
-        for n_seeds in seed_counts:
-            false_successes = sum(
-                trajectory.confirmed_rung is not None and trajectory.confirmed_rung <= n_seeds for trajectory in null
-            )
-            power_successes = sum(
-                trajectory.confirmed_rung is not None and trajectory.confirmed_rung <= n_seeds for trajectory in effect
-            )
-            screen_successes = sum(trajectory.first_rung_killed for trajectory in effect)
-            any_kill_successes = sum(
-                trajectory.failed_rung is not None and trajectory.failed_rung <= n_seeds for trajectory in effect
-            )
-
-            false_estimate, false_low, false_high = _rate(false_successes, reps)
-            power_estimate, power_low, power_high = _rate(power_successes, reps)
-            screen_estimate, screen_low, screen_high = _rate(screen_successes, reps)
-            any_kill_estimate, any_kill_low, any_kill_high = _rate(any_kill_successes, reps)
-            status, failing, borderline = _status(
-                false_estimate,
-                false_high,
-                power_estimate,
-                power_low,
-                screen_estimate,
-                screen_high,
-            )
+    for sd_index, sd_ratio in enumerate(sd_ratios):
+        for seed_index, n_seeds in enumerate(seed_counts):
             cells.append(
-                SeedCell(
+                _cell(
                     sd_ratio=sd_ratio,
-                    max_seeds=n_seeds,
+                    screen_seeds=n_seeds,
+                    confirm_seeds=n_seeds,
                     reps=reps,
-                    false_confirmed=false_estimate,
-                    false_low=false_low,
-                    false_high=false_high,
-                    power=power_estimate,
-                    power_low=power_low,
-                    power_high=power_high,
-                    screen_kill=screen_estimate,
-                    screen_low=screen_low,
-                    screen_high=screen_high,
-                    any_kill=any_kill_estimate,
-                    any_kill_low=any_kill_low,
-                    any_kill_high=any_kill_high,
-                    status=status,
-                    failing_checks=failing,
-                    borderline_checks=borderline,
+                    n_resamples=n_resamples,
+                    seed=seed + sd_index * 1000 + seed_index * 10,
                 )
             )
+    return cells
+
+
+def run_reference_grid(
+    *,
+    screen_seeds: int,
+    confirm_seeds: int,
+    reps: int = 2000,
+    n_resamples: int = 250,
+    seed: int = 0,
+    sd_ratios: Sequence[float] = SD_RATIOS,
+) -> list[SeedCell]:
+    """Simulate the design's fixed screen/confirm seed counts across SD."""
+    cells: list[SeedCell] = []
+    for sd_index, sd_ratio in enumerate(sd_ratios):
+        cells.append(
+            _cell(
+                sd_ratio=sd_ratio,
+                screen_seeds=screen_seeds,
+                confirm_seeds=confirm_seeds,
+                reps=reps,
+                n_resamples=n_resamples,
+                seed=seed + sd_index * 1000 + 500,
+            )
+        )
     return cells
 
 
@@ -294,40 +332,41 @@ def _symbol(cell: SeedCell) -> str:
 
 
 def format_grid(cells: Sequence[SeedCell], *, seed_counts: Sequence[int] = SEED_COUNTS) -> str:
-    by_cell = {(cell.sd_ratio, cell.max_seeds): cell for cell in cells}
+    by_cell = {(cell.sd_ratio, cell.confirm_seeds): cell for cell in cells}
     sd_values = sorted({cell.sd_ratio for cell in cells})
     header = f"{'SD/min_effect':>13} " + " ".join(f"{n:>4}" for n in seed_counts)
     lines = [
         "Legend: P=feasible, ~=interval crosses a target, X=point estimate misses",
+        "Columns are the seed count used for both the screen and the confirm rung.",
         header,
         "-" * len(header),
     ]
     for sd in sd_values:
         row = [f"{sd:>13.2f}"]
         for n in seed_counts:
-            cell = by_cell[(sd, n)]
-            row.append(f"{_symbol(cell):>4}")
+            row.append(f"{_symbol(by_cell[(sd, n)]):>4}")
         lines.append(" ".join(row))
     return "\n".join(lines)
 
 
 def format_cells(cells: Sequence[SeedCell]) -> str:
     header = (
-        f"{'SD':>5} {'seeds':>5} {'false CONFIRMED':>17} {'power':>17} "
-        f"{'screen KILL':>17} {'any KILL':>17} {'status':>10} failures"
+        f"{'SD':>5} {'screen':>6} {'confirm':>7} {'false CONFIRMED':>17} {'power':>17} "
+        f"{'screen KILL':>17} {'unaffordable':>17} {'status':>10} failures"
     )
     lines = [header, "-" * len(header)]
     for cell in cells:
         false_text = f"{cell.false_confirmed:5.1%} [{cell.false_low:4.1%},{cell.false_high:4.1%}]"
         power_text = f"{cell.power:5.1%} [{cell.power_low:4.1%},{cell.power_high:4.1%}]"
         screen_text = f"{cell.screen_kill:5.1%} [{cell.screen_low:4.1%},{cell.screen_high:4.1%}]"
-        any_text = f"{cell.any_kill:5.1%} [{cell.any_kill_low:4.1%},{cell.any_kill_high:4.1%}]"
+        unaff_text = f"{cell.unaffordable:5.1%} [{cell.unaffordable_low:4.1%},{cell.unaffordable_high:4.1%}]"
         failures = ",".join(cell.failing_checks) or "-"
         if cell.borderline_checks:
             failures += " / ~" + ",".join(cell.borderline_checks)
         lines.append(
-            f"{cell.sd_ratio:>5.2f} {cell.max_seeds:>5} {false_text:>17} {power_text:>17} "
-            f"{screen_text:>17} {any_text:>17} {cell.status:>10} {failures}"
+            f"{cell.sd_ratio:>5.2f} {cell.screen_seeds:>6} {cell.confirm_seeds:>7} "
+            f"{false_text:>17} {power_text:>17} {screen_text:>17} {unaff_text:>17} "
+            f"{cell.status:>10} {failures}"
         )
     return "\n".join(lines)
 
@@ -336,7 +375,7 @@ def summarize(cells: Sequence[SeedCell]) -> str:
     counts = {"feasible": 0, "borderline": 0, "fails": 0}
     for cell in cells:
         counts[cell.status] += 1
-    feasible = [f"{cell.sd_ratio:.2f}x/{cell.max_seeds}s" for cell in cells if cell.status == "feasible"]
+    feasible = [f"{cell.sd_ratio:.2f}x/{cell.confirm_seeds}s" for cell in cells if cell.status == "feasible"]
     return (
         f"{len(cells)} cells: {counts['feasible']} feasible, {counts['borderline']} borderline, "
         f"{counts['fails']} fail. Feasible: {', '.join(feasible) if feasible else 'none'}"
@@ -345,15 +384,26 @@ def summarize(cells: Sequence[SeedCell]) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--reps", type=int, default=2000, help="simulated studies per SD ratio")
+    parser.add_argument("--reps", type=int, default=2000, help="simulated studies per cell")
     parser.add_argument("--bootstrap", type=int, default=250, help="bootstrap resamples per rung")
     parser.add_argument("--seed", type=int, default=0, help="master RNG seed")
     parser.add_argument("--json", action="store_true", help="emit JSON cells")
     args = parser.parse_args(argv)
 
     cells = run_grid(reps=args.reps, n_resamples=args.bootstrap, seed=args.seed)
+    reference = run_reference_grid(
+        screen_seeds=DEFAULT_SCREEN_SEEDS,
+        confirm_seeds=DEFAULT_CONFIRM_SEEDS,
+        reps=args.reps,
+        n_resamples=args.bootstrap,
+        seed=args.seed + 900_000,
+    )
     if args.json:
-        print(json.dumps([cell.as_dict() for cell in cells], indent=2))
+        print(
+            json.dumps(
+                {"diagonal": [cell.as_dict() for cell in cells], "reference": [cell.as_dict() for cell in reference]}
+            )
+        )
     else:
         print(
             f"reps={args.reps} bootstrap={args.bootstrap} alpha={ALPHA} "
@@ -364,7 +414,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print()
         print(summarize(cells))
         print()
-        print(format_cells(cells))
+        print(f"Reference: design default screen={DEFAULT_SCREEN_SEEDS}, confirm={DEFAULT_CONFIRM_SEEDS}")
+        print(format_cells(reference))
     return 0 if any(cell.status == "feasible" for cell in cells) else 1
 
 
