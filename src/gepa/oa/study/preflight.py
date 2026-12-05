@@ -8,6 +8,7 @@ without a registry.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable
 
@@ -38,12 +39,23 @@ class PreflightCheck:
         return self.check(study, context)
 
 
+def _split_keys(items: tuple[object, ...]) -> list[str]:
+    keys: list[str] = []
+    for item in items:
+        if isinstance(item, Mapping) and "id" in item:
+            keys.append(str(item["id"]))
+        else:
+            item_id = getattr(item, "id", None)
+            keys.append(str(item_id) if item_id is not None else repr(item))
+    return keys
+
+
 def split_disjointness(study: Study, context: RunContext) -> CheckResult:
     """Fail if the search and confirm splits overlap."""
     del context
-    overlap = set(study.splits.search.items).intersection(study.splits.confirm.items)
+    overlap = sorted(set(_split_keys(study.splits.search.items)).intersection(_split_keys(study.splits.confirm.items)))
     if overlap:
-        return CheckResult(False, f"search and confirm splits overlap on {sorted(map(str, overlap))[:3]}")
+        return CheckResult(False, f"search and confirm splits overlap on {overlap[:3]}")
     return CheckResult(True, "search and confirm splits are disjoint")
 
 

@@ -19,12 +19,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
 
+from gepa.oa.config import OptimizeAnythingConfig
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger, LedgerIntegrityError
 from gepa.oa.study.preflight import CheckResult
-from gepa.oa.study.spec import Arm, EvaluationResult, RunContext, RunExcludedError, Study
+from gepa.oa.study.spec import Arm, EvaluationResult, RunContext, RunExcludedError, Search, Study
 from gepa.oa.study.stats import EffectEstimate, paired_bootstrap, required_sample_size
 from gepa.oa.study.synthetic import Rung
+from gepa.optimize_anything import optimize_anything
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,18 @@ def _result_from_ledger(ledger: Ledger) -> StudyResult:
     )
 
 
+def _spent_budget(ledger: Ledger) -> float:
+    spent = 0.0
+    for record in ledger.events("search"):
+        payload = record.get("payload", {})
+        if payload.get("status") == "completed":
+            spent += float(payload.get("cost", 0.0))
+    for record in ledger.events("gate"):
+        payload = record.get("payload", {})
+        spent += float(payload.get("cost", 0.0))
+    return spent
+
+
 def _record_verdict(study: Study, ledger: Ledger, verdict: Verdict, reason: str) -> StudyResult:
     current_hash = study.spec_hash()
     registration = ledger.last("registration")
@@ -55,10 +69,15 @@ def _record_verdict(study: Study, ledger: Ledger, verdict: Verdict, reason: str)
     if registered_hash != current_hash:
         verdict = Verdict.INADMISSIBLE
         reason = "spec hash changed after registration"
-    ledger.append(
-        "verdict",
-        {"verdict": verdict.value, "reason": reason, "spec_hash": current_hash},
-    )
+    payload: dict[str, Any] = {"verdict": verdict.value, "reason": reason, "spec_hash": current_hash}
+    if study.ladder.budget is not None:
+        spent = _spent_budget(ledger)
+        payload["budget"] = {
+            "total": study.ladder.budget,
+            "spent": spent,
+            "remaining": max(0.0, study.ladder.budget - spent),
+        }
+    ledger.append("verdict", payload)
     return _result_from_ledger(ledger)
 
 
@@ -125,6 +144,181 @@ def _run_preflight(study: Study, ledger: Ledger, rung: Rung, arm: Arm) -> StudyR
                 f"preflight {check.name} failed: {result.detail}",
             )
     return None
+
+
+def _budget_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
+    if study.ladder.budget is None:
+        return None
+    spent = _spent_budget(ledger)
+    if spent + rung.cost <= study.ladder.budget:
+        return None
+    ledger.append(
+        "gate",
+        {
+            "rung": rung.label,
+            "action": "unaffordable",
+            "reason": f"rung cost {rung.cost:.4g} exceeds remaining budget {study.ladder.budget - spent:.4g}",
+            "budget_total": study.ladder.budget,
+            "budget_spent": spent,
+        },
+    )
+    return _record_verdict(
+        study,
+        ledger,
+        Verdict.UNAFFORDABLE,
+        f"rung cost {rung.cost:.4g} exceeds remaining budget {study.ladder.budget - spent:.4g}",
+    )
+
+
+def _search_budget_stop(study: Study, ledger: Ledger, search: Search) -> StudyResult | None:
+    if study.ladder.budget is None:
+        return None
+    planned_search = search.max_evals * search.cost_per_eval
+    planned_ladder = sum(rung.cost for rung in study.ladder.rungs)
+    if planned_search + planned_ladder <= study.ladder.budget:
+        return None
+    reason = (
+        f"search cap {planned_search:.4g} plus ladder {planned_ladder:.4g} exceeds budget {study.ladder.budget:.4g}"
+    )
+    ledger.append(
+        "gate",
+        {
+            "action": "unaffordable",
+            "reason": reason,
+            "planned_search_cost": planned_search,
+            "planned_ladder_cost": planned_ladder,
+            "budget_total": study.ladder.budget,
+        },
+    )
+    return _record_verdict(study, ledger, Verdict.UNAFFORDABLE, reason)
+
+
+def _search_evaluator(study: Study, search: Search, rung: Rung):
+    def evaluate(candidate: Any, example: Any | None = None, **kwargs: Any) -> tuple[float, dict[str, Any]]:
+        del kwargs
+        context = RunContext(
+            rung=rung,
+            arm=Arm(search.name, candidate),
+            seed=search.seed_number,
+            split=study.splits.search,
+            example=example,
+        )
+        result = study.evaluator(candidate, context)
+        score = float(result.metrics[study.claim.metric])
+        if study.claim.direction == "lower":
+            score = -score
+        return score, {"metrics": result.metrics, **result.info}
+
+    return evaluate
+
+
+def _resolve_treatment(
+    study: Study,
+    ledger: Ledger,
+    run_dir: Path,
+) -> tuple[Arm | None, StudyResult | None]:
+    if not isinstance(study.treatment, Search):
+        return study.treatment, None
+
+    search = study.treatment
+    rungs = {rung.label: rung for rung in study.ladder.rungs}
+    search_rung = rungs[search.rung]
+    previous = ledger.last("search")
+    if previous is not None:
+        payload = previous.get("payload", {})
+        if payload.get("status") == "crashed":
+            return None, _record_verdict(
+                study,
+                ledger,
+                Verdict.INADMISSIBLE,
+                f"previous search crashed: {payload.get('reason', '')}",
+            )
+        best = payload.get("best_candidate")
+        if not isinstance(best, str) or not best:
+            return None, _record_verdict(study, ledger, Verdict.INADMISSIBLE, "search has no winning candidate")
+        handoff = ledger.last("handoff")
+        if handoff is None:
+            ledger.append(
+                "handoff",
+                {
+                    "arm": search.name,
+                    "candidate": best,
+                    "source": "search",
+                    "search_seq": previous.get("seq"),
+                },
+            )
+        elif isinstance(handoff.get("payload", {}).get("candidate"), str):
+            best = handoff["payload"]["candidate"]
+        return Arm(search.name, best), None
+
+    search_arm = Arm("search-seed", search.seed)
+    preflight_result = _run_preflight(study, ledger, search_rung, search_arm)
+    if preflight_result is not None:
+        return None, preflight_result
+    budget_result = _search_budget_stop(study, ledger, search)
+    if budget_result is not None:
+        return None, budget_result
+
+    search_dir = run_dir / "search"
+    search_dir.mkdir(parents=True, exist_ok=True)
+    config = OptimizeAnythingConfig(
+        engine=search.engine,
+        name=f"{study.name}-search",
+        max_evals=search.max_evals,
+        engine_config=search.engine_config,
+        output_dir=str(search_dir),
+        run_dir=str(search_dir / "engine"),
+    )
+    try:
+        result = optimize_anything(
+            seed_candidate=search.seed,
+            evaluator=_search_evaluator(study, search, search_rung),
+            dataset=list(study.splits.search.items),
+            valset=list(study.splits.search.items),
+            objective=study.hypothesis,
+            config=config,
+        )
+    except Exception as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+        ledger.append("search", {"status": "crashed", "engine": search.engine, "reason": reason})
+        return None, _record_verdict(study, ledger, Verdict.INADMISSIBLE, f"search crashed: {reason}")
+
+    best = getattr(result, "best_candidate", search.seed)
+    if not isinstance(best, str) or not best:
+        best = search.seed
+    evals_used = int(getattr(result, "total_evals", 0) or 0)
+    if evals_used == 0:
+        metadata = getattr(result, "metadata", {}) or {}
+        evals_used = int(metadata.get("budget", {}).get("used", 0))
+    cost = evals_used * search.cost_per_eval
+    budget_before = study.ladder.budget
+    budget_after = None if budget_before is None else max(0.0, budget_before - cost)
+    ledger.append(
+        "search",
+        {
+            "status": "completed",
+            "engine": search.engine,
+            "rung": search.rung,
+            "split": study.splits.search.name,
+            "seed_number": search.seed_number,
+            "max_evals": search.max_evals,
+            "evals_used": evals_used,
+            "cost": cost,
+            "budget_before": budget_before,
+            "budget_after": budget_after,
+            "best_candidate": best,
+        },
+    )
+    ledger.append(
+        "handoff",
+        {
+            "arm": search.name,
+            "candidate": best,
+            "source": "search",
+            "evals_used": evals_used,
+        },
+    )
+    return Arm(search.name, best), None
 
 
 def _required_confirm_seeds(study: Study) -> int:
@@ -244,6 +438,7 @@ def _append_gate(
         "action": action,
         "reason": reason,
         "guard_violations": list(guard_violations),
+        "cost": rung.cost,
     }
     if analysis is not None:
         payload.update(
@@ -401,7 +596,7 @@ def _run_one(
 
 
 def run_study(study: Study, run_dir: str | Path) -> StudyResult:
-    """Run or resume a confirm-mode study and return its ledger verdict."""
+    """Run or resume a confirm or search-then-confirm study and return its ledger verdict."""
     path = Path(run_dir)
     path.mkdir(parents=True, exist_ok=True)
     ledger_path = path / "ledger.jsonl"
@@ -427,12 +622,21 @@ def run_study(study: Study, run_dir: str | Path) -> StudyResult:
                 f"previous run crashed: {payload.get('reason', '')}",
             )
 
-    arms = (study.baseline, study.treatment)
+    treatment_arm, search_result = _resolve_treatment(study, ledger, path)
+    if search_result is not None:
+        return search_result
+    if treatment_arm is None:
+        return _record_verdict(study, ledger, Verdict.INADMISSIBLE, "search produced no treatment arm")
+
+    arms = (study.baseline, treatment_arm)
     for rung_index, rung in enumerate(study.ladder.rungs):
         for arm in arms:
             preflight_result = _run_preflight(study, ledger, rung, arm)
             if preflight_result is not None:
                 return preflight_result
+        budget_result = _budget_stop(study, ledger, rung)
+        if budget_result is not None:
+            return budget_result
         power_result = _power_stop(study, ledger, rung)
         if power_result is not None:
             return power_result

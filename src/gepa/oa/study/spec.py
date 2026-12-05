@@ -28,6 +28,8 @@ def _stable_value(value: Any) -> Any:
         return {str(key): _stable_value(item) for key, item in sorted(value.items(), key=lambda item: str(item[0]))}
     if isinstance(value, (list, tuple)):
         return [_stable_value(item) for item in value]
+    if callable(value) and not isinstance(value, type):
+        return _callable_fingerprint(value)
     if isinstance(value, (str, int, float, bool)) or value is None:
         return value
     return repr(value)
@@ -61,6 +63,55 @@ class Arm:
 
     def payload(self) -> dict[str, Any]:
         return {"name": self.name, "candidate": _stable_value(self.candidate)}
+
+
+@dataclass(frozen=True)
+class Search:
+    """A search treatment that becomes a fixed arm after handoff.
+
+    ``seed`` is the candidate seed passed to ``optimize_anything``. The search
+    uses the study's search split only, then its winning candidate enters the
+    ladder under the fixed treatment name.
+    """
+
+    seed: str
+    engine: str = "gepa"
+    rung: str = "screen-0.8B"
+    max_evals: int = 8
+    seed_number: int = 1000
+    cost_per_eval: float = 1.0
+    engine_config: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.seed:
+            raise ValueError("search seed candidate must not be empty")
+        if not self.engine:
+            raise ValueError("search engine must not be empty")
+        if not self.rung:
+            raise ValueError("search rung must not be empty")
+        if self.max_evals <= 0:
+            raise ValueError(f"search max_evals must be positive, got {self.max_evals}")
+        if self.seed_number < 0:
+            raise ValueError(f"search seed_number must be non-negative, got {self.seed_number}")
+        if self.cost_per_eval < 0:
+            raise ValueError(f"search cost_per_eval must be non-negative, got {self.cost_per_eval}")
+
+    @property
+    def name(self) -> str:
+        return "treatment"
+
+    def payload(self) -> dict[str, Any]:
+        return {
+            "kind": "search",
+            "name": self.name,
+            "seed": self.seed,
+            "engine": self.engine,
+            "rung": self.rung,
+            "max_evals": self.max_evals,
+            "seed_number": self.seed_number,
+            "cost_per_eval": self.cost_per_eval,
+            "engine_config": _stable_value(self.engine_config),
+        }
 
 
 @dataclass(frozen=True)
@@ -182,6 +233,7 @@ class RunContext:
     arm: Arm
     seed: int
     split: Split
+    example: Any | None = None
 
     @property
     def candidate(self) -> Any:
@@ -210,12 +262,12 @@ class RunExcludedError(Exception):
 
 @dataclass(frozen=True)
 class Study:
-    """A frozen confirm-mode study spec."""
+    """A frozen confirm or search-then-confirm study spec."""
 
     name: str
     hypothesis: str
     baseline: Arm
-    treatment: Arm
+    treatment: Arm | Search
     evaluator: Callable[[Any, RunContext], EvaluationResult]
     splits: Splits
     ladder: Ladder
@@ -229,6 +281,12 @@ class Study:
             raise ValueError("study hypothesis must not be empty")
         if self.baseline.name == self.treatment.name:
             raise ValueError("baseline and treatment arms must have different names")
+        if isinstance(self.treatment, Search):
+            rungs = {rung.label: rung for rung in self.ladder.rungs}
+            if self.treatment.rung not in rungs:
+                raise ValueError(f"search rung {self.treatment.rung!r} is not in the ladder")
+            if rungs[self.treatment.rung].role != "screen":
+                raise ValueError(f"search rung {self.treatment.rung!r} must have role 'screen'")
 
     def spec_payload(self) -> dict[str, Any]:
         return {
