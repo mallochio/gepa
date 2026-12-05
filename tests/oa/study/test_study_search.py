@@ -79,8 +79,8 @@ def evaluate(candidate: str, context: RunContext) -> EvaluationResult:
     )
 
 
-def _make_study(*, evaluate_fn=evaluate, budget: float = 120.0) -> Study:
-    search = Search(
+def _search() -> Search:
+    return Search(
         seed=SEED_CODE,
         engine="gepa",
         rung="screen-0.8B",
@@ -92,11 +92,14 @@ def _make_study(*, evaluate_fn=evaluate, budget: float = 120.0) -> Study:
             "engine": {"seed": 1000, "parallel": False, "cache_evaluation": False},
         },
     )
+
+
+def _make_study(*, evaluate_fn=evaluate, budget: float = 120.0) -> Study:
     return Study(
         name="public-sorting",
         hypothesis="A candidate that sorts the public integer lists beats the identity seed.",
         baseline=Arm("baseline", SEED_CODE),
-        treatment=search,
+        treatment=_search(),
         evaluator=evaluate_fn,
         splits=Splits(
             search=Split("search", SEARCH_ITEMS),
@@ -115,9 +118,9 @@ def _make_study(*, evaluate_fn=evaluate, budget: float = 120.0) -> Study:
     )
 
 
-def test_search_then_confirm_uses_only_the_search_split_and_fresh_seeds(
+def _run_with_capture(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+) -> tuple[object, dict[str, object], list[RunContext]]:
     contexts: list[RunContext] = []
     base_evaluate = evaluate
 
@@ -133,23 +136,24 @@ def test_search_then_confirm_uses_only_the_search_split_and_fresh_seeds(
         return real_optimize(*args, **kwargs)
 
     monkeypatch.setattr(runner_module, "optimize_anything", capture_optimize)
-    study = _make_study(evaluate_fn=recording_evaluate)
+    result = run_study(_make_study(evaluate_fn=recording_evaluate), tmp_path)
+    return result, captured, contexts
 
-    result = run_study(study, tmp_path)
+
+def test_search_uses_only_the_search_split(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    result, captured, contexts = _run_with_capture(tmp_path, monkeypatch)
 
     assert result.verdict is Verdict.CONFIRMED
     assert captured["dataset"] == list(SEARCH_ITEMS)
     assert captured["valset"] == list(SEARCH_ITEMS)
     assert captured.get("test_set") is None
-    assert captured["config"].engine == "gepa"  # type: ignore[attr-defined]
-    assert captured["config"].max_evals == 16  # type: ignore[attr-defined]
+    config = captured["config"]
+    assert getattr(config, "engine") == "gepa"
+    assert getattr(config, "max_evals") == 16
 
     optimizer_contexts = [context for context in contexts if context.seed == 1000]
-    search_contexts = [context for context in contexts if context.split.name == "search"]
     confirm_contexts = [context for context in contexts if context.split.name == "confirm"]
     assert optimizer_contexts
-    assert search_contexts
-    assert confirm_contexts
     assert {context.split.name for context in optimizer_contexts} == {"search"}
     assert {context.seed for context in confirm_contexts} == set(range(6))
     assert {context.example["id"] for context in optimizer_contexts if context.example is not None} <= {
@@ -161,6 +165,11 @@ def test_search_then_confirm_uses_only_the_search_split_and_fresh_seeds(
         for context in confirm_contexts
     )
 
+
+def test_search_records_handoff_and_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    result, _, _ = _run_with_capture(tmp_path, monkeypatch)
+
+    assert result.verdict is Verdict.CONFIRMED
     ledger = Ledger.open(tmp_path / "ledger.jsonl")
     search = ledger.last("search")
     handoff = ledger.last("handoff")
@@ -176,16 +185,21 @@ def test_search_then_confirm_uses_only_the_search_split_and_fresh_seeds(
     assert ledger.sealed_open_count() == 1
     event_names = [event["event"] for event in ledger.events()]
     assert event_names.index("search") < event_names.index("handoff") < event_names.index("sealed_open")
+
     runs = ledger.run_records()
     assert all(run["status"] == "counted" for run in runs.values())
     treatment_runs = [run for run in runs.values() if run["arm"] == "treatment"]
     assert treatment_runs
     assert all(run["metrics"]["accuracy"] == 1.0 for run in treatment_runs)
+    _assert_budget(ledger, search["payload"]["cost"])
+
+
+def _assert_budget(ledger: Ledger, search_cost: float) -> None:
     verdict = ledger.last("verdict")
     assert verdict is not None
     budget = verdict["payload"]["budget"]
     gate_cost = sum(event["payload"].get("cost", 0.0) for event in ledger.events("gate"))
-    assert budget["spent"] == pytest.approx(search["payload"]["cost"] + gate_cost)
+    assert budget["spent"] == pytest.approx(search_cost + gate_cost)
     assert budget["spent"] <= budget["total"]
     assert budget["remaining"] >= 0.0
 

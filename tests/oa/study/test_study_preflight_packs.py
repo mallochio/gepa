@@ -32,6 +32,17 @@ CONFIRM_ITEMS = (
     {"id": "c0", "cluster": "a"},
     {"id": "c1", "cluster": "b"},
 )
+EXPECTED_CHECKS = {
+    "core: evaluation harness unchanged",
+    "core: deterministic replay",
+    "core: splits disjoint",
+    "sft: response-token loss",
+    "sft: chat template",
+    "sft: overfit one batch",
+    "sft: gradients on trainable parameters",
+    "sft: finite gradients",
+    "sft: resume matches uninterrupted",
+}
 
 
 def _sft_adapter(**overrides: object) -> HookAdapter:
@@ -96,20 +107,22 @@ def _context(study: Study) -> RunContext:
     )
 
 
-def test_core_pack_checks_harness_replay_and_splits(tmp_path: Path) -> None:
+def test_harness_check_detects_a_changed_file(tmp_path: Path) -> None:
     study = _make_study()
     context = _context(study)
     harness = tmp_path / "harness.py"
     harness.write_text("print('harness')\n", encoding="utf-8")
-    digest = core.file_sha256(harness)
+    check = core.evaluation_harness_unchanged(harness, core.file_sha256(harness))
 
-    harness_check = core.evaluation_harness_unchanged(harness, digest)
-    assert harness_check.run("candidate", context).passed
+    assert check.run("candidate", context).passed
     harness.write_text("print('changed')\n", encoding="utf-8")
-    assert not harness_check.run("candidate", context).passed
+    assert not check.run("candidate", context).passed
 
-    replay = core.deterministic_replay(study.evaluator)
-    assert replay.run("candidate", context).passed
+
+def test_replay_and_split_checks_reject_changes() -> None:
+    study = _make_study()
+    context = _context(study)
+    assert core.deterministic_replay(study.evaluator).run("candidate", context).passed
 
     calls = 0
 
@@ -120,10 +133,8 @@ def test_core_pack_checks_harness_replay_and_splits(tmp_path: Path) -> None:
         return EvaluationResult(metrics={"score": float(calls)}, info={})
 
     assert not core.deterministic_replay(flaky).run("candidate", context).passed
-
     split_check = core.split_disjointness_check()
     assert split_check.run("candidate", context).passed
-
     overlapping = replace(
         study,
         splits=Splits(
@@ -183,17 +194,7 @@ def test_core_and_sft_packs_run_end_to_end(tmp_path: Path) -> None:
     preflight = ledger.events("preflight")
     assert preflight
     assert all(event["payload"]["passed"] for event in preflight)
-    assert {event["payload"]["check"] for event in preflight} == {
-        "core: evaluation harness unchanged",
-        "core: deterministic replay",
-        "core: splits disjoint",
-        "sft: response-token loss",
-        "sft: chat template",
-        "sft: overfit one batch",
-        "sft: gradients on trainable parameters",
-        "sft: finite gradients",
-        "sft: resume matches uninterrupted",
-    }
+    assert {event["payload"]["check"] for event in preflight} == EXPECTED_CHECKS
 
 
 def test_failing_sft_check_stops_the_rung_before_any_run(tmp_path: Path) -> None:
