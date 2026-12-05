@@ -18,7 +18,13 @@ COMPARE = CALIBRATION / "compare"
 PACKAGE = "examples.study.calibration"
 GAUNTLET_FILES = ("__init__.py", "checks.py", "data.py", "metrics.py", "model.py", "train.py", "study.py")
 PROSE_FILES = ("__init__.py", "data.py", "metrics.py", "model.py", "train.py")
-HASH_NAMES = {"metrics.py": "METRICS_SHA256", "train.py": "TRAIN_SHA256", "data.py": "DATA_SHA256"}
+HASH_NAMES = {
+    "data.py": "DATA_SHA256",
+    "model.py": "MODEL_SHA256",
+    "train.py": "TRAIN_SHA256",
+    "metrics.py": "METRICS_SHA256",
+    "checks.py": "CHECKS_SHA256",
+}
 
 
 def sha256(path: Path) -> str:
@@ -27,7 +33,7 @@ def sha256(path: Path) -> str:
 
 
 def copy_package(destination: Path, files: tuple[str, ...], extra: tuple[str, ...] = ()) -> Path:
-    """Copy selected modules into a standalone package with rewritten imports."""
+    """Copy modules with rewritten imports and refresh their hash constants."""
     package = destination / "benchcase"
     package.mkdir(parents=True)
     for name in files:
@@ -36,6 +42,9 @@ def copy_package(destination: Path, files: tuple[str, ...], extra: tuple[str, ..
     for name in extra:
         text = (COMPARE / name).read_text(encoding="utf-8").replace(PACKAGE, "benchcase")
         (package / name).write_text(text, encoding="utf-8")
+    if "study.py" in files:
+        for filename in HASH_NAMES:
+            update_hash(package / "study.py", filename, sha256(package / filename))
     return package
 
 
