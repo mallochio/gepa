@@ -23,3 +23,13 @@ class EffectEstimate:
     ci_high: float
     n_units: int
     unit_sd: float
+
+    def payload(self) -> dict[str, float | int]:
+        """Return the interval as a plain mapping for ledgers and reports."""
+        return {
+            "estimate": self.estimate,
+            "ci_low": self.ci_low,
+            "ci_high": self.ci_high,
+            "n_units": self.n_units,
+            "unit_sd": self.unit_sd,
+        }

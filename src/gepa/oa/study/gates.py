@@ -2,17 +2,21 @@
 
 A study walks a ladder of increasing compute. At each rung it computes a paired
 interval and asks one question: promote, kill, extend, or stop because the next
-rung is unaffordable. The gate is deliberately conservative about confirmation:
-only the first screen may kill for a small effect, later screens promote on a
-positive point estimate, and the confirm rung uses a paired t-test.
+rung is unaffordable. Only the first screen may kill for a small effect; later
+screens promote on a positive point estimate, and the confirm rung uses a
+paired t-test. A growing effect is never killed by the first screen for being
+small, and later screens kill it only when the slope of effect against log
+compute has a confidence interval entirely at or below zero.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 
 from gepa.oa.study.stats import EffectEstimate, power_of_test, required_sample_size
+from gepa.oa.study.trend import TrendPoint, fit_trend
 
 
 class EffectType(str, Enum):
@@ -112,6 +116,8 @@ def expected_effect(
 def _measured_sd(analysis: EffectEstimate, design_sd: float, inflation: float) -> float:
     """Return the planning SD, inflated for sampling noise."""
     del analysis
+    if design_sd <= 0:
+        raise ValueError(f"design_sd must be positive, got {design_sd}")
     return design_sd * inflation
 
 
@@ -215,6 +221,25 @@ def _later_screen(
     return GateDecision(GateAction.PROMOTE, None, "guards hold at the later rung", expected, threshold, power, required)
 
 
+def _trend_reason(
+    analysis: EffectEstimate,
+    scale: float,
+    trend: Sequence[TrendPoint],
+    config: GateConfig,
+    first_screen: bool,
+) -> str | None:
+    """Return a kill reason when a growing effect's slope upper bound is at or below zero."""
+    if first_screen or config.effect_type is not EffectType.GROWS:
+        return None
+    fit = fit_trend([*trend, TrendPoint(scale, analysis)], confidence=1.0 - config.alpha)
+    if fit is None or fit.ci_high > 0.0:
+        return None
+    return (
+        f"growing-effect trend: slope {fit.slope:.4g} with confidence interval "
+        f"[{fit.ci_low:.4g}, {fit.ci_high:.4g}] over {fit.rungs} rungs has an upper bound at or below 0"
+    )
+
+
 def _apply_screen(
     analysis: EffectEstimate,
     expected: float,
@@ -251,16 +276,18 @@ def decide_gate(
     next_rung_affordable: bool,
     first_screen: bool = True,
     guard_violations: tuple[str, ...] = (),
+    trend: Sequence[TrendPoint] = (),
 ) -> GateDecision:
     """Apply the promote, kill, extend, and unaffordable rules at one rung."""
-    if design_sd <= 0:
-        raise ValueError(f"design_sd must be positive, got {design_sd}")
     expected = expected_effect(
         config.effect_type, config.smallest_effect, scale, config.reference_scale, config.growth_exponent
     )
     threshold = config.futility_fraction * expected
     sd = _measured_sd(analysis, design_sd, config.sd_safety_margin)
     decision, power, required = _power_gate(expected, threshold, sd, analysis, config)
+    trend_reason = _trend_reason(analysis, scale, trend, config, first_screen)
+    if trend_reason is not None:
+        return GateDecision(GateAction.KILL, Verdict.KILLED, trend_reason, expected, threshold, power, required)
     if decision is not None:
         return decision
     if guard_violations:

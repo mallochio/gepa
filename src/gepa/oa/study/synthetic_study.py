@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import itertools
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from gepa.oa.study.estimates import EffectEstimate
 from gepa.oa.study.gates import GateAction, GateConfig, GateDecision, Verdict, decide_gate
 from gepa.oa.study.synthetic import Rung, SyntheticEffect, SyntheticEvaluator, analyze_sample
+from gepa.oa.study.trend import TrendPoint
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,7 @@ class SimulatedStudy:
         index: int,
         analysis: EffectEstimate,
         spent: float,
+        trend: Sequence[TrendPoint],
     ) -> tuple[GateDecision, bool]:
         """Apply the shared gate to one rung and report whether a next rung exists."""
         has_next_rung = index + 1 < len(self.rungs)
@@ -86,10 +89,12 @@ class SimulatedStudy:
                 effect_type=self.effect.effect_type,
                 reference_scale=self.effect.reference_scale,
                 growth_exponent=self.effect.growth_exponent,
+                max_seeds=rung.cap,
             ),
             design_sd=evaluator.design_sd(rung),
             has_next_rung=has_next_rung,
             next_rung_affordable=affordable,
+            trend=trend,
         )
         return decision, has_next_rung
 
@@ -123,13 +128,15 @@ class SimulatedStudy:
         evaluator = SyntheticEvaluator(self.effect)
         spent = 0.0
         survived = True
+        trend: list[TrendPoint] = []
         for index, rung in enumerate(self.rungs):
             analysis = analyze_sample(evaluator.sample(rung, rng), n_resamples=bootstrap_resamples, rng=rng)
             spent += rung.cost
-            decision, has_next = self._decide(evaluator, rung, index, analysis, spent)
+            decision, has_next = self._decide(evaluator, rung, index, analysis, spent, trend)
             if index == 0 and decision.action is GateAction.KILL:
                 survived = False
             if decision.action is GateAction.PROMOTE and has_next:
+                trend.append(TrendPoint(rung.scale, analysis))
                 continue
             if decision.action in {GateAction.EXTEND, GateAction.PROMOTE}:
                 return self._outcome(index, rung, analysis, decision, survived, decision.verdict or Verdict.CONFIRMED)

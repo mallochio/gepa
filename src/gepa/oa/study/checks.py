@@ -7,6 +7,7 @@ from typing import Any
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.preflight import CheckResult, PreflightCheck
+from gepa.oa.study.rung_gate import charged_for_rung
 from gepa.oa.study.spec import Arm, RunContext, Study
 from gepa.oa.study.stats import required_sample_size
 from gepa.oa.study.synthetic import Rung
@@ -85,14 +86,15 @@ def previous_run(study: Study, ledger: Ledger, previous: dict[str, Any] | None) 
 
 
 def budget_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
-    """Stop as unaffordable when the next rung exceeds the remaining budget."""
+    """Stop as unaffordable when the rung's full seed cap exceeds the remaining budget."""
     budget = study.ladder.budget
     if budget is None:
         return None
     spent = ledger.spent_budget()
-    if spent + rung.cost <= budget:
+    remaining_cost = rung.full_cost - charged_for_rung(ledger, rung)
+    if spent + remaining_cost <= budget:
         return None
-    reason = f"rung cost {rung.cost:.4g} exceeds remaining budget {budget - spent:.4g}"
+    reason = f"rung cost up to {rung.full_cost:.4g} exceeds remaining budget {budget - spent:.4g}"
     ledger.append(
         "gate",
         {
@@ -131,9 +133,9 @@ def _required_confirm_seeds(study: Study, ledger: Ledger) -> int:
 def power_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
     """Stop as unaffordable when the power check exceeds the rung's seed cap."""
     required = _required_confirm_seeds(study, ledger)
-    if required <= rung.seeds:
+    if required <= rung.cap:
         return None
-    reason = f"power check needs {required} seeds, cap is {rung.seeds}"
+    reason = f"power check needs {required} seeds, cap is {rung.cap}"
     ledger.append(
         "gate",
         {
@@ -141,7 +143,7 @@ def power_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
             "action": "unaffordable",
             "reason": reason,
             "required_seeds": required,
-            "max_seeds": rung.seeds,
+            "max_seeds": rung.cap,
         },
     )
     return record_verdict(study, ledger, Verdict.UNAFFORDABLE, reason)

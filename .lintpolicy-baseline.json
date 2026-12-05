@@ -3,7 +3,7 @@
   "limits": {
     "file:src/gepa/oa/study/feasibility.py": 426,
     "file:src/gepa/oa/study/harness.py": 451,
-    "file:src/gepa/oa/study/simulation.py": 813,
+    "file:src/gepa/oa/study/simulation.py": 811,
     "function:src/gepa/oa/study/feasibility.py:_cell": 68,
     "function:src/gepa/oa/study/feasibility.py:main": 35,
     "function:src/gepa/oa/study/harness.py:analytic_rates": 44,

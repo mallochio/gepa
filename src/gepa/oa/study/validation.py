@@ -65,12 +65,12 @@ def _check_power(study: Study, max_seeds: int) -> None:
 def _check_budget(study: Study) -> None:
     """Reject a budget that cannot reach the confirm rung."""
     budget = study.ladder.budget
-    total = sum(rung.cost for rung in study.ladder.rungs)
+    total = sum(rung.full_cost for rung in study.ladder.rungs)
     if budget is None or total <= budget:
         return
     partial = 0.0
     for rung in study.ladder.rungs[:-1]:
-        partial += rung.cost
+        partial += rung.full_cost
     raise ValueError(
         f"budget {budget:g} cannot reach the confirm rung: the rung costs sum to {total:g}. "
         f"CONFIRMED and REFUTED are unreachable; the run will stop after spending {partial:g}. "
@@ -102,7 +102,7 @@ def _warn_costs(study: Study) -> None:
 
 def validate_study(study: Study) -> None:
     """Run every static plan check, with messages that name the fix."""
-    max_seeds = study.ladder.rungs[0].seeds
+    max_seeds = study.ladder.rungs[-1].seeds
     _check_power(study, max_seeds)
     _check_budget(study)
     _check_splits(study)

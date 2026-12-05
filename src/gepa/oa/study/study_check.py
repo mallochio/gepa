@@ -35,10 +35,16 @@ def _rung_lines(study: Study) -> list[str]:
     evaluations = 0
     cost = 0.0
     for rung in study.ladder.rungs:
-        per_rung = 2 * rung.seeds
+        per_rung = 2 * rung.cap
         evaluations += per_rung
-        cost += rung.cost
-        lines.append(f"    {rung.label:<16} {rung.seeds} seeds  cost {rung.cost:g}  {per_rung} evaluations")
+        cost += rung.full_cost
+        if rung.cap == rung.seeds:
+            lines.append(f"    {rung.label:<16} {rung.seeds} seeds  cost {rung.full_cost:g}  {per_rung} evaluations")
+        else:
+            lines.append(
+                f"    {rung.label:<16} {rung.seeds}->{rung.cap} seeds  cost up to {rung.full_cost:g}  "
+                f"up to {per_rung} evaluations"
+            )
     first = study.ladder.rungs[0]
     lines.append(f"  worst case   {evaluations} evaluations, cost {cost:g}")
     lines.append(f"  best case    {2 * first.seeds} evaluations, cost {first.cost:g} (killed at the screen)")
@@ -47,9 +53,38 @@ def _rung_lines(study: Study) -> list[str]:
     return lines
 
 
+def _effect_lines(study: Study) -> list[str]:
+    """Return the declared effect model and what a growing plan needs."""
+    ladder = study.ladder
+    if ladder.effect_over_compute == "constant":
+        return ["  effect       constant; every rung tests the same smallest_effect"]
+    before_confirm = ladder.rungs[:-1]
+    scales = ", ".join(f"{rung.scale:g}" for rung in before_confirm)
+    return [
+        f"  effect       grows with compute (exponent {ladder.growth_exponent:g})",
+        (
+            f"    needs at least two rungs at different compute before the confirm rung; "
+            f"this plan has {len(before_confirm)} at scales {scales}"
+        ),
+        "    slope = change in effect per unit of log compute; its confidence interval is the range the data allow",
+        "    later rungs kill only when the slope's upper bound is at or below 0",
+    ]
+
+
+def _extension_lines(study: Study) -> list[str]:
+    """Return a note when any rung can extend past its first seed batch."""
+    extended = [rung for rung in study.ladder.rungs if rung.cap > rung.seeds]
+    if not extended:
+        return []
+    labels = ", ".join(f"{rung.label} ({rung.seeds}->{rung.cap})" for rung in extended)
+    return [
+        f"  extensions   the gate may run more seeds at a rung when power is short; worst case uses the cap: {labels}"
+    ]
+
+
 def _power_lines(study: Study) -> list[str]:
     """Return the power arithmetic and the confirm test's null rate."""
-    max_seeds = study.ladder.rungs[0].seeds
+    max_seeds = study.ladder.rungs[-1].seeds
     needed = required_sample_size(
         study.claim.smallest_effect,
         study.claim.expected_seed_sd,
@@ -127,6 +162,8 @@ def check_study(study: Study, *, pilot: bool = True) -> StudyCheck:
     """Return a human-readable dry run, optionally with one pilot evaluation."""
     lines = [f"Study {study.name}"]
     lines.extend(_rung_lines(study))
+    lines.extend(_effect_lines(study))
+    lines.extend(_extension_lines(study))
     lines.extend(_power_lines(study))
     lines.extend(_split_lines(study))
     metrics: dict[str, dict[str, float]] = {}

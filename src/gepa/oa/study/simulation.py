@@ -1,25 +1,16 @@
 """Full Monte Carlo harness for Gauntlet's screen-then-confirm ladder.
 
-The harness simulates complete studies on the approved six-seed ladder:
-
-* a 0.8B screen that can promote, kill, or stop as UNAFFORDABLE;
-* a 2B scale check that stops if the point estimate is non-positive but does
-  not re-test the same ``smallest_effect`` null at a second look;
-* a 2B confirm rung, run on fresh seeds, that makes the claim.
-
-The first screen is the only effect-size kill gate. Repeating the 6-seed
-``smallest_effect`` screen at the 2B rung would compound its false-kill rate; the
-``--all-screens-kill`` option simulates that alternative so the cost is
-visible. The default is the first-screen rule.
+The harness simulates complete studies on the approved six-seed ladder: a
+screen, an optional scale check, and a confirm rung on fresh seeds. The first
+screen is the only effect-size kill gate. Repeating the 6-seed
+``smallest_effect`` screen at a later rung would compound its false-kill rate;
+the ``--all-screens-kill`` option simulates that alternative.
 
 The synthetic evaluator draws item-level paired scores with a seed-level shock
-and a score trend across scales. The effect model is known: ``constant`` holds
-the effect fixed, while ``grows`` reaches ``smallest_effect`` at the 2B scale and is
-smaller at the 0.8B screen. The power check uses the declared per-seed SD with
-a 5% finite-sample inflation. This is the margin that keeps six seeds at
-``SD = 0.80 * smallest_effect`` and makes ``SD = 0.85 * smallest_effect`` UNAFFORDABLE;
-without it, the normal formula would allow a six-seed confirm whose simulated
-power is below 0.80.
+and a score trend across scales. ``constant`` holds the effect fixed, while
+``grows`` reaches ``smallest_effect`` at the 2B scale and is smaller at the
+0.8B screen; later growing rungs also test the slope across rungs. The power
+check uses the declared per-seed SD with a 5% finite-sample inflation.
 
 The analytic rates use a normal approximation derived independently of the
 bootstrap, gate, and sample-size code under test. They are a sanity check, not
@@ -52,6 +43,7 @@ from gepa.oa.study.harness import wilson_interval
 from gepa.oa.study.stats import EffectEstimate, required_sample_size
 from gepa.oa.study.synthetic import Rung, SyntheticEffect, SyntheticEvaluator
 from gepa.oa.study.t_test import mean_t_test
+from gepa.oa.study.trend import TrendPoint
 
 DEFAULT_MIN_EFFECT = 0.1
 DEFAULT_ALPHA = 0.05
@@ -285,7 +277,9 @@ class ScreenConfirmStudy:
         means = [statistics.fmean(values) for values in grouped.values()]
         return mean_t_test(means, confidence=1.0 - self.config.alpha)
 
-    def _decision(self, analysis: EffectEstimate, rung: Rung, first_screen: bool) -> GateDecision:
+    def _decision(
+        self, analysis: EffectEstimate, rung: Rung, first_screen: bool, trend: Sequence[TrendPoint]
+    ) -> GateDecision:
         """Apply the shared gate to one synthetic rung."""
         index = self.rungs.index(rung)
         next_rung = self.rungs[index + 1] if index + 1 < len(self.rungs) else None
@@ -297,7 +291,7 @@ class ScreenConfirmStudy:
                 alpha=self.config.alpha,
                 target_power=self.config.target_power,
                 sd_safety_margin=self.config.power_check_inflation,
-                max_seeds=self.config.max_seeds,
+                max_seeds=rung.cap,
                 effect_type=self.effect.effect_type,
                 reference_scale=self.confirm_rung.scale,
                 growth_exponent=self.effect.growth_exponent,
@@ -306,6 +300,7 @@ class ScreenConfirmStudy:
             has_next_rung=next_rung is not None,
             next_rung_affordable=True,
             first_screen=first_screen,
+            trend=trend,
         )
 
     def _outcome(
@@ -342,7 +337,7 @@ class ScreenConfirmStudy:
             alpha=self.config.alpha,
             target_power=self.config.target_power,
         )
-        return needed > self.config.max_seeds, needed
+        return needed > rung.cap, needed
 
     def _confirm_unaffordable(
         self, rung: Rung, survived: bool, first_killed: bool, total_killed: bool
@@ -433,10 +428,11 @@ class ScreenConfirmStudy:
         survived: bool,
         first_killed: bool,
         total_killed: bool,
+        trend: Sequence[TrendPoint],
     ) -> SimulationOutcome | None:
         """Apply the screen or scale gate, returning a terminal outcome when it stops."""
         first_screen = index == 0 or (self.config.screen_kill_scope is ScreenKillScope.ALL and rung.role == "screen")
-        decision = self._decision(analysis, rung, first_screen)
+        decision = self._decision(analysis, rung, first_screen, trend)
         if decision.action.value == "kill":
             return self._kill_outcome(analysis, rung, index, survived, first_killed)
         if decision.action.value == "unaffordable":
@@ -453,13 +449,15 @@ class ScreenConfirmStudy:
         survived = True
         first_killed = False
         total_killed = False
+        trend: list[TrendPoint] = []
         for index, rung in enumerate(self.rungs):
             analysis = self._analyze(evaluator, rung, rng, bootstrap_resamples)
             if rung.role == "confirm":
                 return self._confirm_outcome(analysis, rung, evaluator, survived, first_killed, total_killed)
-            outcome = self._screen_outcome(analysis, rung, index, survived, first_killed, total_killed)
+            outcome = self._screen_outcome(analysis, rung, index, survived, first_killed, total_killed, trend)
             if outcome is not None:
                 return outcome
+            trend.append(TrendPoint(rung.scale, analysis))
             if index == 0 and self.config.screen_kill_scope is ScreenKillScope.FIRST:
                 survived = True
         raise RuntimeError("simulation ladder ended without a verdict")

@@ -60,6 +60,7 @@ from gepa.oa.study.stats import (
 from gepa.oa.study.study_check import StudyCheck, check_study
 from gepa.oa.study.synthetic import PairedSample, Rung, SyntheticEffect, SyntheticEvaluator, analyze_sample
 from gepa.oa.study.synthetic_study import SimulatedStudy, StudyOutcome
+from gepa.oa.study.trend import TrendFit, TrendPoint, fit_trend
 from gepa.oa.study.verdict import register_study
 
 __all__ = [
@@ -93,11 +94,14 @@ __all__ = [
     "StudyOutcome",
     "SyntheticEffect",
     "SyntheticEvaluator",
+    "TrendFit",
+    "TrendPoint",
     "Verdict",
     "analyze_sample",
     "cluster_bootstrap",
     "decide_gate",
     "expected_effect",
+    "fit_trend",
     "paired_bootstrap",
     "power_of_test",
     "required_sample_size",

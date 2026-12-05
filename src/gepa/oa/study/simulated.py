@@ -2,10 +2,10 @@
 
 This adapter turns the item-level :class:`SyntheticEvaluator` into the
 ``(candidate, RunContext) -> EvaluationResult`` interface the runner expects.
-Each rung and split has one six-cluster sample; a run selects one seed cluster
-and returns that cluster's baseline or treatment mean. The treatment cluster
-contains the known effect, so the runner can exercise the real gate, power,
-and ledger paths without an LM or GPU.
+Each rung and split has one sample with the rung's seed cap; a run selects one
+seed cluster and returns that cluster's baseline or treatment mean. The
+treatment cluster contains the known effect, so the runner can exercise the
+real gate, power, extension, and ledger paths without an LM or GPU.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ class SyntheticArmEvaluator:
         """Score one arm, rung, and seed from its synthetic cluster mean."""
         del candidate
         sample = self._sample(context)
-        cluster = context.seed % context.rung.seeds
+        cluster = context.seed % context.rung.cap
         if context.arm.name == self.baseline_name:
             score = self._cluster_mean(sample, sample.baseline, cluster)
         else:

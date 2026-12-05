@@ -1,15 +1,10 @@
 """Confirm-mode runner for fixed two-arm studies.
 
-The runner walks the ladder in order. Before each rung it runs preflight checks
-for both arms and the declared power check. The first screen is the only rung
-that may kill for a small effect. Later screens can kill only on a guard
-violation; otherwise they promote, or stop as UNAFFORDABLE if their point
-estimate is non-positive. The confirm rung opens the sealed split once, runs
-fresh seeds, and returns the claim's verdict.
-
-Every run is appended to a hash-chained ``ledger.jsonl``. Resuming reads the
-same ledger and skips completed ``(arm, rung, seed)`` entries. The spec is
-hashed at registration and again before the verdict.
+The runner walks the ladder in order, running preflights, budget and power
+checks, and seed batches that extend up to each rung's seed cap. The first
+screen is the only rung that may kill for a small effect. The confirm rung
+opens the sealed split once and makes the claim. Runs are appended to a
+hash-chained ledger, and resuming skips completed runs.
 """
 
 from __future__ import annotations
@@ -18,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from gepa.oa.study.checks import budget_stop, power_stop, previous_run, run_preflight
+from gepa.oa.study.extension import extend_target, last_gate_payload, run_seeds
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.registration import ensure_registration, open_ledger
@@ -192,8 +188,11 @@ def _run_one(
 
 
 def _rung_gated(ledger: Ledger, rung: Rung) -> bool:
-    """Return whether a rung already has a gate record."""
-    return any(record.get("payload", {}).get("rung") == rung.label for record in ledger.events("gate"))
+    """Return whether a rung is finished, treating an extendable EXTEND as unfinished."""
+    payload = last_gate_payload(ledger, rung)
+    if payload is None:
+        return False
+    return not (payload.get("action") == "extend" and rung.cap > rung.seeds)
 
 
 def _gated_result(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
@@ -216,17 +215,8 @@ def _gated_result(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | Non
     return None
 
 
-def _run_rung(
-    study: Study,
-    ledger: Ledger,
-    rung: Rung,
-    rung_index: int,
-    arms: tuple[Arm, ...],
-    existing_runs: dict[str, dict[str, Any]],
-) -> StudyResult | None:
-    """Run one rung's preflights, stops, seeds, and gate."""
-    if _rung_gated(ledger, rung):
-        return _gated_result(study, ledger, rung)
+def _prepare_rung(study: Study, ledger: Ledger, rung: Rung, arms: tuple[Arm, ...]) -> StudyResult | None:
+    """Run preflights, budget and power stops, and the sealed split for one rung."""
     for arm in arms:
         preflight = run_preflight(study, ledger, rung, arm)
         if preflight is not None:
@@ -235,15 +225,35 @@ def _run_rung(
         outcome = stop(study, ledger, rung)
         if outcome is not None:
             return outcome
-    sealed = _sealed_split(study, ledger, rung)
-    if sealed is not None:
-        return sealed
-    for seed in range(rung.seeds):
-        for arm in arms:
-            outcome = _run_one(study, ledger, rung, arm, seed, existing_runs)
-            if outcome is not None:
-                return outcome
-    return apply_gate(study, ledger, rung, rung_index)
+    return _sealed_split(study, ledger, rung)
+
+
+def _run_rung(
+    study: Study,
+    ledger: Ledger,
+    rung: Rung,
+    rung_index: int,
+    arms: tuple[Arm, ...],
+    existing_runs: dict[str, dict[str, Any]],
+) -> StudyResult | None:
+    """Run one rung's seeds, extension, and gate."""
+    if _rung_gated(ledger, rung):
+        return _gated_result(study, ledger, rung)
+    ready = _prepare_rung(study, ledger, rung, arms)
+    if ready is not None:
+        return ready
+    target = rung.seeds
+    while True:
+        outcome = run_seeds(arms, target, lambda arm, seed: _run_one(study, ledger, rung, arm, seed, existing_runs))
+        if outcome is not None:
+            return outcome
+        outcome = apply_gate(study, ledger, rung, rung_index, seeds_run=target)
+        if outcome is not None:
+            return outcome
+        next_target = extend_target(ledger, rung, target)
+        if next_target is None:
+            return None
+        target = next_target
 
 
 def run_study(study: Study, run_dir: str | Path) -> StudyResult:

@@ -56,7 +56,7 @@ def _preflight_payload(checks: tuple[PreflightCheck, ...]) -> list[dict[str, Any
 
 def _rung_payload(rung: Rung) -> dict[str, Any]:
     """Return the hashable fields of one ladder rung."""
-    return {
+    payload: dict[str, Any] = {
         "label": rung.label,
         "scale": rung.scale,
         "examples": rung.examples,
@@ -64,6 +64,9 @@ def _rung_payload(rung: Rung) -> dict[str, Any]:
         "cost": rung.cost,
         "role": rung.role,
     }
+    if rung.cap != rung.seeds:
+        payload["seed_cap"] = rung.cap
+    return payload
 
 
 def _ladder_payload(ladder: Ladder) -> dict[str, Any]:
