@@ -81,9 +81,11 @@ Study tiny-lift
   effect       constant; every rung tests the same smallest_effect
   power
     smallest_effect 0.05, expected_seed_sd 0.04, alpha 0.05, target 0.8
-    whole ladder at 6 seeds: about 26% power (600 simulated studies); needs 11 seeds for 80%
+    whole ladder at 6 seeds: about 25% power (600 simulated studies); needs 11 seeds for 80%
     this ladder is a screen: 6 seeds explore cheaply, but a confirmatory claim needs 11 seeds per rung
   confirm test paired t, 6 seeds: one-sided null rate 0.025
+  skew check   block: CONFIRMED or REFUTED is withheld when a few seeds differ sharply from the rest
+    the run measures this over every seed pair; Claim(skew_check='warn') reports it without withholding
   splits
     dev 120, held-out 120
     screen           uses 120 of 120
@@ -93,7 +95,7 @@ Study tiny-lift
   metrics
     baseline: score=0.5951 (required metrics present)
     treatment: score=0.6761 (required metrics present)
-  reachable    CONFIRMED, REFUTED, INCONCLUSIVE, KILLED, UNAFFORDABLE, INADMISSIBLE
+  reachable    CONFIRMED, REFUTED, INCONCLUSIVE, KILLED, UNPROMISING, UNAFFORDABLE, INADMISSIBLE
 ```
 
 The power block is a warning, not a refusal. Six seeds are cheap and can still confirm a large
@@ -119,6 +121,8 @@ Measured at each rung:
   screen: baseline 0.5934 -> treatment 0.6799; effect +0.0865 (95% CI +0.0740 to +0.0990); promote
   scale: baseline 0.6034 -> treatment 0.6899; effect +0.0865 (95% CI +0.0740 to +0.0990); promote
   confirm: baseline 0.6134 -> treatment 0.6999; effect +0.0865 (95% CI +0.0740 to +0.0990); confirm
+What the intervals cover: seed-to-seed variation on the evaluation items that were run. They do not cover how the result would change with a different sample of items.
+Skew: the per-seed differences look roughly symmetric (skew +0.08 against a limit of 0.79; around the medians -0.37 against 2.98; 18 seed pairs).
 Verdict: CONFIRMED
 Why: confirm lower bound excludes zero
 ```
@@ -132,8 +136,9 @@ registration makes the study `INADMISSIBLE` instead of silently rerunning a diff
 
 ## How to read a verdict
 
-Here is the real summary from the calibration study in this directory. This checkout reproduces it
-with the command in the next section.
+Here is the summary the calibration study in this directory recorded in its ledger. A rerun on this
+checkout prints the same rung, verdict, and reason, plus the two lines every summary now carries:
+what the intervals cover, and the measured skew.
 
 ```text
 Gauntlet study: calibration-brier-20ng
@@ -145,7 +150,10 @@ Verdict: KILLED
 Why: first-screen upper bound 0.01314 is below smallest_effect 0.015
 ```
 
-Read it in five parts.
+Read it in five parts. A current summary has two more lines between the rungs and the verdict.
+`What the intervals cover` says the intervals describe seed-to-seed variation on the items that
+were run. `Skew` says whether a few seeds differed sharply from the rest; see
+[the guide](../../docs/docs/guides/study.md#skewed-differences).
 
 - **The claim** is the sentence you wrote. It should name the metric, both arms, the direction, and
   the population.
@@ -162,9 +170,11 @@ Read it in five parts.
 `CONFIRMED` means the confirm rung's paired t interval lay entirely above zero. It does not mean the
 effect reached `smallest_effect`. A precise small effect can confirm; an imprecise large one cannot.
 `REFUTED` means the interval lay entirely below zero. `INCONCLUSIVE` means the interval included
-zero, or a growing claim's effect was real but its slope was not shown to grow. `KILLED` means a
-screen or guard stopped the study. `UNAFFORDABLE` means the power check or the budget said the
-question could not be answered within the plan. `INADMISSIBLE` means the rules were broken, for
+zero, or a growing claim's effect was real but its slope was not shown to grow, or a few seeds
+differed so sharply from the rest that the t-test could not be trusted. `KILLED` means a screen or
+guard stopped the study. `UNPROMISING` means a screen measured no gain and the study stopped early;
+it is not a refutation. `UNAFFORDABLE` means the power check or the budget said the question could
+not be answered within the plan. `INADMISSIBLE` means the rules were broken, for
 example a failed preflight, a changed spec, or a second opening of the held-out split. The
 [guide](../../docs/docs/guides/study.md#verdicts) gives every cause.
 
@@ -290,23 +300,25 @@ preflight, records `INADMISSIBLE`, and spends no training compute.
 Six seeds at each of three rungs is cheap: 36 evaluations at worst, 12 if the first screen kills,
 and the first screen is designed to kill bad ideas early. It is not enough to confirm an effect when
 the seed-to-seed standard deviation is 0.8 times `smallest_effect`. Run through the real runner,
-4,000 simulated studies per cell, six seeds confirmed a true effect 26.8% of the time, eight seeds
-55.9%, ten seeds 80.5%, and twelve seeds 93.1%. The target is 80%. Most of the shortfall is the
+4,000 simulated studies per cell, six seeds confirmed a true effect 24.3% of the time, eight seeds
+54.4%, ten seeds 79.0%, and twelve seeds 90.5%. The target is 80%. Most of the shortfall is the
 runner's power check before each rung: it recomputes the seeds needed from the previous rung's
 measured SD times the safety margin, and at this boundary a measured SD only slightly above the
-declared one stops the study as `UNAFFORDABLE`. (An earlier simulation that skipped that check
-reported 52.6% for six seeds and 88.9% for ten.) `study.check()` runs the whole ladder with the
-t interval, the real gates, and that check. At that boundary it prints:
+declared one stops the study as `UNAFFORDABLE`. Six seeds stopped that way in 60.4% of the studies
+with a true effect. (An earlier simulation that skipped that check reported 52.6% for six seeds and
+88.9% for ten.) `study.check()` runs the whole ladder with the t interval, the real gates, and that
+check. At that boundary it prints:
 
 ```text
-  whole ladder at 6 seeds: about 26% power (600 simulated studies); needs 11 seeds for 80%
+  whole ladder at 6 seeds: about 25% power (600 simulated studies); needs 11 seeds for 80%
   this ladder is a screen: 6 seeds explore cheaply, but a confirmatory claim needs 11 seeds per rung
 ```
 
 It no longer says `ok` there. Six seeds are for cheap exploration. Ten seeds, as the calibration
 study uses, sit right at the 80% target; the check asks for eleven because it adds a two-point
 margin to its own simulation noise. A noisier cell needs more. The check's number follows the
-runner within a few points.
+runner within a few points. The full table is in
+[What the error rates are](#what-the-error-rates-are-and-where-they-come-from).
 
 ### A growing claim needs more seeds, and `study.check()` says how many
 
@@ -315,22 +327,143 @@ that it is positive. The ladder then needs at least two rungs at different compu
 the confirm rung. The confirm test must pass and the slope of effect against log compute must have a
 confidence interval entirely above zero. A flat positive effect returns `INCONCLUSIVE`.
 
-The growth test costs power. For a claim with `smallest_effect=0.1`, `expected_seed_sd=0.05`, and
-rungs at scales 1, 2, and 4, `study.check()` prints:
+The slope is fitted on the rungs before the confirm rung, which all read the development split. The
+confirm rung reads the held-out split, so it is left out of the slope: an effect that is simply
+larger on the held-out items would otherwise look like growth. Put a `scale` rung at the confirm
+rung's compute so the slope still covers the whole ladder. `study.check()` says so when the last
+development rung stops short:
+
+```text
+    the slope stops at scale 2; add a scale rung at 4, the confirm rung's scale, to measure growth over the whole ladder
+```
+
+The growth test costs power. For a claim with `smallest_effect=0.1`, `expected_seed_sd=0.05`,
+development rungs at scales 1, 2, and 4, and a confirm rung at scale 4, `study.check()` prints:
 
 ```text
   power
     smallest_effect 0.1, expected_seed_sd 0.05, alpha 0.05, target 0.8
-    whole ladder at 10 seeds: about 49% power (600 simulated studies); needs 19 seeds for 80%
-    this ladder is a screen: 10 seeds explore cheaply, but a confirmatory claim needs 19 seeds per rung
-  growth test  3 rungs, 10 seeds: expected slope 0.03607, standard error 0.01613, power about 49%
+    whole ladder at 10 seeds: about 50% power (600 simulated studies); needs 21 seeds for 80%
+    this ladder is a screen: 10 seeds explore cheaply, but a confirmatory claim needs 21 seeds per rung
+  confirm test paired t, 10 seeds: one-sided null rate 0.025
+  growth test  3 development rungs, 10 seeds: expected slope 0.03607, standard error 0.01613, power about 49%
     needs 18 seeds per rung for 80% power on the growth test alone; confirm has 10.
     the whole-ladder power line above is the plan-level answer; raise seeds or add a rung.
     if you only claim a positive effect, use effect_over_compute="constant"
 ```
 
-The plan-level answer is 19 seeds at these three rungs; the growth test alone needs 18. Use 19 at
-each rung, add a rung at a different scale, or change the claim to a constant positive effect.
+The plan-level answer is 21 seeds at these rungs; the growth test alone needs 18. Use 21 at each
+rung, add a rung at a different scale, or change the claim to a constant positive effect. With only
+two development rungs, at scales 1 and 2, the same claim has about 8% power at 10 seeds, because
+the slope then spans half the range.
+
+## What the error rates are and where they come from
+
+Every rate below comes from `gepa.oa.study.simulation` or `gepa.oa.study.trend_simulation`. Each
+builds real `Study` objects around a simulated evaluator and runs them through the same runner as
+a live study, on an in-memory ledger: preflight, the power check before each rung, the gates, the
+confirm test, the skew check, and the verdict. Only the evaluator is simulated. The bracketed range
+after a rate is its 95% Monte Carlo interval, the uncertainty from simulating a finite number of
+studies.
+
+Two terms. **Power** is how often a study ends `CONFIRMED` when the treatment really helps by
+`smallest_effect`. **False CONFIRMED** is how often a study ends `CONFIRMED` when the treatment
+does not help on the held-out split. The design aims for at least 80% power and at most 2.5% false
+`CONFIRMED`.
+
+### A constant claim: power depends on seeds, false CONFIRMED stays at the 2.5% design level
+
+A three-rung ladder at compute 1, 2, and 4, normal noise, seed-to-seed SD at 0.8 times
+`smallest_effect`, 4,000 studies per cell:
+
+| Seeds per rung | True effect: CONFIRMED (power) | True effect: UNAFFORDABLE | True effect: first-screen KILLED | No effect: CONFIRMED | Dev-only effect: CONFIRMED | No effect: UNPROMISING |
+| ---: | --- | ---: | ---: | ---: | --- | ---: |
+| 6 | 24.3% (23.0 to 25.6) | 60.4% | 2.2% | 0.1% | 0.9% (0.7 to 1.3) | 8.5% |
+| 8 | 54.4% (52.9 to 56.0) | 33.3% | 2.5% | 0.1% | 1.4% (1.0 to 1.8) | 4.2% |
+| 10 | 79.0% (77.8 to 80.3) | 11.3% | 2.7% | 0.1% | 2.1% (1.7 to 2.6) | 2.1% |
+| 12 | 90.5% (89.5 to 91.3) | 2.3% | 2.1% | 0.0% | 2.6% (2.1 to 3.1) | 1.1% |
+| 6, at SD 0.5× | 89.6% (88.7 to 90.6) | 2.9% | 2.6% | 0.0% | 2.6% (2.2 to 3.2) | 1.1% |
+
+"Dev-only effect" is the hardest case for a false `CONFIRMED`: the treatment helps on the
+development split, so every study reaches the confirm rung, and does nothing on the held-out split.
+"No effect" studies rarely reach the confirm rung at all. Every dev-only range includes 2.5% or sits
+below it.
+
+```bash
+uv run python -m gepa.oa.study.simulation --reps 4000 --seeds 6 --sd-ratios 0.8
+```
+
+### Skewed differences: the skew check lowers false CONFIRMED and costs power
+
+The paired t-test assumes the per-seed differences are roughly symmetric. When most seeds gain a
+little and a few lose a lot, the t interval is too narrow on the side that matters and the test
+confirms too often. The table uses the dev-only effect above with SD at 0.5 times `smallest_effect`,
+4,000 studies per cell. `warn` is the t-test alone; `block` is the default.
+
+| Shape of the per-seed differences | Seeds per rung | False CONFIRMED, `warn` | False CONFIRMED, `block` | Power, `warn` | Power, `block` |
+| --- | ---: | --- | --- | ---: | ---: |
+| Normal | 6 | 2.6% (2.2 to 3.2) | 2.6% (2.2 to 3.2) | 91.8% | 89.6% |
+| Normal | 10 | 2.6% (2.2 to 3.1) | 2.5% (2.1 to 3.1) | 97.4% | 95.2% |
+| Heavy-tailed, symmetric | 6 | 2.1% (1.7 to 2.5) | 1.9% (1.5 to 2.4) | 84.4% | 80.1% |
+| Heavy-tailed, symmetric | 10 | 1.8% (1.4 to 2.3) | 1.7% (1.3 to 2.1) | 93.3% | 83.7% |
+| Skewed toward harm | 6 | 15.4% (14.3 to 16.5) | 8.8% (8.0 to 9.7) | 78.8% | 36.4% |
+| Skewed toward harm | 10 | 15.4% (14.3 to 16.6) | 2.2% (1.8 to 2.8) | 89.8% | 8.5% |
+| One seed in ten fails badly | 6 | 42.6% (41.1 to 44.1) | 14.6% (13.6 to 15.8) | 70.0% | 14.1% |
+| One seed in ten fails badly | 10 | 34.6% (33.2 to 36.1) | 4.7% (4.1 to 5.4) | 98.3% | 3.9% |
+
+Read it three ways.
+
+- With normal or symmetric heavy-tailed differences the check costs 2 to 10 points of power and
+  false `CONFIRMED` stays at the 2.5% design level: every range in those rows includes 2.5% or sits
+  below it.
+- With skewed differences and ten seeds per rung, `block` brings false `CONFIRMED` from 15.4% to
+  2.2%, and from 34.6% to 4.7% when one seed in ten fails badly. With six seeds it is partial: 8.8%
+  and 14.6%. Six seeds often contain no failing seed, and the check cannot see a failure that is
+  not in the sample.
+- The price is power. When the differences really are skewed toward harm, most studies with a true
+  effect end `INCONCLUSIVE` instead of `CONFIRMED`. That is the intended reading: the mean hides a
+  tail, so look at the per-seed differences before you claim a gain.
+
+```bash
+uv run python -m gepa.oa.study.simulation --reps 4000 --seeds 10 --sd-ratios 0.5 --noise skewed
+uv run python -m gepa.oa.study.simulation --reps 4000 --seeds 10 --sd-ratios 0.5 --noise skewed --skew-check warn
+```
+
+`--noise` takes `normal`, `heavy-tailed`, `skewed`, or `rare-failure`.
+
+### A growing claim: a flat effect and a held-out shift stay at about 2%
+
+Development rungs at compute 1, 2, and 4, a confirm rung at compute 4, ten seeds per rung, 2,000
+studies per cell. The declared effect grows with the square root of compute.
+
+| SD / smallest_effect | Grows: CONFIRMED | Flat: CONFIRMED | Flat: INCONCLUSIVE | Shrinks: KILLED | No effect: CONFIRMED |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 0.25 | 96.0% (95.0 to 96.8) | 2.0% (1.5 to 2.7) | 94.3% | 100.0% | 0.0% |
+| 0.35 | 80.2% (78.4 to 81.9) | 2.1% (1.6 to 2.8) | 94.1% | 100.0% | 0.0% |
+| 0.40 | 70.6% (68.6 to 72.6) | 2.9% (2.2 to 3.7) | 94.5% | 99.9% | 0.0% |
+| 0.50 | 52.9% (50.8 to 55.1) | 2.5% (1.9 to 3.3) | 94.2% | 98.6% | 0.0% |
+
+A growing effect is confirmed at least 80% of the time up to an SD of 0.35 times `smallest_effect`.
+A flat effect is real, so its confirm test passes; the slope keeps it `INCONCLUSIVE`.
+
+The slope leaves out the confirm rung. When it was a slope point, a flat effect that was 0.01,
+0.02, or 0.03 larger on the held-out split ended `CONFIRMED` 7.6%, 19.6%, and 39.2% of the time.
+Now the same shifts give 2.1% (1.6 to 2.8), the same as no shift, because the slope never
+reads the held-out split.
+
+```bash
+uv run python -m gepa.oa.study.trend_simulation --reps 2000
+uv run python -m gepa.oa.study.trend_simulation --reps 2000 --truths flat --sd-ratios 0.35 --held-out-shift 0.03
+```
+
+With development rungs at 1 and 2 only and the confirm rung at 4, the slope spans half the range. A
+growing effect is then confirmed 36.0% (34.0 to 38.2) of the time at SD 0.25 and
+18.3% (16.7 to 20.1) at 0.35, and a flat effect 1.8% (1.3 to 2.5). Add a scale rung at
+the confirm rung's compute.
+
+```bash
+uv run python -m gepa.oa.study.trend_simulation --reps 2000 --truths grows flat --dev-scales 1 2 --confirm-scale 4
+```
 
 ## What Gauntlet does not do
 

@@ -107,7 +107,8 @@ The claim holds the statistical design. Every field has a default, but a useful 
 | `sd_safety_margin` | `float` | `1.05` | A multiplier on the measured or declared SD before a power check, to leave room for noise in the SD estimate. Must be at least 1. |
 | `guards` | tuple of `Guard` | `()` | Metrics that must not get worse by more than their allowance. A guard violation kills the study at any rung. |
 | `test` | `str` | `"paired_t"` | The confirm test. Only `"paired_t"` is supported. |
-| `bootstrap_resamples` | `int` | `200` | Part of the frozen spec and currently unused by the live runner, which uses the paired t-test. The simulation harness takes its own `bootstrap_resamples` argument. Must be at least 2. |
+| `bootstrap_resamples` | `int` | `200` | Part of the frozen spec and unused: the runner and the simulations use the paired t-test. Must be at least 2. |
+| `skew_check` | `"block"` or `"warn"` | `"block"` | What to do when a few seeds differ sharply from the rest. `"block"` withholds `CONFIRMED` when a few seeds did much worse, and `REFUTED` when a few did much better; the verdict is then `INCONCLUSIVE`. `"warn"` keeps the t-test verdict and prints the warning in the summary. See [Skewed differences](#skewed-differences). |
 
 `expected_seed_sd` is the SD of the **paired difference** between the two arms at one seed, not the
 SD of either arm's score. If you have a pilot with three seeds, compute the three differences, take
@@ -158,6 +159,12 @@ print(Ladder(
 It costs 7 units if it runs to the end, and 1 if the first screen kills. It is a screen. See
 [the quickstart](https://github.com/mallochio/gepa/blob/study/examples/study/README.md#the-default-666-ladder-is-a-screen-not-a-confirmatory-design)
 for the power numbers.
+
+For a growing claim, the growth slope is fitted on the development rungs only, that is every rung
+before the confirm rung. The confirm rung runs on the held-out split, and a difference between the
+two splits is not growth. Put the last scale rung at the confirm rung's scale so the slope covers
+the whole ladder, for example scales 1, 2, 4 and a confirm rung at 4. `study.check()` says so when
+the last development rung stops short.
 
 All rungs in a confirm-mode ladder must declare the same `seeds`. A rung may declare a larger
 `seed_cap`, which lets the gate extend it when power is short. The confirm rung must have
@@ -213,6 +220,10 @@ metric records a crashed run and makes the study `INADMISSIBLE`, before a gate d
 exception in the evaluator does the same. Raise `RunExcludedError("reason")` to record a declared
 exclusion instead; an excluded run is recorded and ignored by the gate.
 
+If every counted run at a rung returns `info["item_scores"]`, a list with one score per evaluation
+item in the same order for both arms and every seed, the summary adds an interval that also counts
+the choice of items. See [What the intervals cover](#what-the-intervals-cover).
+
 If every counted run at a rung returns a numeric `info["cost"]`, the gate charges their sum as the
 rung's compute instead of the declared `Rung.cost`. Use this for measured model calls or GPU
 seconds. A run with a missing or non-numeric cost makes the rung fall back to the declared estimate.
@@ -250,10 +261,12 @@ winning candidate makes the study `INADMISSIBLE`.
 4. **Prepare each rung.** Preflight checks run for each arm. Then the budget and power stops run.
    The confirm rung opens the sealed split once, recording the opening in the ledger.
 5. **Run seeds.** The rung runs its first seed batch, both arms per seed. The gate reads the paired
-   metric vector, computes the interval, checks guards, and decides to promote, extend, kill, or
-   stop as unaffordable. An `extend` runs more seeds up to the cap, then gates again.
+   metric vector, computes the interval, checks guards, and decides to promote, extend, kill, stop
+   as unaffordable, or stop as unpromising. An `extend` runs more seeds up to the cap, then gates
+   again.
 6. **Make the verdict.** The confirm rung applies its power check, then the paired t-test, then the
-   growth test if the claim is growing. The verdict and its summary are written to the ledger.
+   growth test if the claim is growing, then the skew check. The verdict and its summary are
+   written to the ledger.
 
 The ledger is append-only and hash-chained. Every `(arm, rung, seed)` run is recorded as `counted`,
 `excluded`, or `crashed`. Resume skips counted and excluded runs and refuses a ledger with a crash.
@@ -299,13 +312,75 @@ hash. Running the same Study in the same directory later resumes from that regis
 
 | Verdict | What causes it | What to do |
 | --- | --- | --- |
-| `CONFIRMED` | The confirm rung's paired t interval lies entirely above zero. For a growing claim, the growth slope's interval must also lie above zero. | Report it with the summary and the ledger. The effect can be smaller than `smallest_effect`; report the interval, not just the verdict. |
-| `REFUTED` | The confirm rung's interval lies entirely below zero. | Report it. A refutation is a result. |
-| `INCONCLUSIVE` | The confirm interval includes zero. For a growing claim, the effect was real but the slope interval included zero, or the slope could not be measured. | Report the interval. A larger study, more seeds, or a different scale may answer it, but that is a new registration with fresh data if the held-out split was opened. |
-| `KILLED` | A constant effect's first-screen upper bound stayed below `smallest_effect`; a guard got worse than allowed at any rung; or a growing claim's slope upper bound was at or below zero at a later rung or the confirm rung. | The cheapest question was answered negatively. Keep the ledger. The held-out split is unopened if the study never reached confirm. |
-| `UNAFFORDABLE` | The next rung's cost exceeds the remaining budget; the power check needs more seeds than the rung's cap; a screen's point estimate is non-positive; a later screen's power is short and there is no affordable next rung; the confirm power check needs more seeds than the confirm rung has; a rung has fewer than two complete seed pairs; or a search plus the ladder exceeds the budget. | The plan cannot answer the question at this budget. Report the stop. A larger study is a new registration. |
+| `CONFIRMED` | The confirm rung's paired t interval lies entirely above zero. For a growing claim, the growth slope's interval over the development rungs must also lie above zero. With `skew_check="block"`, the per-seed differences must not be skewed toward harm. | Report it with the summary and the ledger. The effect can be smaller than `smallest_effect`; report the interval, not just the verdict. |
+| `REFUTED` | The confirm rung's interval lies entirely below zero. With `skew_check="block"`, the per-seed differences must not be skewed toward benefit. | Report it. A refutation is a result. |
+| `INCONCLUSIVE` | The confirm interval includes zero. For a growing claim, the effect was real but the slope interval included zero, or the slope could not be measured. Or the interval excluded zero but a few seeds differed sharply from the rest, so the skew check withheld the verdict. | Report the interval and the per-seed differences. A larger study, more seeds, or a different scale may answer it, but that is a new registration with fresh data if the held-out split was opened. |
+| `KILLED` | A constant effect's first-screen upper bound stayed below `smallest_effect`; a guard got worse than allowed at any rung; or a growing claim's slope upper bound was at or below zero at a later development rung. | The cheapest question was answered negatively. Keep the ledger. The held-out split is unopened if the study never reached confirm. |
+| `UNPROMISING` | A screen or scale rung measured no gain: its point estimate was zero or negative. The study stops before the larger rungs. | This is an early stop, not a refutation: the interval may still include `smallest_effect`. Report the rung's interval. The held-out split is unopened. |
+| `UNAFFORDABLE` | The next rung's cost exceeds the remaining budget; the power check needs more seeds than the rung's cap; a later screen's power is short and there is no affordable next rung; the confirm power check needs more seeds than the confirm rung has; a rung has fewer than two complete seed pairs; or a search plus the ladder exceeds the budget. | The plan cannot answer the question at this budget. Report the stop. A larger study is a new registration. |
 | `INADMISSIBLE` | The ledger chain is broken; the ledger has events but no registration; the spec hash changed after registration; a preflight check failed; an evaluator run crashed; a previous run crashed; the held-out split was opened twice or the wrong split was opened; a required metric was missing; the evaluator returned the wrong type; or a search failed or produced no candidate. | Fix the defect and start a new registration in a new run directory. Do not edit the old ledger. |
-| `FAILED` | Reserved for older simulation code. Neither the runner nor the current simulations return it. | Not applicable to a live Study. |
+| `FAILED` | Nothing. No code path returns it; the name is kept so older code that mentions it still imports. | Not applicable. |
+
+### What the intervals cover
+
+Every summary says what its intervals cover:
+
+```text
+What the intervals cover: seed-to-seed variation on the evaluation items that were run. They do not cover how the result would change with a different sample of items.
+```
+
+Each rung's interval treats one seed as one number. If every seed scores the same 24 items, the
+interval describes those 24 items. To also count the choice of items, return one score per item in
+`info["item_scores"]`. The summary then adds a second interval for the last rung that ran. This is
+the output of a toy study with four seeds on eight items, where the treatment gains on six items:
+
+```text
+  confirm: baseline 0.0000 -> treatment 0.7500; effect +0.7500 (95% CI +0.5876 to +0.9124); confirm
+What the intervals cover: seed-to-seed variation on the evaluation items that were run. They do not cover how the result would change with a different sample of items.
+  confirm, also counting the choice of its 8 items: effect +0.7500 (95% CI +0.2907 to +1.2093); the verdict uses the seed-only interval above
+```
+
+The second interval is almost three times wider, because eight items say little about other items. It is a
+Student t interval and is not clipped to the metric's range. The interval treats seeds and
+items as two crossed sources of variation: variance of the seed means over the seed count, plus
+variance of the item means over the item count, minus the residual variance they share. It is wider
+than the seed-only interval whenever items disagree. It is reported, not gated: the verdict still
+uses the seed-only interval, so recorded verdicts keep their meaning. The DSPy layer records item
+scores for every run.
+
+### Skewed differences
+
+The paired t-test is a test of the mean of the per-seed differences. It keeps its error rate when
+those differences are roughly symmetric. It loses it when a few seeds do much worse than the rest,
+because the mean can be zero while most seeds show a gain. Unstable training runs produce this
+shape.
+
+Skew is a number that is zero for a symmetric sample and negative when the long tail points toward
+harm. The run centres and scales each rung's differences on their own, pools them, and measures the
+skew two ways:
+
+- around each rung's mean, scaled by its standard deviation. This is the sharper measure when many
+  seeds lean one way.
+- around each rung's median, scaled by its median absolute deviation, a measure of spread that one
+  extreme seed cannot stretch. This is the sharper measure when a single seed fails badly.
+
+Each measure has a limit. The limits come from 4,000 simulated sets of normal differences with the
+same number of seeds at each rung, so a well-behaved study is flagged toward harm about 2.5% of the
+time whatever the ladder's shape. The summary always carries one `Skew:` line with both measures
+and their limits:
+
+```text
+Skew: the per-seed differences look roughly symmetric (skew +0.08 against a limit of 0.79; around the medians -0.37 against 2.98; 18 seed pairs).
+```
+
+With the default `Claim(skew_check="block")`, a confirm interval above zero ends `INCONCLUSIVE`
+instead of `CONFIRMED` when either measure is beyond its limit toward harm, and the reason says so.
+A confirm interval below zero ends `INCONCLUSIVE` instead of `REFUTED` when either measure is
+beyond its limit toward benefit. With `skew_check="warn"`, the t-test verdict stands and the
+summary carries the warning. The check needs at least eight seed pairs whose differences vary.
+
+The block cannot see a failure that never occurred in the sample. See the measured rates in
+[the quickstart](https://github.com/mallochio/gepa/blob/study/examples/study/README.md#what-the-error-rates-are-and-where-they-come-from).
 
 The confirm test compares seed-level paired differences. For a lower-is-better metric, the analysis
 flips the two arms, so a positive effect always means the treatment is better. Report the direction
@@ -330,7 +405,8 @@ split, starting at `first_seed + seed_cap`, so it cannot collide with the regist
 | `  best case    <e> evaluations, cost <c> (killed at the screen)` | One first batch at the first rung, then a kill. |
 | `  budget       <c>` or `none` | The declared budget. |
 | `  effect       constant; every rung tests the same smallest_effect` | A constant-effect claim. |
-| `  effect       grows with compute (exponent <x>)` | A growing-effect claim, followed by four slope lines: the two-scale requirement and how many scales this plan has, the definition of slope, the CONFIRMED rule, and the later-rung kill rule. |
+| `  effect       grows with compute (exponent <x>)` | A growing-effect claim, followed by slope lines: the two-scale requirement and how many scales this plan has, the definition of slope, the CONFIRMED rule, that the slope uses the development rungs only, and the later-rung kill rule. |
+| `    the slope stops at scale <a>; add a scale rung at <b>, the confirm rung's scale, to measure growth over the whole ladder` | The last development rung is smaller than the confirm rung, so the slope sees only part of the ladder. Add the rung to gain power. |
 | `  extensions   ...` | Shown only when a rung's cap exceeds its first batch. Names the extendable rungs and says the worst case uses the cap. |
 | `  power` | The whole-ladder power simulation and the confirm test's null rate. |
 | `    smallest_effect <x>, expected_seed_sd <y>, alpha <a>, target <p>` | The claim's planning inputs. |
@@ -339,13 +415,14 @@ split, starting at `first_seed + seed_cap`, so it cannot collide with the regist
 | `    ok: the declared seeds reach the target on this ladder` | The simulated whole-ladder power reaches `target_power` at the declared seed count. |
 | `    add a rung at a different scale or raise smallest_effect` | No seed count up to 64 reaches the target; change the plan. |
 | `  confirm test paired t, <n> seeds: one-sided null rate <r>` | The confirm test and its one-sided false-positive rate, normally `alpha / 2`. |
-| `  growth test  <k> rungs, <n> seeds: expected slope <s>, standard error <e>, power about <p>` | Only for a growing claim. The slope is the change in effect per unit of log compute. |
+| `  growth test  <k> development rungs, <n> seeds: expected slope <s>, standard error <e>, power about <p>` | Only for a growing claim. The slope is the change in effect per unit of log compute, fitted on the rungs before the confirm rung. |
 | `  growth test  could not estimate power from these rungs` | The rungs do not provide a usable slope, for example because the scales do not differ. Add a rung at a different scale. |
 | `    needs <n> seeds per rung for <p> power on the growth test alone; confirm has <c>.` | The growth test alone is underpowered. The whole-ladder power line above is the plan-level answer. |
 | `    the whole-ladder power line above is the plan-level answer; raise seeds or add a rung.` | The plan-level seed count can exceed the growth test's own count because the screens must pass too. |
 | `    the growth test cannot reach the target power at these rungs; add a rung at a different scale or raise smallest_effect` | The slope is not positive enough for the rungs to reach the target at any seed count. |
 | `    earlier rungs can extend to their caps; that can raise growth power` | Some pre-confirm rung has a cap above its first batch. |
 | `    if you only claim a positive effect, use effect_over_compute="constant"` | A reminder that the growth test is only for a growth claim. |
+| `  skew check   block: ...` or `warn: ...` | What the run does when a few seeds differ sharply from the rest, from `Claim.skew_check`. The next line names the other setting. A two-seed pilot cannot measure skew, so the run measures it over every seed pair and reports it in the summary. |
 | `  splits` | Split sizes and per-rung fit. |
 | `    dev <n>, held-out <m>` | The two split sizes. |
 | `    <label>  uses <x> of <y>  SHORT: split has <y>` | The rung asks for more items than its split has. Fix the rung or the split before running; the check only flags it. |
@@ -355,7 +432,7 @@ split, starting at `first_seed + seed_cap`, so it cannot collide with the regist
 | `  metrics` | The pilot's returned metrics. |
 | `    <arm>: <k>=<v> ... (required metrics present)` | The evaluator returned the claim and guard metrics. |
 | `    <arm>: ... (missing <k>)` | A required metric is missing. The live run would record a crashed run and become `INADMISSIBLE`. |
-| `  reachable    CONFIRMED, REFUTED, INCONCLUSIVE, KILLED, UNAFFORDABLE, INADMISSIBLE` | The verdicts a live study can return. `FAILED` is retained for older simulation code. |
+| `  reachable    CONFIRMED, REFUTED, INCONCLUSIVE, KILLED, UNPROMISING, UNAFFORDABLE, INADMISSIBLE` | The verdicts a study can return. |
 
 `study.check(pilot=False)` skips the pilot and is appropriate for an expensive evaluator. It still
 prints everything else. The check is a dry run, not a preflight: it does not write the ledger, run
@@ -561,14 +638,24 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
 
 ## Limits and assumptions
 
-- **The confirm test is a paired t-test.** It assumes the seed-level paired differences are roughly
-  normal and independent across seeds. The interval is exact under normal differences. With very few
-  seeds it is wider than a normal approximation; `study.check()` runs the same t interval through a
-  deterministic whole-ladder simulation that includes the runner's pre-rung power stop, so its power
-  line follows the real runner within a few Monte Carlo points.
-- **The noise prior matters.** The constructor sizes the plan from `expected_seed_sd`. If the pilot
-  shows a larger SD, the power stop can make the study `UNAFFORDABLE` before the next rung. Report
-  that as a stopped study, not a result.
+- **The confirm test is a paired t-test.** It tests the mean of the seed-level paired differences
+  and assumes they are independent across seeds and roughly symmetric. The interval is exact under
+  normal differences. `study.check()` runs the same t interval through a deterministic whole-ladder
+  simulation with the runner's stop before each rung, and a test holds it to the real runner's
+  rate.
+- **Skew is checked, not cured.** The skew check withholds a verdict when the observed differences
+  are visibly skewed. It cannot see a rare failure that no seed happened to hit, and with fewer
+  than eight seed pairs it does not run.
+- **The intervals cover seeds.** They do not cover the choice of evaluation items unless the
+  evaluator records `item_scores`, and even then the verdict uses the seed-only interval.
+- **The noise prior matters.** The constructor sizes the plan from `expected_seed_sd`. Before each
+  rung, the power check recomputes the seeds needed from the previous rung's measured SD times the
+  safety margin, and a study that needs more than the rung's cap stops as `UNAFFORDABLE`. At a
+  noise level that only just fits the seed count, this stop is the main cost in power. Report it as
+  a stopped study, not a result.
+- **Every published rate comes from the runner.** `gepa.oa.study.simulation` and
+  `gepa.oa.study.trend_simulation` build real `Study` objects around a simulated evaluator and run
+  them through the same runner on an in-memory ledger.
 - **One confirm look.** Screens do not contribute to the final error rate because only the confirm
   rung makes the claim. There is no alpha-spending across multiple confirm looks in this version.
 - **One study, one claim.** The design compares exactly two arms. It does not test interactions,

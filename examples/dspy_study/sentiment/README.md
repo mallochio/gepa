@@ -75,3 +75,13 @@ on the 24 held-out examples and BootstrapFewShot scored 0.8403, a gain of
 promoted, the held-out split was opened once, and the ledger has 36 counted
 runs and 943 measured model calls. See `RESULTS.md` for the per-rung and
 per-seed numbers and the recorded ledger.
+
+That interval covers seed-to-seed variation on the same 24 held-out sentences.
+It does not cover the choice of those 24 sentences. The recorded ledger has
+per-seed scores only, so an interval that counts the items cannot be computed
+from it. A rerun on this checkout records one score per sentence, prints that
+second interval in its summary, and registers a new spec hash, because the
+evaluator that records the scores is part of the registered spec. The recorded
+dry run's 83% power line also predates a correction: `study.check()` now
+counts the studies the runner stops before each rung, and prints about 74% for
+this plan and asks for seven seeds.
