@@ -120,9 +120,9 @@ def _run_preflight(study: Study, ledger: Ledger, rung: Rung, arm: Arm) -> StudyR
                     f"preflight {check.name} failed: {previous.get('detail', '')}",
                 )
             continue
-        context = RunContext(rung=rung, arm=arm, seed=0, split=_split_for_rung(study, rung))
+        context = RunContext(rung=rung, arm=arm, seed=0, split=_split_for_rung(study, rung), study=study)
         try:
-            result = check.run(study, context)
+            result = check.run(context.candidate, context)
         except Exception as exc:
             result = CheckResult(False, f"{type(exc).__name__}: {exc}")
         ledger.append(
@@ -202,6 +202,7 @@ def _search_evaluator(study: Study, search: Search, rung: Rung):
             seed=search.seed_number,
             split=study.splits.search,
             example=example,
+            study=study,
         )
         result = study.evaluator(candidate, context)
         score = float(result.metrics[study.claim.metric])
@@ -518,7 +519,7 @@ def _run_one(
             )
         return None
 
-    context = RunContext(rung=rung, arm=arm, seed=seed, split=_split_for_rung(study, rung))
+    context = RunContext(rung=rung, arm=arm, seed=seed, split=_split_for_rung(study, rung), study=study)
     try:
         result = study.evaluator(arm.candidate, context)
     except RunExcludedError as exc:

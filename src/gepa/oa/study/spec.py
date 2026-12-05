@@ -120,16 +120,19 @@ class Split:
 
     name: str
     items: tuple[Any, ...]
+    cluster_key: str | None = None
 
     def __post_init__(self) -> None:
         if not self.name:
             raise ValueError("split name must not be empty")
         if not self.items:
             raise ValueError(f"split {self.name!r} must not be empty")
+        if self.cluster_key is not None and not self.cluster_key:
+            raise ValueError("split cluster_key must be non-empty when set")
 
     @property
     def fingerprint(self) -> str:
-        encoded = _canonical_json({"name": self.name, "items": self.items}).encode()
+        encoded = _canonical_json({"name": self.name, "items": self.items, "cluster_key": self.cluster_key}).encode()
         return hashlib.sha256(encoded).hexdigest()
 
 
@@ -234,6 +237,7 @@ class RunContext:
     seed: int
     split: Split
     example: Any | None = None
+    study: Any | None = None
 
     @property
     def candidate(self) -> Any:

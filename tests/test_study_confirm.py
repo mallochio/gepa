@@ -223,8 +223,10 @@ def test_changed_spec_after_registration_is_inadmissible(tmp_path: Path) -> None
 
 
 def test_spec_edited_during_the_run_is_inadmissible(tmp_path: Path) -> None:
-    def tamper(study: Study, context: RunContext) -> CheckResult:
-        del context
+    def tamper(candidate: object, context: RunContext) -> CheckResult:
+        del candidate
+        study = context.study
+        assert study is not None
         object.__setattr__(study, "name", "edited-after-registration")
         return CheckResult(True, "ok")
 
@@ -255,8 +257,8 @@ def test_opening_the_confirm_split_twice_is_inadmissible(tmp_path: Path) -> None
 
 
 def test_preflight_failure_is_inadmissible_and_stops_before_runs(tmp_path: Path) -> None:
-    def fail(study: Study, context: RunContext) -> CheckResult:
-        del study, context
+    def fail(candidate: object, context: RunContext) -> CheckResult:
+        del candidate, context
         return CheckResult(False, "simulated preflight failure")
 
     study = _study(preflight=(PreflightCheck("fail preflight", fail),))
