@@ -2,8 +2,10 @@
 
 ## What ran
 
-- Pre-registered study commit: `d421d6b`. Spec hash: `26cf8de5e27dcebc2d34312dd996d3d9dd1bf5ba0b5d7e6475099487e28b9160`.
-- Ablations and comparison-bench commit: `198f148`.
+- Pre-registered study commit: `02ea910` (the rebased form of `d421d6b`, the commit the first run used; the
+  spec and example files are identical in both). Spec hash:
+  `26cf8de5e27dcebc2d34312dd996d3d9dd1bf5ba0b5d7e6475099487e28b9160`.
+- Ablations and comparison-bench commit: `87f2074` (the rebased form of `198f148`).
 - Main run: `python -m examples.study.calibration.study --run-dir examples/study/calibration/runs/main`.
 - Ablations: `python -m examples.study.calibration.ablate`.
 - Comparison: `python -m examples.study.calibration.compare.mutations`.
@@ -87,3 +89,10 @@ opening, and the verdict rules, which `study.check()` prints.
 - `study.check()` prints the seed range per rung and flags a rung that declares more examples than
   its split contains.
 - `paired_t_test` is exported from `gepa.oa.study`.
+
+## Rebase and final-head replication
+
+`origin/study` advanced with the growing-effect gate while this study ran. The branch was rebased onto
+that work before delivery; the registered spec hash did not change. A fresh run from the final code
+head in `runs/final` repeated the verdict and the per-seed metrics exactly. The pre-registered commit
+above remains the commit that fixed the claim; the final-head run is a replication, not a new claim.
