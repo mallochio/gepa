@@ -1,0 +1,349 @@
+# Gauntlet: write an experiment as a Study
+
+> **Experimental.** `gepa.oa.study` is a research prototype. Its API may change, and a verdict is a
+> decision under the assumptions you declare, not proof of a scientific claim.
+
+Gauntlet turns a research claim into a small Python object you can run. You state the claim, the two
+arms, the evaluation data, the checks that must pass, and a compute ladder. Gauntlet then runs the
+cheap rungs first, stops when the claim is hopeless or the budget cannot answer it, and makes the
+claim only once, on a held-out split that is opened once.
+
+The point is not to replace your research judgement. The point is to make the parts you already
+know you need, such as a held-out split, a seed count chosen before the result, and a rule for
+stopping, executable and enforced. A prose plan can say all of this. A Study can refuse to run when
+the plan cannot answer the question.
+
+The full field-by-field reference is [the Study guide](../../docs/docs/guides/study.md). This page
+is the path a new user takes.
+
+## Five-minute quickstart
+
+Work from a clone of [mallochio/gepa](https://github.com/mallochio/gepa) on the `study` branch.
+Gauntlet is stdlib-only, so the core needs no optional dependency.
+
+```bash
+git switch study
+uv sync --extra dev
+uv run python -m examples.study.quickstart
+```
+
+The file is [`quickstart.py`](quickstart.py). It is the smallest Study that shows the whole shape:
+two arms, two frozen splits, a noisy stand-in evaluator, and a claim. Replace `score` with your own
+training and evaluation function.
+
+```python
+import math
+import random
+
+from gepa.oa.study import Arm, Claim, RunContext, Split, Splits, Study
+
+
+def build_study() -> Study:
+    """Return the quickstart Study."""
+
+    def score(candidate: dict[str, float], context: RunContext) -> dict[str, float]:
+        """Return one noisy score for one arm, seed, and rung."""
+        generator = random.Random(f"{context.seed}-{context.arm.name}")
+        compute = 0.01 * math.log2(context.rung.scale)
+        return {"score": 0.60 + candidate["lift"] + compute + generator.gauss(0.0, 0.02)}
+
+    return Study(
+        name="tiny-lift",
+        hypothesis="A lift of 0.08 raises the score.",
+        baseline=Arm("baseline", {"lift": 0.0}),
+        treatment=Arm("treatment", {"lift": 0.08}),
+        evaluator=score,
+        splits=Splits(
+            dev=Split("dev", tuple(range(120))),
+            held_out=Split("held-out", tuple(range(120, 240))),
+        ),
+        claim=Claim(metric="score", smallest_effect=0.05, expected_seed_sd=0.04),
+    )
+
+
+print(build_study().check())
+```
+
+The defaults fill in the rest of the `Claim` and the `Ladder`: a 6/6/6 ladder, alpha 0.05, target
+power 0.8, and a paired t-test at the confirm rung. `study.check()` is a dry run. It evaluates two pilot seeds
+per arm on the first rung's development split, uses seeds outside the registered range, and writes
+no ledger.
+
+```text
+Study tiny-lift
+  ladder
+    screen           6 seeds 0-5  cost 1  12 evaluations
+    scale            6 seeds 0-5  cost 2  12 evaluations
+    confirm          6 seeds 0-5  cost 4  12 evaluations
+  worst case   36 evaluations, cost 7
+  best case    12 evaluations, cost 1 (killed at the screen)
+  budget       none
+  effect       constant; every rung tests the same smallest_effect
+  power
+    smallest_effect 0.05, expected_seed_sd 0.04, alpha 0.05, target 0.8
+    needs 6 seeds; cap 6; ok
+  confirm test paired t, 6 seeds: one-sided null rate 0.025
+  splits
+    dev 120, held-out 120
+    screen           uses 120 of 120
+    scale            uses 120 of 120
+    confirm          uses 120 of 120
+  pilot        2 paired seeds 6-7 on screen; observed paired SD 0.01291
+  metrics
+    baseline: score=0.5951 (required metrics present)
+    treatment: score=0.6761 (required metrics present)
+  reachable    CONFIRMED, REFUTED, INCONCLUSIVE, KILLED, UNAFFORDABLE, INADMISSIBLE
+```
+
+When the dry run looks right, run it. `run_study` writes a hash-chained
+[`ledger.jsonl`](../../src/gepa/oa/study/ledger.py) in the run directory and returns a
+`StudyResult`:
+
+```python
+from examples.study.quickstart import build_study
+from gepa.oa.study import run_study
+
+print(run_study(build_study(), "runs/tiny-lift").summary)
+```
+
+```text
+Gauntlet study: tiny-lift
+Claim: A lift of 0.08 raises the score.
+Metric: score (higher is better); smallest effect 0.05; alpha 0.05; power 0.8
+Measured at each rung:
+  screen: baseline 0.5934 -> treatment 0.6799; effect +0.0865 (95% CI +0.0740 to +0.0990); promote
+  scale: baseline 0.6034 -> treatment 0.6899; effect +0.0865 (95% CI +0.0740 to +0.0990); promote
+  confirm: baseline 0.6134 -> treatment 0.6999; effect +0.0865 (95% CI +0.0740 to +0.0990); confirm
+Verdict: CONFIRMED
+Why: confirm lower bound excludes zero
+```
+
+The same run directory resumes. Re-running after a crash or an interruption reads the ledger, skips
+completed `(arm, rung, seed)` runs, and continues from the next one. Changing the spec after
+registration makes the study `INADMISSIBLE` instead of silently rerunning a different experiment.
+
+## How to read a verdict
+
+Here is the real summary from the calibration study in this directory. It ran at commit `d31bb24`
+with the command in the next section.
+
+```text
+Gauntlet study: calibration-brier-20ng
+Claim: Adding a Brier auxiliary loss to cross-entropy lowers expected calibration error at equal macro F1 versus cross-entropy alone on a four-class 20 Newsgroups classifier.
+Metric: ece (lower is better); smallest effect 0.015; alpha 0.05; power 0.8
+Measured at each rung:
+  screen-300: ce 0.1018 -> ce_brier 0.0988; effect +0.0030 (95% CI -0.0071 to +0.0131); kill
+Verdict: KILLED
+Why: first-screen upper bound 0.01314 is below smallest_effect 0.015
+```
+
+Read it in five parts.
+
+- **The claim** is the sentence you wrote. It should name the metric, both arms, the direction, and
+  the population.
+- **The metric line** repeats the claim's settings. `smallest effect 0.015` is the effect the design
+  was sized to detect, not a threshold the confirm test must beat.
+- **Each rung line** shows the baseline mean, the treatment mean, the paired effect, its 95%
+  confidence interval, and the gate's action. Here the effect is `+0.0030` because ECE is lower for
+  the treatment by 0.0030. The interval runs from -0.0071 to +0.0131.
+- **The verdict** is one word from the list below. It comes from the ledger, not from a print
+  statement you might forget.
+- **Why** is the gate's reason. Here the upper end of the interval, 0.0131, stays below the 0.015
+  effect the first screen was built to detect, so the screen kills the study.
+
+`CONFIRMED` means the confirm rung's paired t interval lay entirely above zero. It does not mean the
+effect reached `smallest_effect`. A precise small effect can confirm; an imprecise large one cannot.
+`REFUTED` means the interval lay entirely below zero. `INCONCLUSIVE` means the interval included
+zero, or a growing claim's effect was real but its slope was not shown to grow. `KILLED` means a
+screen or guard stopped the study. `UNAFFORDABLE` means the power check or the budget said the
+question could not be answered within the plan. `INADMISSIBLE` means the rules were broken, for
+example a failed preflight, a changed spec, or a second opening of the held-out split. The
+[guide](../../docs/docs/guides/study.md#verdicts) gives every cause.
+
+## The real experiment: CE versus CE+Brier
+
+The calibration study asks whether adding a Brier auxiliary loss to cross-entropy lowers expected
+calibration error (ECE) at equal macro F1. ECE is the average gap between a model's confidence and
+its accuracy, so lower is better. Macro F1 is the unweighted mean of the per-class F1 scores. The
+data are four 20 Newsgroups classes, split into 1,582 training documents after a pilot, 720
+development documents, and 720 held-out documents.
+
+The design has three rungs at 300, 600, and 900 training steps, ten seeds per arm, a 60-unit
+budget, and five hashed harness files. The claim is a 0.015 ECE reduction, with a guard that macro
+F1 may fall by at most 0.01.
+
+Install the example's optional dependencies once, then rerun it:
+
+```bash
+uv pip install -r examples/study/calibration/requirements.txt
+uv run python -m examples.study.calibration.study --run-dir runs/calibration
+```
+
+On two CPU cores this takes about three minutes for the killed path. The recorded run in
+[`RESULTS.md`](calibration/RESULTS.md) took 2 minutes 45 seconds, and this checkout took 2 minutes
+55 seconds on the same head. A clean run downloads the public data on first use. If the first screen
+promoted, the full ladder would be 60 training runs and about 16 minutes.
+
+The output is the summary above: `KILLED` at the first screen after 20 runs, 1 of 60 budget units,
+and no opening of the held-out split. That is the tool working. The cheap screen asked whether the
+effect could plausibly reach 0.015. The interval's upper bound was 0.0131, so it could not, and the
+study stopped before spending the other 40 runs or touching the held-out data.
+
+The ledger for that run holds one registration, 26 preflight records, 20 training runs, one gate,
+and one verdict. Its spec hash is
+`26cf8de5e27dcebc2d34312dd996d3d9dd1bf5ba0b5d7e6475099487e28b9160`. Resume it with the same
+command and directory: it prints the stored verdict and adds no runs.
+
+The 900-step ablations in [`RESULTS.md`](calibration/RESULTS.md) tell the rest of the story. No
+Brier weight reached 0.015, every Brier interval included zero, and cheaper post-hoc calibration
+(label smoothing, or one fitted temperature) improved ECE far more. The main verdict is the record;
+the ablations are exploratory and cannot change it.
+
+## Task shapes that already run
+
+[`shapes.py`](shapes.py) contains four small Studies over the same API. They are pure Python, need
+no optional dependency, and finish in under a second each. Use them to see which fields change when
+the evaluator changes, not as templates for a real experiment.
+
+| Shape | What it models | Command | Result |
+| --- | --- | --- | --- |
+| Eval-only | Two fixed decision rules, no training | `uv run python -m examples.study.shapes --shape eval_only` | `eval_only: confirmed` |
+| Classifier | A one-parameter threshold trained on a fit split | `uv run python -m examples.study.shapes --shape classifier` | `classifier: confirmed` |
+| Language model | A character-bigram model scored on next-character accuracy | `uv run python -m examples.study.shapes --shape lm` | `lm: confirmed` |
+| Fine-tuning | A prior threshold fine-tuned on a fit split | `uv run python -m examples.study.shapes --shape finetune` | `finetune: confirmed` |
+
+Run all four with:
+
+```bash
+uv run python -m examples.study.shapes --shape all
+```
+
+```text
+eval_only: confirmed
+classifier: confirmed
+lm: confirmed
+finetune: confirmed
+```
+
+The evaluator signature is the same in every shape: `(candidate, context) -> dict[str, float]` or
+`-> EvaluationResult`. `context` carries the rung, arm, seed, split, and optionally one example. The
+evaluator is responsible for using `context.rung.examples` items from `context.split.items`; the
+runner does not slice the split for you.
+
+## Five things to decide before you type a Study
+
+### `smallest_effect` sizes the design; the confirm test asks for any positive effect
+
+`smallest_effect` is used in three places. It sets the seed count needed for the target power. It is
+the futility bound at the first screen for a constant effect: if the interval's upper end stays
+below it, the study is killed. For a growing effect it sets the effect expected at the reference
+rung. The confirm test does not ask "is the effect at least `smallest_effect`?" It asks whether the
+paired t interval lies above zero at the declared alpha. So `CONFIRMED` can be smaller than
+`smallest_effect`, and a study with a wide interval can miss an effect that is larger than it.
+
+### `first_seed` keeps confirmation on fresh seeds
+
+`first_seed` is the first seed number every rung uses. If you explored with seeds 0 to 5, set
+`first_seed=1000` so the registered study cannot reuse them. `study.check()` runs its pilot at
+`first_seed + cap`, not inside the registered range. The calibration study uses seeds 1000 to 1009
+and a pilot at 1010 and 1011.
+
+### Hash every file that computes a score
+
+`Study.spec_hash()` covers the fields, the evaluator's source, the split fingerprints, and the
+preflight list. It cannot see a helper module that your evaluator imports. If `metrics.py` changes
+from 15 ECE bins to 10, the spec hash does not move unless you hash that file. Use
+`evaluation_harness_unchanged(path, expected_hash)` from
+`gepa.oa.study.preflight.core` for every file that loads data, trains, or computes the loss or
+metric:
+
+```python
+from pathlib import Path
+
+from gepa.oa.study.preflight.core import evaluation_harness_unchanged, file_sha256
+
+DATA = Path("examples/study/calibration/data.py")
+TRAIN = Path("examples/study/calibration/train.py")
+METRICS = Path("examples/study/calibration/metrics.py")
+
+preflight = (
+    evaluation_harness_unchanged(DATA, file_sha256(DATA)),
+    evaluation_harness_unchanged(TRAIN, file_sha256(TRAIN)),
+    evaluation_harness_unchanged(METRICS, file_sha256(METRICS)),
+)
+print([check.name for check in preflight])
+```
+
+The calibration study's `--hashes` flag prints the five digests it registers. A mismatch fails
+preflight, records `INADMISSIBLE`, and spends no training compute.
+
+### The default 6/6/6 ladder is a screen, not a confirmatory design
+
+Six seeds at each of three rungs is cheap: 36 evaluations at worst, 12 if the first screen kills,
+and the first screen is designed to kill bad ideas early. It is not enough to confirm an effect when
+the seed-to-seed standard deviation is 0.8 times `smallest_effect`. In the stage-1 simulation of the
+whole ladder, six seeds confirmed a true effect 52.6% of the time (95% interval 50.4% to 54.8%), and
+ten seeds reached 88.9% (87.4% to 90.2%). The target is 80%. `study.check()` prints the power
+arithmetic from a normal approximation, so it can say `needs 6 seeds; cap 6; ok` at that boundary.
+Read that line as a planning check, not as a guarantee. For a claim you intend to defend, raise the
+seed count, as the calibration study does with ten, or use six seeds only to decide what deserves a
+larger run.
+
+### A growing claim needs more seeds, and `study.check()` says how many
+
+Set `effect_over_compute="grows"` when the claim is that the effect increases with compute, not just
+that it is positive. The ladder then needs at least two rungs at different compute scales before
+the confirm rung. The confirm test must pass and the slope of effect against log compute must have a
+confidence interval entirely above zero. A flat positive effect returns `INCONCLUSIVE`.
+
+The growth test costs power. For a claim with `smallest_effect=0.1`, `expected_seed_sd=0.05`, and
+rungs at scales 1, 2, and 4, `study.check()` prints:
+
+```text
+  growth test  3 rungs, 10 seeds: expected slope 0.03607, standard error 0.01613, power about 49%
+    needs 18 seeds per rung for 80% power; confirm has 10. Raise the confirm seed count, or add a rung at a different scale.
+    if you only claim a positive effect, use effect_over_compute="constant"
+```
+
+That is the answer to "how many seeds?". Use 18 at each rung, add a rung at a different scale, or
+change the claim to a constant positive effect.
+
+## What Gauntlet does not do
+
+Gauntlet runs your evaluator on your machine. It does not schedule jobs, provision GPUs, manage a
+cluster, or retry infrastructure. A long run is a sequence of `run_study` calls with resume.
+
+It does not generate hypotheses or improve candidates by default. The `Search` treatment can hand a
+search rung to `optimize_anything`, but the default is two fixed arms.
+
+It does not prove a claim. The verdict is only as good as the assumptions you declare: that items
+within a seed are paired, that seeds are independent enough for the paired t-test, that the declared
+noise prior is plausible, and that every file that scores a run is hashed. It cannot see a
+researcher who changes an unhashed notebook between rungs.
+
+It does not correct for every look. Only the confirm rung makes the claim. Screens filter, and their
+promote rule is deliberately lenient, so a screen is not evidence for the effect. There is no
+alpha-spending across repeated confirm looks in this version.
+
+It does not compare more than two arms, test interactions, or fit hierarchical models. The confirm
+test is a paired t-test on seed-level metrics.
+
+It does not replace the reasoning that motivates the experiment. The head-to-head in
+[`RESULTS.md`](calibration/RESULTS.md) found the prose plan easier to read (Flesch reading ease
+54.6) and better at carrying the rationale. A Study should sit beside a short rationale, not replace
+it. Write the prose paragraphs that say why the metric matters, why this effect size, what would
+change your mind, and what you will do with either verdict. Then write the Study that enforces the
+parts a reader should not have to trust.
+
+## DSPy layer
+
+DSPy layer: in progress.
+
+## Where to go next
+
+- [The Study guide](../../docs/docs/guides/study.md): every field, default, verdict, and
+  `study.check()` message.
+- [`calibration/study.py`](calibration/study.py): a full Study with a real evaluator, hashed harness
+  files, guards, and a budget.
+- [`shapes.py`](shapes.py): four small evaluators over the same API.
+- [`tests/oa/study/`](../../tests/oa/study): the crash, resume, budget, and ledger guarantees.

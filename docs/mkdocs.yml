@@ -23,6 +23,7 @@ nav:
     - Guides:
         - Guides Overview: guides/index.md
         - Quick Start: guides/quickstart.md
+        - Writing a Study (experimental): guides/study.md
         - FAQ: guides/faq.md
         - Creating Adapters: guides/adapters.md
         - Confidence-Aware Classification: guides/confidence-adapter.md
