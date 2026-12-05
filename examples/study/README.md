@@ -359,10 +359,10 @@ the slope then spans half the range.
 
 ## What the error rates are and where they come from
 
-Every rate below comes from `gepa.oa.study.simulation` or `gepa.oa.study.trend_simulation`. Each
-builds real `Study` objects around a simulated evaluator and runs them through the same runner as
-a live study, on an in-memory ledger: preflight, the power check before each rung, the gates, the
-confirm test, the skew check, and the verdict. Only the evaluator is simulated. The bracketed range
+Every rate below comes from `gepa.oa.study.simulation`, `gepa.oa.study.trend_simulation`, or
+`gepa.oa.study.item_simulation`. Each builds real `Study` objects around a simulated evaluator and
+runs them through the same runner as a live study, on an in-memory ledger: preflight, the power
+check before each rung, the gates, the confirm test, the skew check, and the verdict. Only the evaluator is simulated. The bracketed range
 after a rate is its 95% Monte Carlo interval, the uncertainty from simulating a finite number of
 studies.
 
@@ -465,6 +465,47 @@ the confirm rung's compute.
 uv run python -m gepa.oa.study.trend_simulation --reps 2000 --truths grows flat --dev-scales 1 2 --confirm-scale 4
 ```
 
+### A claim about new items: the seed-and-item interval holds 2.5%, the seed-only one does not
+
+A seed-only interval describes the items that were run. If the claim is about items like these, a
+fresh sample of items is one more source of variation, and the seed-only interval ignores it. Here
+every simulated study draws its own evaluation items from a population and runs fresh seeds on
+them. The treatment helps by three times `smallest_effect` on the development items and does
+nothing on the held-out population, so the right answer is never `CONFIRMED`. "Graded scores" give
+each item its own true improvement with a standard deviation of three times `smallest_effect`.
+"Right-or-wrong scores" are 0 or 1, and the treatment changes about 40% of the answers, fixing as
+many as it breaks. 2,000 studies per cell, 600 in the last row.
+
+| Scores | Seeds × items | Seed-only interval contains the effect | Seed-and-item interval contains it | False CONFIRMED, seed-only rule | False CONFIRMED, seed-and-item rule | Power, seed-and-item rule |
+| --- | ---: | --- | --- | --- | --- | ---: |
+| Graded scores | 6 × 24 | 34.5% (32.5 to 36.7) | 95.7% (94.7 to 96.5) | 34.5% (32.4 to 36.6) | 2.7% (2.1 to 3.5) | 30.6% |
+| Right-or-wrong scores | 6 × 24 | 30.9% (28.9 to 33.0) | 95.0% (94.0 to 95.9) | 34.5% (32.5 to 36.7) | 2.5% (1.9 to 3.3) | 9.6% |
+| Graded scores | 10 × 100 | 40.6% (38.5 to 42.8) | 96.1% (95.2 to 96.9) | 29.8% (27.8 to 31.8) | 1.9% (1.4 to 2.7) | 86.9% |
+| Right-or-wrong scores | 10 × 100 | 24.1% (22.3 to 26.0) | 95.5% (94.4 to 96.3) | 39.2% (37.1 to 41.4) | 2.2% (1.6 to 2.9) | 40.0% |
+| Graded scores | 10 × 400 | 61.8% (57.9 to 65.6) | 95.8% (93.9 to 97.2) | 19.5% (16.5 to 22.9) | 3.2% (2.0 to 4.9) | 96.8% |
+
+Read it three ways.
+
+- With the seed-only rule, 20% to 39% of these studies end `CONFIRMED`, because the interval
+  contains the population effect only 24% to 62% of the time. That rule is the default for a core
+  Study and is right when the claim is about the items that were run.
+- With `Claim(covers="seeds_and_items")`, which the DSPy layer always sets, the interval contains
+  the population effect 95.0% to 96.1% of the time and false `CONFIRMED` is 1.9% to 3.2%; every
+  range includes 2.5% or sits below it.
+- Power, for a treatment that helps by exactly `smallest_effect` on both splits, now depends on the
+  number of items. Twenty-four items give 10% to 31%; 400 graded items give 96.8%. `study.check()`
+  says how many items a claim needs.
+
+The first screen matters here too. When items are sampled, a first screen that reads only the
+seed-level interval killed a real effect in 31% to 34% of studies (600 studies per cell at 6 × 24
+and 10 × 100, graded scores). With `covers="seeds_and_items"` the screen's upper bound counts the
+development items and it killed 2.0% to 3.8%.
+
+```bash
+uv run python -m gepa.oa.study.item_simulation --reps 2000 --seeds 6 --items 24
+uv run python -m gepa.oa.study.item_simulation --reps 2000 --seeds 10 --items 100
+```
+
 ## What Gauntlet does not do
 
 Gauntlet runs your evaluator on your machine. It does not schedule jobs, provision GPUs, manage a
@@ -527,6 +568,11 @@ total in `info["cost"]`; the core charges that measured total instead of the dec
 `Rung.cost` is still the estimate used by the dry run and the budget check. `study.check()` adds a
 short DSPy block for the program, arms, rung, and cost, then the core dry run.
 
+Every run records one score per evaluation item, and a DSPy study always sets
+`Claim(covers="seeds_and_items")`: `CONFIRMED` and `REFUTED` are decided by the interval that counts
+both seed variation and the choice of held-out items. `study.check()` plans with the number of
+items and says when the evaluation sets are too small for any number of seeds.
+
 ### The recorded example
 
 [`examples/dspy_study/sentiment/study.py`](../../examples/dspy_study/sentiment/study.py) compares
@@ -539,6 +585,13 @@ ledger has 36 counted runs, 943 measured model calls, and one held-out opening. 
 per-seed numbers are in
 [`RESULTS.md`](../../examples/dspy_study/sentiment/RESULTS.md). This is a demonstration on a weak
 local model and a 24-example held-out sample, not a benchmark.
+
+That verdict used the interval across seeds. A DSPy study now decides its verdict with the interval
+that also counts the choice of held-out items. Replayed under that rule from a rerun that
+reproduced every recorded score, the run is still `CONFIRMED`, with a 95% interval from +0.0566 to
++0.6240. The margin is thin and depends on how the interval is built; the
+[example's README](../../examples/dspy_study/sentiment/README.md#the-same-run-under-the-rule-that-counts-seeds-and-items)
+gives the details.
 
 Setup and rerun:
 

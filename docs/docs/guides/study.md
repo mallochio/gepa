@@ -109,6 +109,8 @@ The claim holds the statistical design. Every field has a default, but a useful 
 | `test` | `str` | `"paired_t"` | The confirm test. Only `"paired_t"` is supported. |
 | `bootstrap_resamples` | `int` | `200` | Part of the frozen spec and unused: the runner and the simulations use the paired t-test. Must be at least 2. |
 | `skew_check` | `"block"` or `"warn"` | `"block"` | What to do when a few seeds differ sharply from the rest. `"block"` withholds `CONFIRMED` when a few seeds did much worse, and `REFUTED` when a few did much better; the verdict is then `INCONCLUSIVE`. `"warn"` keeps the t-test verdict and prints the warning in the summary. See [Skewed differences](#skewed-differences). |
+| `covers` | `"seeds"` or `"seeds_and_items"` | `"seeds"` | What the interval behind the verdict must count. `"seeds"` uses the paired t interval across seeds on the items that were run. `"seeds_and_items"` also counts the choice of evaluation items, so the claim is about a fresh sample of items like these; the evaluator must then return `info["item_scores"]`. The DSPy layer always uses `"seeds_and_items"`. See [What the intervals cover](#what-the-intervals-cover). |
+| `expected_item_sd` | `float` or `None` | `None` | Only for `covers="seeds_and_items"`: your guess at the standard deviation, across items, of one item's improvement. `study.check()` plans with it. Left unset, the check assumes `0.5`, which is what a 0-or-1 score gives when the treatment changes the answer on about a quarter of the items. Must be positive when set. |
 
 `expected_seed_sd` is the SD of the **paired difference** between the two arms at one seed, not the
 SD of either arm's score. If you have a pilot with three seeds, compute the three differences, take
@@ -222,7 +224,9 @@ exclusion instead; an excluded run is recorded and ignored by the gate.
 
 If every counted run at a rung returns `info["item_scores"]`, a list with one score per evaluation
 item in the same order for both arms and every seed, the summary adds an interval that also counts
-the choice of items. See [What the intervals cover](#what-the-intervals-cover).
+the choice of items. With `Claim(covers="seeds_and_items")` that interval decides the verdict, and a
+run without `item_scores` is recorded as crashed with a message that says how to record them. See
+[What the intervals cover](#what-the-intervals-cover).
 
 If every counted run at a rung returns a numeric `info["cost"]`, the gate charges their sum as the
 rung's compute instead of the declared `Rung.cost`. Use this for measured model calls or GPU
@@ -312,13 +316,13 @@ hash. Running the same Study in the same directory later resumes from that regis
 
 | Verdict | What causes it | What to do |
 | --- | --- | --- |
-| `CONFIRMED` | The confirm rung's paired t interval lies entirely above zero. For a growing claim, the growth slope's interval over the development rungs must also lie above zero. With `skew_check="block"`, the per-seed differences must not be skewed toward harm. | Report it with the summary and the ledger. The effect can be smaller than `smallest_effect`; report the interval, not just the verdict. |
-| `REFUTED` | The confirm rung's interval lies entirely below zero. With `skew_check="block"`, the per-seed differences must not be skewed toward benefit. | Report it. A refutation is a result. |
-| `INCONCLUSIVE` | The confirm interval includes zero. For a growing claim, the effect was real but the slope interval included zero, or the slope could not be measured. Or the interval excluded zero but a few seeds differed sharply from the rest, so the skew check withheld the verdict. | Report the interval and the per-seed differences. A larger study, more seeds, or a different scale may answer it, but that is a new registration with fresh data if the held-out split was opened. |
-| `KILLED` | A constant effect's first-screen upper bound stayed below `smallest_effect`; a guard got worse than allowed at any rung; or a growing claim's slope upper bound was at or below zero at a later development rung. | The cheapest question was answered negatively. Keep the ledger. The held-out split is unopened if the study never reached confirm. |
+| `CONFIRMED` | The confirm rung's paired t interval lies entirely above zero; with `covers="seeds_and_items"`, the interval that also counts the choice of items does. For a growing claim, the growth slope's interval over the development rungs must also lie above zero. With `skew_check="block"`, the per-seed differences must not be skewed toward harm. | Report it with the summary and the ledger. The effect can be smaller than `smallest_effect`; report the interval, not just the verdict. |
+| `REFUTED` | The confirm rung's interval lies entirely below zero; with `covers="seeds_and_items"`, the interval that also counts the choice of items does. With `skew_check="block"`, the per-seed differences must not be skewed toward benefit. | Report it. A refutation is a result. |
+| `INCONCLUSIVE` | The confirm interval includes zero. For a growing claim, the effect was real but the slope interval included zero, or the slope could not be measured. Or the interval excluded zero but a few seeds differed sharply from the rest, so the skew check withheld the verdict. Or, with `covers="seeds_and_items"`, the effect was clear on the items that were run but not once the choice of items was counted. | Report the interval and the per-seed differences. A larger study, more seeds, or a different scale may answer it, but that is a new registration with fresh data if the held-out split was opened. |
+| `KILLED` | A constant effect's first-screen upper bound stayed below `smallest_effect` (with `covers="seeds_and_items"` that bound also counts the development items); a guard got worse than allowed at any rung; or a growing claim's slope upper bound was at or below zero at a later development rung. | The cheapest question was answered negatively. Keep the ledger. The held-out split is unopened if the study never reached confirm. |
 | `UNPROMISING` | A screen or scale rung measured no gain: its point estimate was zero or negative. The study stops before the larger rungs. | This is an early stop, not a refutation: the interval may still include `smallest_effect`. Report the rung's interval. The held-out split is unopened. |
 | `UNAFFORDABLE` | The next rung's cost exceeds the remaining budget; the power check needs more seeds than the rung's cap; a later screen's power is short and there is no affordable next rung; the confirm power check needs more seeds than the confirm rung has; a rung has fewer than two complete seed pairs; or a search plus the ladder exceeds the budget. | The plan cannot answer the question at this budget. Report the stop. A larger study is a new registration. |
-| `INADMISSIBLE` | The ledger chain is broken; the ledger has events but no registration; the spec hash changed after registration; a preflight check failed; an evaluator run crashed; a previous run crashed; the held-out split was opened twice or the wrong split was opened; a required metric was missing; the evaluator returned the wrong type; or a search failed or produced no candidate. | Fix the defect and start a new registration in a new run directory. Do not edit the old ledger. |
+| `INADMISSIBLE` | The ledger chain is broken; the ledger has events but no registration; the spec hash changed after registration; a preflight check failed; an evaluator run crashed; a previous run crashed; the held-out split was opened twice or the wrong split was opened; a required metric was missing; a claim with `covers="seeds_and_items"` got a run without `item_scores`; the evaluator returned the wrong type; or a search failed or produced no candidate. | Fix the defect and start a new registration in a new run directory. Do not edit the old ledger. |
 | `FAILED` | Nothing. No code path returns it; the name is kept so older code that mentions it still imports. | Not applicable. |
 
 ### What the intervals cover
@@ -337,16 +341,65 @@ the output of a toy study with four seeds on eight items, where the treatment ga
 ```text
   confirm: baseline 0.0000 -> treatment 0.7500; effect +0.7500 (95% CI +0.5876 to +0.9124); confirm
 What the intervals cover: seed-to-seed variation on the evaluation items that were run. They do not cover how the result would change with a different sample of items.
-  confirm, also counting the choice of its 8 items: effect +0.7500 (95% CI +0.2907 to +1.2093); the verdict uses the seed-only interval above
+  confirm, also counting the choice of its 8 items: effect +0.7500 (95% CI +0.4087 to +1.0913); the verdict uses the seed-only interval above
 ```
 
-The second interval is almost three times wider, because eight items say little about other items. It is a
-Student t interval and is not clipped to the metric's range. The interval treats seeds and
-items as two crossed sources of variation: variance of the seed means over the seed count, plus
-variance of the item means over the item count, minus the residual variance they share. It is wider
-than the seed-only interval whenever items disagree. It is reported, not gated: the verdict still
-uses the seed-only interval, so recorded verdicts keep their meaning. The DSPy layer records item
-scores for every run.
+The second interval is about twice as wide, because eight items say little about other items. It
+treats seeds and items as two crossed sources of variation: variance of the seed means over the
+seed count, plus variance of the item means over the item count, minus the residual variance they
+share. It is a Student t interval, not clipped to the metric's range, whose degrees of freedom come
+from Satterthwaite's formula: they weigh how much data stands behind each of the three terms. It is
+never narrower than the seed-only interval.
+
+#### Let the items decide the verdict
+
+By default the second interval is reported and the verdict uses the seed-only one. Set
+`Claim(covers="seeds_and_items")` when the claim is about items like these, not only the items that
+were run. The confirm rung then returns `CONFIRMED` only when the seed-and-item interval lies above
+zero and `REFUTED` only when it lies below. The summary says which interval decided:
+
+```text
+What the intervals cover: each rung line above covers seed-to-seed variation on the evaluation items that were run. The first screen's kill and the confirm verdict use an interval that also counts the choice of items.
+  confirm, also counting the choice of its 8 items: effect +0.7500 (95% CI +0.4087 to +1.0913); this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
+Verdict: CONFIRMED
+Why: confirm lower bound excludes zero, counting seeds and the choice of 8 items (+0.4087 to +1.0913)
+```
+
+When the seeds agree and the items do not, the verdict is `INCONCLUSIVE` and the reason says why.
+Here the treatment fixes three answers and breaks two on every seed:
+
+```text
+  confirm: baseline 0.3750 -> treatment 0.4925; effect +0.1175 (95% CI +0.1072 to +0.1278); inconclusive
+  confirm, also counting the choice of its 8 items: effect +0.1175 (95% CI -0.5969 to +0.8319); this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
+Verdict: INCONCLUSIVE
+Why: the effect is clear on the items that were run (seed-only interval +0.1072 to +0.1278), but the confirm interval includes zero, counting seeds and the choice of 8 items (-0.5969 to +0.8319); a different sample of items could give a different answer, and more held-out items would narrow it
+```
+
+Three more things change with `covers="seeds_and_items"`:
+
+- **The first screen's kill counts items too.** A first screen kills when its upper bound is below
+  `smallest_effect`. That bound now also counts the choice of development items, so an unlucky
+  sample of items does not kill a real effect. The other screen rules still read the seed-level
+  estimate.
+- **More seeds cannot make up for too few items.** Seeds shrink only the seed part of the interval.
+  `study.check()` plans with the number of items at each rung and with `expected_item_sd`. When
+  the evaluation sets are too small for any seed count, it says so and says how many items the
+  claim needs:
+
+  ```text
+    the confirm test counts seeds and the choice of its 24 held-out items; expected_item_sd 0.5 (assumed: a 0-or-1 score that changes on about a quarter of the items; set Claim(expected_item_sd=...))
+    whole ladder at 6 seeds: about 10% power (600 simulated studies); no seed count up to 64 reaches the target
+    the evaluation sets are too small: with 24 development and 24 held-out items, more seeds cannot reach 80% power, because the choice of 24 items alone leaves about +/-0.21 around the effect (smallest_effect is 0.1)
+    this claim needs about 394 held-out items and as many development items; with 394 of each it needs 9 seeds per rung for 80%
+    add evaluation items, or raise smallest_effect
+  ```
+
+- **The growth slope and the skew check still read seed-level differences.** A growing claim's
+  slope is fitted across seeds on the development items.
+
+The item count in that advice is for a true effect of exactly `smallest_effect`. A larger effect
+needs fewer items; the measured rates are in
+[the quickstart](https://github.com/mallochio/gepa/blob/study/examples/study/README.md#a-claim-about-new-items-the-seed-and-item-interval-holds-25-the-seed-only-one-does-not).
 
 ### Skewed differences
 
@@ -414,7 +467,11 @@ split, starting at `first_seed + seed_cap`, so it cannot collide with the regist
 | `    this ladder is a screen: <n> seeds explore cheaply, but a confirmatory claim needs <m> seeds per rung` | The declared seed count is below the simulated confirmatory count. The study is still usable for cheap exploration; it is not a confirmatory design. |
 | `    ok: the declared seeds reach the target on this ladder` | The simulated whole-ladder power reaches `target_power` at the declared seed count. |
 | `    add a rung at a different scale or raise smallest_effect` | No seed count up to 64 reaches the target; change the plan. |
+| `    the confirm test counts seeds and the choice of its <n> held-out items; expected_item_sd <s>` | Only for `Claim(covers="seeds_and_items")`. The power lines below count item variation at every rung. `(assumed: ...)` means `expected_item_sd` was left unset. |
+| `    the evaluation sets are too small: with <d> development and <h> held-out items, more seeds cannot reach <p> power, ...` | Only for `covers="seeds_and_items"`. The choice of items alone leaves more uncertainty than `smallest_effect`. The line names the held-out set or the development set alone when only one is short. |
+| `    this claim needs about <n> held-out items and as many development items; with <n> of each it needs <m> seeds per rung for <p>` | The item count and seed count that reach the target for a true effect of `smallest_effect`. Add evaluation items or raise `smallest_effect`. |
 | `  confirm test paired t, <n> seeds: one-sided null rate <r>` | The confirm test and its one-sided false-positive rate, normally `alpha / 2`. |
+| `  confirm test seed-and-item interval, <n> seeds x <i> items: one-sided null rate <r>` | The same line for `covers="seeds_and_items"`. |
 | `  growth test  <k> development rungs, <n> seeds: expected slope <s>, standard error <e>, power about <p>` | Only for a growing claim. The slope is the change in effect per unit of log compute, fitted on the rungs before the confirm rung. |
 | `  growth test  could not estimate power from these rungs` | The rungs do not provide a usable slope, for example because the scales do not differ. Add a rung at a different scale. |
 | `    needs <n> seeds per rung for <p> power on the growth test alone; confirm has <c>.` | The growth test alone is underpowered. The whole-ladder power line above is the plan-level answer. |
@@ -646,15 +703,18 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
 - **Skew is checked, not cured.** The skew check withholds a verdict when the observed differences
   are visibly skewed. It cannot see a rare failure that no seed happened to hit, and with fewer
   than eight seed pairs it does not run.
-- **The intervals cover seeds.** They do not cover the choice of evaluation items unless the
-  evaluator records `item_scores`, and even then the verdict uses the seed-only interval.
+- **The intervals cover seeds unless you say otherwise.** By default the verdict uses the
+  seed-only interval and describes the items that were run. `Claim(covers="seeds_and_items")`, which
+  the DSPy layer always sets, decides the verdict with the interval that also counts the choice of
+  items. That interval assumes the items are a random sample of the items you care about and that
+  seeds and items simply add. It says nothing about items of a different kind.
 - **The noise prior matters.** The constructor sizes the plan from `expected_seed_sd`. Before each
   rung, the power check recomputes the seeds needed from the previous rung's measured SD times the
   safety margin, and a study that needs more than the rung's cap stops as `UNAFFORDABLE`. At a
   noise level that only just fits the seed count, this stop is the main cost in power. Report it as
   a stopped study, not a result.
-- **Every published rate comes from the runner.** `gepa.oa.study.simulation` and
-  `gepa.oa.study.trend_simulation` build real `Study` objects around a simulated evaluator and run
+- **Every published rate comes from the runner.** `gepa.oa.study.simulation`,
+  `gepa.oa.study.trend_simulation`, and `gepa.oa.study.item_simulation` build real `Study` objects around a simulated evaluator and run
   them through the same runner on an in-memory ledger.
 - **One confirm look.** Screens do not contribute to the final error rate because only the confirm
   rung makes the claim. There is no alpha-spending across multiple confirm looks in this version.

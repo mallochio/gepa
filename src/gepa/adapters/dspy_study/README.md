@@ -2,8 +2,8 @@
 
 `gepa.adapters.dspy_study` writes a Gauntlet `Study` about a DSPy program. The
 program and metric stay fixed. Each arm is a DSPy optimizer, or the uncompiled
-program as a baseline. The core ladder, claim, preflight, ledger, check, and
-verdict are unchanged.
+program as a baseline. The core ladder, preflight, ledger, and check are
+unchanged. The verdict counts both seeds and the choice of evaluation items.
 
 Install DSPy separately. GEPA's `dspy` extra deliberately installs nothing, so
 the package stays importable on a core-only install:
@@ -76,30 +76,50 @@ it after the rung.
 
 The baseline arm is never compiled. Its cost is just the evaluation calls.
 
-## Every run records one score per item
+## The verdict counts seeds and items
 
-Each rung's interval covers seed-to-seed variation on the evaluation items that were run. It does
-not cover how the result would change with a different sample of items, and a small evaluation
-split makes that the larger uncertainty.
+A DSPy evaluation set is a sample of examples, and a small one is usually the larger uncertainty.
+An interval across seeds alone covers seed-to-seed variation on the examples that were run. It does
+not cover how the result would change with a different sample of examples.
 
-So each run's `info` also stores `item_scores`: the metric's score for every evaluation item, in
-split order. The printed summary says what the intervals cover and adds a second interval for the
-last rung that ran, which also counts the choice of items:
+So each run's `info` stores `item_scores`: the metric's score for every evaluation item, in split
+order. A DSPy study always sets `Claim(covers="seeds_and_items")`, whatever claim you pass.
+`CONFIRMED` and `REFUTED` are decided, at the claim's `alpha`, by the interval that counts both
+seed variation and the choice of held-out items. The summary says so:
 
 ```text
-What the intervals cover: seed-to-seed variation on the evaluation items that were run. They do not cover how the result would change with a different sample of items.
-  confirm, also counting the choice of its <n> items: effect <e> (95% CI <low> to <high>); the verdict uses the seed-only interval above
+What the intervals cover: each rung line above covers seed-to-seed variation on the evaluation items that were run. The first screen's kill and the confirm verdict use an interval that also counts the choice of items.
+  confirm, also counting the choice of its <n> items: effect <e> (95% CI <low> to <high>); this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
 ```
 
-The verdict still uses the seed-only interval. The second interval is there so a reader can see
-how much of the claim rests on the particular items. The
-[guide](https://github.com/mallochio/gepa/blob/study/docs/docs/guides/study.md#what-the-intervals-cover)
-gives the formula.
+When the seeds agree and the items do not, the verdict is `INCONCLUSIVE`, and the reason says the
+effect is clear on the items that were run and that more held-out items would narrow it. The first
+screen's kill uses the same kind of interval on the development items.
 
-Two more things narrow the seed-only interval and are worth stating next to a result. At the
-largest rung every seed compiles on the whole training set, so seeds differ only in example order
-and the optimizer's own seed. And a seed's training subsets are nested across rungs, so the rungs
-are not independent draws.
+`study.check()` plans with the number of evaluation items. More seeds cannot make up for too few
+items, and the check says so and says how many items the claim needs:
+
+```text
+    the confirm test counts seeds and the choice of its 24 held-out items; expected_item_sd 0.5 (assumed: a 0-or-1 score that changes on about a quarter of the items; set Claim(expected_item_sd=...))
+    whole ladder at 6 seeds: about 10% power (600 simulated studies); no seed count up to 64 reaches the target
+    the evaluation sets are too small: with 24 development and 24 held-out items, more seeds cannot reach 80% power, because the choice of 24 items alone leaves about +/-0.21 around the effect (smallest_effect is 0.1)
+    this claim needs about 394 held-out items and as many development items; with 394 of each it needs 9 seeds per rung for 80%
+    add evaluation items, or raise smallest_effect
+```
+
+`expected_item_sd` is your guess at how much one item's improvement varies across items. For a
+0-or-1 metric it is at most 1 and is about 0.5 when the optimizer changes the answer on a quarter
+of the items. That count is for a true effect of exactly `smallest_effect`; a larger effect needs
+fewer items. The
+[guide](https://github.com/mallochio/gepa/blob/study/docs/docs/guides/study.md#what-the-intervals-cover)
+gives the formula and the
+[quickstart](https://github.com/mallochio/gepa/blob/study/examples/study/README.md#what-the-error-rates-are-and-where-they-come-from)
+the measured error rates.
+
+Two more things narrow the seed part of the interval and are worth stating next to a result. At
+the largest rung every seed compiles on the whole training set, so seeds differ only in example
+order and the optimizer's own seed. And a seed's training subsets are nested across rungs, so the
+rungs are not independent draws.
 
 ## Comparing two optimizers
 

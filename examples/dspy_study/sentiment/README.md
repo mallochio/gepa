@@ -77,11 +77,56 @@ runs and 943 measured model calls. See `RESULTS.md` for the per-rung and
 per-seed numbers and the recorded ledger.
 
 That interval covers seed-to-seed variation on the same 24 held-out sentences.
-It does not cover the choice of those 24 sentences. The recorded ledger has
-per-seed scores only, so an interval that counts the items cannot be computed
-from it. A rerun on this checkout records one score per sentence, prints that
-second interval in its summary, and registers a new spec hash, because the
-evaluator that records the scores is part of the registered spec. The recorded
-dry run's 83% power line also predates a correction: `study.check()` now
-counts the studies the runner stops before each rung, and prints about 74% for
-this plan and asks for seven seeds.
+It does not cover the choice of those 24 sentences, and the recorded ledger has
+per-seed scores only.
+
+## The same run under the rule that counts seeds and items
+
+A DSPy study now decides `CONFIRMED` and `REFUTED` with an interval that counts
+both seed variation and the choice of held-out items. To replay the recorded
+run under that rule, the same plan was run again on the same local model. The
+rerun reproduced every one of the 36 recorded per-run scores exactly and also
+recorded one score per sentence. Its ledger is
+`results/rerun-with-item-scores-ledger.jsonl`. Its spec hash differs from the
+recorded one, because the evaluator that records item scores is part of the
+registered spec.
+
+**The run would still be CONFIRMED, by a much smaller margin.** On the held-out
+split the gain is 0.3403 with a 95% interval from 0.0566 to 0.6240, against
+0.3074 to 0.3732 across seeds alone:
+
+```text
+  confirm: uncompiled 0.5000 -> fewshot 0.8403; effect +0.3403 (95% CI +0.3074 to +0.3732); confirm
+  confirm, also counting the choice of its 24 items: effect +0.3403 (95% CI +0.0566 to +0.6240); this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
+Verdict: CONFIRMED
+Why: confirm lower bound excludes zero, counting seeds and the choice of 24 items (+0.0566 to +0.6240)
+```
+
+Read it with three cautions.
+
+- The six seeds agree closely, so the interval is in effect a paired t-test
+  across the 24 sentences: BootstrapFewShot did better on 11 of them, worse on
+  3, and the same on 10. The lower bound is 0.06, below the study's 0.1 design
+  target, so the run shows a gain and does not show a 10-point gain.
+- The result is sensitive to how the interval is built. With the cautious
+  choice of five degrees of freedom (the smaller count, six seeds, minus one) the interval is
+  -0.0123 to 0.6928 and the verdict would be `INCONCLUSIVE`. The rule in the
+  code uses Satterthwaite's degrees of freedom, 23 here, which held 95.0% to
+  96.1% coverage when measured through the runner.
+- On the 24 development sentences the same interval includes zero at both
+  earlier rungs: -0.0639 to 0.4805 at the screen and -0.1078 to 0.4690 at the
+  scale rung.
+
+`study.check()` now says this plan is too small to plan on. It assumes an item
+SD of 0.5; the rerun measured about 0.65:
+
+```text
+    whole ladder at 6 seeds: about 10% power (600 simulated studies); no seed count up to 64 reaches the target
+    the evaluation sets are too small: with 24 development and 24 held-out items, more seeds cannot reach 80% power, because the choice of 24 items alone leaves about +/-0.21 around the effect (smallest_effect is 0.1)
+    this claim needs about 394 held-out items and as many development items; with 394 of each it needs 10 seeds per rung for 80%
+```
+
+That advice is for a true gain of exactly 0.1. This run confirmed on 24
+sentences because the measured gain was more than three times that. The
+recorded dry run's 83% power line predates both this rule and an earlier
+correction to the power check.
