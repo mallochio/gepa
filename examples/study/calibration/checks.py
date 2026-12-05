@@ -11,6 +11,7 @@ from torch import nn
 from examples.study.calibration.data import Dataset
 from examples.study.calibration.metrics import brier_score
 from examples.study.calibration.model import build_model
+from examples.study.calibration.train import _loss_parts
 from gepa.oa.study.preflight import CheckResult, HookAdapter, PreflightCheck
 
 INITIAL_LOSS_TOLERANCE = 0.2
@@ -43,6 +44,26 @@ def brier_manual() -> CheckResult:
     perfect = brier_score(one_hot, labels)
     passed = abs(uniform_brier - 0.75) < 1e-6 and perfect == 0.0
     return CheckResult(passed, f"uniform Brier {uniform_brier:.4f}, perfect Brier {perfect:.4f}")
+
+
+def training_loss_identity() -> CheckResult:
+    """Check that the training loss is exactly CE plus weight times Brier."""
+    logits = torch.tensor([[2.0, 0.5, -0.5, 0.0], [0.1, 0.2, 1.5, -1.0]])
+    labels = torch.tensor([0, 2])
+    weight = 0.5
+    cross_entropy = nn.functional.cross_entropy(logits, labels)
+    expected = cross_entropy + weight * brier_score(torch.softmax(logits, dim=1), labels)
+    candidate = {"ce_weight": 1.0, "brier_weight": weight, "label_smoothing": 0.0}
+    composed = _loss_parts(logits, labels, candidate)
+    without = _loss_parts(logits, labels, {**candidate, "brier_weight": 0.0})
+    on_logits = cross_entropy + weight * brier_score(logits, labels)
+    passed = torch.allclose(composed, expected) and torch.allclose(without, cross_entropy)
+    passed = passed and not torch.allclose(composed, on_logits)
+    return CheckResult(
+        passed,
+        f"CE {float(cross_entropy):.4f}, CE+{weight:g}Brier {float(composed):.4f}, "
+        f"expected {float(expected):.4f}, logits-only Brier {float(on_logits):.4f}",
+    )
 
 
 def finite_gradients(data: Dataset) -> CheckResult:
@@ -83,7 +104,9 @@ def deterministic_probe(data: Dataset) -> CheckResult:
     """Check that two identically seeded probes return the same loss."""
     first = initial_loss(data).detail
     second = initial_loss(data).detail
-    return CheckResult(first == second, "two identically seeded probes matched" if first == second else "probe differed")
+    return CheckResult(
+        first == second, "two identically seeded probes matched" if first == second else "probe differed"
+    )
 
 
 def split_disjoint(data: Dataset) -> CheckResult:
@@ -122,6 +145,7 @@ def calibration_preflight(data: Dataset) -> tuple[PreflightCheck, ...]:
         {
             "initial_loss": lambda: initial_loss(data),
             "brier_manual": brier_manual,
+            "training_loss_identity": training_loss_identity,
             "finite_gradients": lambda: finite_gradients(data),
             "loss_decreases": lambda: loss_decreases(data),
             "deterministic_probe": lambda: deterministic_probe(data),
@@ -132,6 +156,7 @@ def calibration_preflight(data: Dataset) -> tuple[PreflightCheck, ...]:
     return (
         adapter_check("calibration: initial loss", adapter, "initial_loss"),
         adapter_check("calibration: Brier implementation", adapter, "brier_manual"),
+        adapter_check("calibration: training loss identity", adapter, "training_loss_identity"),
         adapter_check("calibration: finite gradients", adapter, "finite_gradients"),
         adapter_check("calibration: loss decreases", adapter, "loss_decreases"),
         adapter_check("calibration: deterministic probe", adapter, "deterministic_probe"),

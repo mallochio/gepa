@@ -31,9 +31,10 @@ def _gate_line(study: Study, ledger: Ledger, gate: dict[str, Any]) -> str:
     estimate = float(gate["estimate"])
     low = float(gate.get("ci_low", estimate))
     high = float(gate.get("ci_high", estimate))
+    confidence = f"{(1.0 - study.claim.alpha):.0%}"
     return (
         f"  {rung}: {study.baseline.name} {baseline:.4f} -> {study.treatment.name} {treatment:.4f}; "
-        f"effect {estimate:+.4f} (95% CI {low:+.4f} to {high:+.4f}); {action}"
+        f"effect {estimate:+.4f} ({confidence} CI {low:+.4f} to {high:+.4f}); {action}"
     )
 
 

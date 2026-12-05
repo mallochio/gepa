@@ -74,6 +74,7 @@ def _ladder_payload(ladder: Ladder) -> dict[str, Any]:
     return {
         "effect_over_compute": ladder.effect_over_compute,
         "growth_exponent": ladder.growth_exponent,
+        "first_seed": ladder.first_seed,
         "budget": ladder.budget,
         "rungs": [_rung_payload(rung) for rung in ladder.rungs],
     }

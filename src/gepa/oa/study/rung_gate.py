@@ -41,7 +41,7 @@ def _pair_seeds(study: Study, rung: Rung, by_arm: dict[tuple[str, int], dict[str
     """Return seeds that have counted metrics for both arms."""
     return [
         seed
-        for seed in range(rung.cap)
+        for seed in study.ladder.seed_values(rung.cap)
         if (study.baseline.name, seed) in by_arm and (study.treatment.name, seed) in by_arm
     ]
 

@@ -60,15 +60,20 @@ def _encode_items(items: tuple[Item, ...], stoi: dict[str, int], seq_len: int) -
     return torch.tensor(rows, dtype=torch.long)
 
 
-def predict(model: Any, items: tuple[Item, ...], stoi: dict[str, int], seq_len: int) -> torch.Tensor:
-    """Return softmax probabilities for a tuple of evaluation items."""
+def predict_logits(model: Any, items: tuple[Item, ...], stoi: dict[str, int], seq_len: int) -> torch.Tensor:
+    """Return raw class logits for a tuple of evaluation items."""
     ids = _encode_items(items, stoi, seq_len)
     model.eval()
     batches = []
     with torch.no_grad():
         for start in range(0, ids.size(0), EVAL_BATCH):
-            batches.append(torch.softmax(model(ids[start : start + EVAL_BATCH]), dim=1))
+            batches.append(model(ids[start : start + EVAL_BATCH]))
     return torch.cat(batches, dim=0)
+
+
+def predict(model: Any, items: tuple[Item, ...], stoi: dict[str, int], seq_len: int) -> torch.Tensor:
+    """Return softmax probabilities for a tuple of evaluation items."""
+    return torch.softmax(predict_logits(model, items, stoi, seq_len), dim=1)
 
 
 def train_and_evaluate(candidate: dict[str, Any], context: Any) -> Any:

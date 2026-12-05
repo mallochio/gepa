@@ -40,13 +40,12 @@ def _rung_lines(study: Study) -> list[str]:
         per_rung = 2 * rung.cap
         evaluations += per_rung
         cost += rung.full_cost
-        if rung.cap == rung.seeds:
-            lines.append(f"    {rung.label:<16} {rung.seeds} seeds  cost {rung.full_cost:g}  {per_rung} evaluations")
-        else:
-            lines.append(
-                f"    {rung.label:<16} {rung.seeds}->{rung.cap} seeds  cost up to {rung.full_cost:g}  "
-                f"up to {per_rung} evaluations"
-            )
+        span = study.ladder.seed_values(rung.cap)
+        seeds_text = f"{rung.seeds} seeds" if rung.cap == rung.seeds else f"{rung.seeds}->{rung.cap} seeds"
+        lines.append(
+            f"    {rung.label:<16} {seeds_text} {span.start}-{span.stop - 1}  "
+            f"cost {rung.full_cost:g}  {per_rung} evaluations"
+        )
     first = study.ladder.rungs[0]
     lines.append(f"  worst case   {evaluations} evaluations, cost {cost:g}")
     lines.append(f"  best case    {2 * first.seeds} evaluations, cost {first.cost:g} (killed at the screen)")
@@ -160,11 +159,16 @@ def _growth_lines(study: Study) -> list[str]:
 
 
 def _split_lines(study: Study) -> list[str]:
-    """Return split sizes and the declared disjointness result."""
-    return [
+    """Return split sizes and whether each rung's example count fits."""
+    lines = [
         "  splits",
         f"    dev {len(study.splits.dev.items)}, held-out {len(study.splits.held_out.items)}",
     ]
+    for rung in study.ladder.rungs:
+        available = len(study.splits.for_role(rung.role).items)
+        flag = "" if rung.examples <= available else f"  SHORT: split has {available}"
+        lines.append(f"    {rung.label:<16} uses {rung.examples} of {available}{flag}")
+    return lines
 
 
 def _pilot(study: Study, seeds: int = 2) -> tuple[dict[str, dict[str, float]], float | None, list[str]]:
@@ -174,10 +178,11 @@ def _pilot(study: Study, seeds: int = 2) -> tuple[dict[str, dict[str, float]], f
     metrics: dict[str, dict[str, float]] = {arm.name: {} for arm in arms}
     deltas: list[float] = []
     lines: list[str] = []
+    first = study.ladder.first_seed + rung.cap
     for seed in range(seeds):
         values: dict[str, float] = {}
         for arm in arms:
-            context = RunContext(rung=rung, arm=arm, seed=900 + seed, split=study.splits.search, study=study)
+            context = RunContext(rung=rung, arm=arm, seed=first + seed, split=study.splits.dev, study=study)
             try:
                 result = study.evaluator(arm.candidate, context)
             except Exception as exc:
@@ -189,11 +194,9 @@ def _pilot(study: Study, seeds: int = 2) -> tuple[dict[str, dict[str, float]], f
         if len(arms) == 2:
             deltas.append(values[study.treatment.name] - values[study.baseline.name])
     observed = statistics.stdev(deltas) if len(deltas) > 1 else None
-    if len(arms) == 2:
-        lines.append(f"  pilot        {seeds} paired seeds on {rung.label}; observed paired SD {observed or 0:.4g}")
-    else:
-        lines.append("  pilot        search treatment is resolved when the study runs")
-    lines.append(f"  pilot        {seeds} seeds on {rung.label}")
+    span = f"{first}-{first + seeds - 1}"
+    subject = f"{seeds} paired seeds {span} on {rung.label}; observed paired SD {observed or 0:.4g}"
+    lines.append(f"  pilot        {subject}" if len(arms) == 2 else "  pilot        search treatment resolved at run")
     return metrics, observed, lines
 
 

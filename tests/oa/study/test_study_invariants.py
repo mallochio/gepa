@@ -100,3 +100,23 @@ def test_crash_at_every_append_resumes_to_the_clean_verdict(tmp_path: Path, monk
         resumed = run_study(_study(), run_dir)
         assert resumed.verdict is clean.verdict, crash_at
         assert Ledger.open(run_dir / "ledger.jsonl").spent_budget() <= 3.0
+
+
+def test_ladder_seed_offset_controls_the_seeds_actually_run(tmp_path: Path) -> None:
+    study = _study()
+    offset = Ladder(rungs=study.ladder.rungs, first_seed=1000, budget=3.0)
+    object.__setattr__(study, "ladder", offset)
+    result = run_study(study, tmp_path)
+    records = Ledger.open(tmp_path / "ledger.jsonl").run_records()
+
+    assert result.verdict is Verdict.CONFIRMED
+    assert {payload["seed"] for payload in records.values()} == {1000, 1001, 1002, 1003}
+
+
+def test_check_pilot_uses_seeds_outside_the_registered_range() -> None:
+    study = _study()
+    object.__setattr__(study, "ladder", Ladder(rungs=study.ladder.rungs, first_seed=1000, budget=3.0))
+
+    report = study.check()
+
+    assert "pilot        2 paired seeds 1004-1005" in str(report)

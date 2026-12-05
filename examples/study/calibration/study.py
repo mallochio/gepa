@@ -20,11 +20,15 @@ HYPOTHESIS = (
 CE = {"loss": "ce", "ce_weight": 1.0, "brier_weight": 0.0, "label_smoothing": 0.0}
 CE_BRIER = {"loss": "ce_brier", "ce_weight": 1.0, "brier_weight": 0.75, "label_smoothing": 0.0}
 DATA_PATH = Path(__file__).with_name("data.py")
+MODEL_PATH = Path(__file__).with_name("model.py")
 TRAIN_PATH = Path(__file__).with_name("train.py")
+METRICS_PATH = Path(__file__).with_name("metrics.py")
 CHECKS_PATH = Path(__file__).with_name("checks.py")
-DATA_SHA256 = "45120084b2c76ae93e4706937149729be07d8816db5cb33dc1f8f482c059a45b"
-TRAIN_SHA256 = "b4db383c34f981bb273a23cd83a272d23587cc2f344f3f52f267a41294201911"
-CHECKS_SHA256 = "76a7cc26d55b88104ee14aad0d1c7e41c0460a9b1fb7b2c32b53d6a5573dc3f0"
+DATA_SHA256 = "dd110b38ab56b56f5336ee32c00ab666fd4f0fa8ea0c3ed903749c301b9deeef"
+MODEL_SHA256 = "469ce43619ee3f1314e213cec051b9637c32d2ea79fd247fb15bdae10862b2de"
+TRAIN_SHA256 = "2f8762d6e2552058010af538f02c31f8df9c93a23ca786f6046a9d69a1ed57d5"
+METRICS_SHA256 = "7215fc6e74814e08ddd7e65fa9925273523cce77b893220d196511a8eb64bad8"
+CHECKS_SHA256 = "ac13ef0962dba73a24ac5c458c5e5fc319a6279cc626607a888d55c863b9fbb6"
 
 
 def _claim() -> Claim:
@@ -33,7 +37,7 @@ def _claim() -> Claim:
         metric="ece",
         direction="lower",
         smallest_effect=0.015,
-        expected_seed_sd=0.01,
+        expected_seed_sd=0.012,
         alpha=0.05,
         target_power=0.8,
         guards=(Guard("macro_f1", 0.01),),
@@ -48,6 +52,7 @@ def _ladder() -> Ladder:
             Rung("scale-600", 600.0, 720, 10, 2.0, "scale"),
             Rung("confirm-900", 900.0, 720, 10, 4.0, "confirm"),
         ),
+        first_seed=1000,
         budget=60.0,
     )
 
@@ -56,7 +61,9 @@ def _preflight(dataset: Dataset) -> tuple[Any, ...]:
     """Return the harness checks and the calibration preflight pack."""
     return (
         evaluation_harness_unchanged(DATA_PATH, DATA_SHA256),
+        evaluation_harness_unchanged(MODEL_PATH, MODEL_SHA256),
         evaluation_harness_unchanged(TRAIN_PATH, TRAIN_SHA256),
+        evaluation_harness_unchanged(METRICS_PATH, METRICS_SHA256),
         evaluation_harness_unchanged(CHECKS_PATH, CHECKS_SHA256),
         *calibration_preflight(dataset),
     )
@@ -95,7 +102,9 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.hashes:
         print(f"DATA_SHA256 = {file_sha256(DATA_PATH)!r}")
+        print(f"MODEL_SHA256 = {file_sha256(MODEL_PATH)!r}")
         print(f"TRAIN_SHA256 = {file_sha256(TRAIN_PATH)!r}")
+        print(f"METRICS_SHA256 = {file_sha256(METRICS_PATH)!r}")
         print(f"CHECKS_SHA256 = {file_sha256(CHECKS_PATH)!r}")
         return 0
     study = build_study()

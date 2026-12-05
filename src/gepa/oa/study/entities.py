@@ -175,6 +175,7 @@ class Ladder:
     rungs: tuple[Rung, ...] = field(default_factory=default_rungs)
     effect_over_compute: str = "constant"
     growth_exponent: float = 0.5
+    first_seed: int = 0
     budget: float | None = None
 
     def __post_init__(self) -> None:
@@ -183,6 +184,8 @@ class Ladder:
             raise ValueError(f"effect_over_compute must be constant or grows, got {self.effect_over_compute!r}")
         if self.growth_exponent <= 0:
             raise ValueError(f"growth_exponent must be positive, got {self.growth_exponent}")
+        if self.first_seed < 0:
+            raise ValueError(f"first_seed must be non-negative, got {self.first_seed}")
         if len(self.rungs) < 2:
             raise ValueError("a ladder needs at least a screen and a confirm rung")
         confirms = [rung for rung in self.rungs if rung.role == "confirm"]
@@ -203,6 +206,11 @@ class Ladder:
         _validate_confirm_cap(self.rungs)
         if self.budget is not None and self.budget < 0:
             raise ValueError(f"budget must be non-negative, got {self.budget}")
+
+    def seed_values(self, count: int | None = None) -> range:
+        """Return the seed numbers for a batch of ``count`` seeds."""
+        size = self.rungs[0].seeds if count is None else count
+        return range(self.first_seed, self.first_seed + size)
 
 
 @dataclass(frozen=True)
