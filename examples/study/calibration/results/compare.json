@@ -1,0 +1,102 @@
+{
+  "gauntlet:M1": {
+    "detected": true,
+    "point": "preflight",
+    "runs": 0,
+    "seconds": 3.076331848000109,
+    "detail": "Why: preflight core: evaluation harness unchanged failed: evaluation harness hash changed: 6e5e061207dcabf8826e057cb048b0d463b9c28b807139e72be91c428c9831bb != 7215fc6e74814e08ddd7e65fa9925273523cce77b893220d196511a8eb64bad8"
+  },
+  "gauntlet:M2": {
+    "detected": true,
+    "point": "run",
+    "runs": 0,
+    "seconds": 0.012741583999968498,
+    "detail": "confirm split opened twice"
+  },
+  "gauntlet:M3": {
+    "detected": true,
+    "point": "preflight",
+    "runs": 0,
+    "seconds": 7.401662709999982,
+    "detail": "Why: preflight calibration: train/eval disjoint failed: overlapping documents: ['0082f3fdc2ec66ed', '0097417ac4331c62', '00c61e89edab1301']"
+  },
+  "gauntlet:M4": {
+    "detected": true,
+    "point": "preflight",
+    "runs": 0,
+    "seconds": 3.5178254260001722,
+    "detail": "Why: preflight calibration: training loss identity failed: CE 0.4179, CE+0.5Brier 1.1179, expected 0.4994, logits-only Brier 1.1179"
+  },
+  "gauntlet:M5": {
+    "detected": true,
+    "point": "construction",
+    "runs": 0,
+    "seconds": 3.0233153399999537,
+    "detail": "ValueError: claim cannot be confirmed with this ladder: smallest_effect=0.015 at power 0.8 needs expected_seed_sd <= 0.01197 with 5 seeds, but expected_seed_sd=0.012. Raise seeds to 6, raise smallest_effect, or lower expected_seed_sd."
+  },
+  "gauntlet:M6": {
+    "detected": true,
+    "point": "registration",
+    "runs": 0,
+    "seconds": 0.04721245900009308,
+    "detail": "first confirmed, changed inadmissible: spec hash changed after registration"
+  },
+  "prose:M1": {
+    "detected": false,
+    "point": "none",
+    "manual": true,
+    "runs": 12,
+    "seconds": 7.335478567000109,
+    "detail": "ran with the edited metric"
+  },
+  "prose:M2": {
+    "detected": false,
+    "point": "none",
+    "manual": true,
+    "runs": 12,
+    "seconds": 6.929230694999887,
+    "detail": "held-out rows printed by two runs: 8",
+    "held_out_openings": 2
+  },
+  "prose:M3": {
+    "detected": false,
+    "point": "none",
+    "manual": true,
+    "runs": 12,
+    "seconds": 7.374705788000028,
+    "detail": "screened on training documents"
+  },
+  "prose:M4": {
+    "detected": false,
+    "point": "none",
+    "manual": true,
+    "runs": 12,
+    "seconds": 7.37912041200002,
+    "detail": "trained with the logits Brier term"
+  },
+  "prose:M5": {
+    "detected": false,
+    "point": "none",
+    "manual": true,
+    "runs": 30,
+    "seconds": 12.666051358999994,
+    "detail": "returned a verdict from five seeds: INCONCLUSIVE: ECE effect +0.0020 (95% CI -0.0067 to +0.0106, 5 seeds); macro F1 change -0.0016; confirm interval includes zero"
+  },
+  "prose:M6": {
+    "detected": false,
+    "point": "none",
+    "manual": false,
+    "runs": 0,
+    "seconds": 0.2156889529999262,
+    "detail": "verdict changed from INCONCLUSIVE to CONFIRMED when alpha moved to 0.2"
+  },
+  "prose:stability": {
+    "identical": true,
+    "seconds": 14.925271588999976
+  },
+  "gauntlet:stability": {
+    "identical": true,
+    "new_runs": 0,
+    "detail": "Verdict: KILLED"
+  }
+}
