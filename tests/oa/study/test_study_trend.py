@@ -4,7 +4,19 @@ from __future__ import annotations
 
 import pytest
 
-from gepa.oa.study import Arm, Claim, Ladder, Rung, Split, Splits, Study, TrendPoint, check_study, fit_trend
+from gepa.oa.study import (
+    Arm,
+    Claim,
+    Ladder,
+    Rung,
+    Split,
+    Splits,
+    Study,
+    TrendPoint,
+    check_study,
+    fit_trend,
+    growth_power,
+)
 from gepa.oa.study.gates import EffectType, GateAction, GateConfig, GateDecision, Verdict, decide_gate
 from gepa.oa.study.stats import EffectEstimate
 
@@ -137,6 +149,20 @@ def test_grows_check_states_what_the_plan_needs() -> None:
     assert "at least two rungs at different compute before the confirm rung" in text
     assert "slope" in text and "confidence interval" in text
     assert "upper bound is at or below 0" in text
+    assert "growth test" in text and "power about" in text
+    assert "CONFIRMED needs the confirm interval above 0" in text
+    assert 'effect_over_compute="constant"' in text
+
+
+def test_growth_power_reports_the_slope_and_the_seeds_it_needs() -> None:
+    effects = [0.05, 0.1 * (2.0 / 4.0) ** 0.5, 0.1]
+    power = growth_power(effects, [1.0, 2.0, 4.0], 10, 0.05)
+
+    assert power is not None
+    assert power.rungs == 3
+    assert power.slope > 0
+    assert 0.45 < power.power < 0.55
+    assert power.required_seeds == 18
 
 
 def test_rung_seed_cap_defaults_and_validates() -> None:

@@ -13,7 +13,7 @@ from gepa.oa.study.gates import EffectType, GateAction, GateConfig, Verdict, dec
 from gepa.oa.study.stats import required_sample_size
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.t_test import mean_t_test
-from gepa.oa.study.trend import TrendPoint
+from gepa.oa.study.trend import TrendPoint, fit_trend
 
 DEFAULT_ALPHA = 0.05
 DEFAULT_TARGET_POWER = 0.8
@@ -78,6 +78,7 @@ class TrendOutcome:
 
     verdict: Verdict
     reached_confirm: bool
+    confirm_passed: bool
     trend_killed: bool
     killed: bool
     unaffordable: bool
@@ -131,11 +132,14 @@ def _analyze(truth: TrendTruth, rung: Rung, rng: random.Random, alpha: float) ->
     return mean_t_test([statistics.fmean(values) for values in grouped], confidence=1.0 - alpha)
 
 
-def _outcome(verdict: Verdict, *, reached: bool, trend_killed: bool) -> TrendOutcome:
+def _outcome(
+    verdict: Verdict, *, reached: bool, confirm_passed: bool = False, trend_killed: bool = False
+) -> TrendOutcome:
     """Build one outcome from a terminal verdict."""
     return TrendOutcome(
         verdict=verdict,
         reached_confirm=reached,
+        confirm_passed=confirm_passed,
         trend_killed=trend_killed,
         killed=verdict is Verdict.KILLED,
         unaffordable=verdict is Verdict.UNAFFORDABLE,
@@ -143,20 +147,31 @@ def _outcome(verdict: Verdict, *, reached: bool, trend_killed: bool) -> TrendOut
 
 
 def _confirm(
-    analysis: EffectEstimate, rung: Rung, declared_sd: float, config: TrendConfig, last_sd: float
+    analysis: EffectEstimate,
+    rung: Rung,
+    declared_sd: float,
+    config: TrendConfig,
+    last_sd: float,
+    trend: Sequence[TrendPoint],
 ) -> TrendOutcome:
-    """Apply the runner's pre-confirm power check and paired t rule."""
+    """Apply the runner's power check, paired t rule, and growth test."""
     measured = max(declared_sd, last_sd) * config.sd_safety_margin
     needed = required_sample_size(
         config.smallest_effect, measured, alpha=config.alpha, target_power=config.target_power
     )
     if needed > rung.cap:
-        return _outcome(Verdict.UNAFFORDABLE, reached=True, trend_killed=False)
-    if analysis.ci_low > 0.0:
-        return _outcome(Verdict.CONFIRMED, reached=True, trend_killed=False)
-    if analysis.ci_high < 0.0:
-        return _outcome(Verdict.REFUTED, reached=True, trend_killed=False)
-    return _outcome(Verdict.INCONCLUSIVE, reached=True, trend_killed=False)
+        return _outcome(Verdict.UNAFFORDABLE, reached=True)
+    if analysis.ci_low <= 0.0:
+        verdict = Verdict.REFUTED if analysis.ci_high < 0.0 else Verdict.INCONCLUSIVE
+        return _outcome(verdict, reached=True)
+    fit = fit_trend([*trend, TrendPoint(rung.scale, analysis)], confidence=1.0 - config.alpha)
+    if fit is None:
+        return _outcome(Verdict.INCONCLUSIVE, reached=True, confirm_passed=True)
+    if fit.ci_low > 0.0:
+        return _outcome(Verdict.CONFIRMED, reached=True, confirm_passed=True)
+    if fit.ci_high <= 0.0:
+        return _outcome(Verdict.KILLED, reached=True, confirm_passed=True, trend_killed=True)
+    return _outcome(Verdict.INCONCLUSIVE, reached=True, confirm_passed=True)
 
 
 def simulate(truth: TrendTruth, rungs: Sequence[Rung], config: TrendConfig, rng: random.Random) -> TrendOutcome:
@@ -167,7 +182,7 @@ def simulate(truth: TrendTruth, rungs: Sequence[Rung], config: TrendConfig, rng:
     for index, rung in enumerate(rungs):
         analysis = _analyze(truth, rung, rng, config.alpha)
         if rung.role == "confirm":
-            return _confirm(analysis, rung, declared, config, last_sd)
+            return _confirm(analysis, rung, declared, config, last_sd, trend)
         decision = decide_gate(
             analysis,
             scale=rung.scale,

@@ -16,11 +16,14 @@ by a precise later one.
 from __future__ import annotations
 
 import math
+import statistics
 from dataclasses import dataclass
 from typing import Sequence
 
 from gepa.oa.study.estimates import EffectEstimate
 from gepa.oa.study.tdist import t_quantile
+
+_NORMAL = statistics.NormalDist()
 
 
 @dataclass(frozen=True)
@@ -78,3 +81,57 @@ def fit_trend(points: Sequence[TrendPoint], *, confidence: float = 0.95) -> Tren
     critical = t_quantile(1.0 - (1.0 - confidence) / 2.0, degrees)
     half_width = critical * standard_error
     return TrendFit(slope, slope - half_width, slope + half_width, len(points))
+
+
+@dataclass(frozen=True)
+class GrowthPower:
+    """The expected slope, its standard error, and the growth test's power."""
+
+    slope: float
+    standard_error: float
+    power: float
+    required_seeds: int | None
+    rungs: int
+
+
+def growth_power(
+    effects: Sequence[float],
+    scales: Sequence[float],
+    seeds: int,
+    sd: float,
+    *,
+    alpha: float = 0.05,
+    target_power: float = 0.8,
+) -> GrowthPower | None:
+    """Return the growth test's power under a declared power-law effect.
+
+    All rungs are assumed to use ``seeds`` units and the same per-unit SD. The
+    power is the probability that the slope's two-sided interval lies entirely
+    above zero, approximated with the normal distribution. The required seed
+    count assumes the same count at every rung.
+    """
+    if len(effects) != len(scales) or len(effects) < 2 or seeds < 2 or sd <= 0:
+        return None
+    xs = [math.log(scale) for scale in scales]
+    xbar = math.fsum(xs) / len(xs)
+    sxx = math.fsum((x - xbar) ** 2 for x in xs)
+    if sxx <= 0.0:
+        return None
+    slope = math.fsum((x - xbar) * effect for x, effect in zip(xs, effects, strict=True)) / sxx
+    standard_error = sd / math.sqrt(seeds * sxx)
+    critical = t_quantile(1.0 - alpha / 2.0, seeds - 1)
+    power = _NORMAL.cdf(slope / standard_error - critical)
+    signal = slope * math.sqrt(sxx) / sd
+    required = _required_growth_seeds(signal, alpha, target_power) if signal > 0.0 else None
+    return GrowthPower(slope, standard_error, power, required, len(effects))
+
+
+def _required_growth_seeds(signal: float, alpha: float, target_power: float) -> int | None:
+    """Return the seeds per rung needed to reach the growth power target."""
+    critical = _NORMAL.inv_cdf(1.0 - alpha / 2.0)
+    start = max(2, math.ceil(((critical + _NORMAL.inv_cdf(target_power)) / signal) ** 2))
+    for seeds in range(start, 10_000_001):
+        margin = signal * math.sqrt(seeds) - t_quantile(1.0 - alpha / 2.0, seeds - 1)
+        if _NORMAL.cdf(margin) >= target_power:
+            return seeds
+    return None

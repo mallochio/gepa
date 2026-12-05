@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from gepa.oa.study.gate_ledger import charged_for_rung
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.preflight import CheckResult, PreflightCheck
-from gepa.oa.study.rung_gate import charged_for_rung
 from gepa.oa.study.spec import Arm, RunContext, Study
 from gepa.oa.study.stats import required_sample_size
 from gepa.oa.study.synthetic import Rung

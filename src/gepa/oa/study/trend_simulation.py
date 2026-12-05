@@ -4,7 +4,9 @@ The simulation walks the real gate with a ladder whose effect is declared to
 grow with compute. It compares four truths on the same ladder: an effect that
 grows, one that is flat, one that shrinks, and no effect at all. Every rung is
 analyzed with the same paired t interval the runner uses, and the confirm rung
-uses the runner's power check and interval rule.
+uses the runner's power check, paired t rule, and growth test. A growing claim
+confirms only when both the effect and the slope exclude zero, so the confirm
+test column can pass while the verdict does not.
 
 Run with::
 
@@ -21,6 +23,7 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from gepa.oa.study.gates import Verdict
 from gepa.oa.study.harness import wilson_interval
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.trend_truth import TrendConfig, TrendOutcome, TrendTruth, default_rungs, make_truth, simulate
@@ -62,10 +65,12 @@ class TruthRow:
     sd_ratio: float
     confirmed: Rate
     reached: Rate
+    confirm_only: Rate
+    conditional: Rate
     trend_killed: Rate
     killed: Rate
+    inconclusive: Rate
     unaffordable: Rate
-    conditional: Rate
 
 
 def _rate(successes: int, trials: int, name: str, target: float | None, direction: str) -> Rate:
@@ -75,14 +80,14 @@ def _rate(successes: int, trials: int, name: str, target: float | None, directio
     return Rate(name, estimate, mc_low, mc_high, target, direction, successes, trials)
 
 
-def _conditional(truth: str, confirmed: int, reached: int, config: TrendConfig) -> Rate:
-    """Return the confirm test's rate among the studies that reached it."""
-    trials = max(1, reached)
+def _targets(truth: str, config: TrendConfig) -> tuple[tuple[float | None, str], tuple[float | None, str]]:
+    """Return the target and direction for the verdict and for the confirm test alone."""
     if truth == "grows":
-        return _rate(confirmed, trials, "test rate", config.target_power, "at_least")
-    if truth == "null":
-        return _rate(confirmed, trials, "test rate", config.alpha / 2.0, "at_most")
-    return _rate(confirmed, trials, "test rate", None, "none")
+        return (config.target_power, "at_least"), (config.target_power, "at_least")
+    if truth in {"flat", "null"}:
+        confirm = (config.alpha / 2.0, "at_most") if truth == "null" else (None, "none")
+        return (config.alpha, "at_most"), confirm
+    return (None, "none"), (None, "none")
 
 
 def run_row(
@@ -92,21 +97,25 @@ def run_row(
     outcomes: list[TrendOutcome] = [simulate(truth, rungs, config, rng) for _ in range(reps)]
     confirmed = sum(outcome.confirmed for outcome in outcomes)
     reached = sum(outcome.reached_confirm for outcome in outcomes)
+    confirm_only = sum(outcome.confirm_passed for outcome in outcomes)
     trend_killed = sum(outcome.trend_killed for outcome in outcomes)
     killed = sum(outcome.killed for outcome in outcomes)
+    inconclusive = sum(outcome.verdict is Verdict.INCONCLUSIVE for outcome in outcomes)
     unaffordable = sum(outcome.unaffordable for outcome in outcomes)
-    power_target = config.target_power if truth.name == "grows" else None
+    verdict_target, confirm_target = _targets(truth.name, config)
     return TruthRow(
         truth=truth.name,
         sd_ratio=ratio,
-        confirmed=_rate(confirmed, reps, "CONFIRMED", power_target, "at_least"),
+        confirmed=_rate(confirmed, reps, "CONFIRMED", *verdict_target),
         reached=_rate(reached, reps, "reached confirm", None, "none"),
+        confirm_only=_rate(confirm_only, max(1, reached), "confirm test", *confirm_target),
+        conditional=_rate(confirmed, max(1, reached), "both tests", *verdict_target),
         trend_killed=_rate(
             trend_killed, reps, "killed by trend", TREND_KILL_TARGET if truth.name == "grows" else None, "at_most"
         ),
         killed=_rate(killed, reps, "KILLED", None, "none"),
+        inconclusive=_rate(inconclusive, reps, "INCONCLUSIVE", None, "none"),
         unaffordable=_rate(unaffordable, reps, "UNAFFORDABLE", None, "none"),
-        conditional=_conditional(truth.name, confirmed, reached, config),
     )
 
 
@@ -140,19 +149,19 @@ def _format(rate: Rate) -> str:
 def format_table(rows: Sequence[TruthRow]) -> str:
     """Render the truth table with Monte Carlo intervals."""
     header = (
-        f"{'SD/effect':>9} {'truth':>8} {'CONFIRMED':>20} {'reached':>20} "
-        f"{'trend KILL':>20} {'KILLED':>20} {'UNAFFORD':>20} {'confirm test':>20}"
+        f"{'SD/effect':>9} {'truth':>8} {'CONFIRMED':>20} {'confirm test':>20} "
+        f"{'both tests':>20} {'KILLED':>20} {'INCONCLUSIVE':>20} {'UNAFFORD':>20}"
     )
     lines = [
-        "Targets: grows CONFIRMED >= 80%; null CONFIRMED <= 5%; null confirm test <= 2.5%; grows trend KILL <= 10%.",
+        "Targets: grows CONFIRMED >= 80%; flat and null CONFIRMED <= 5%; null confirm test <= 2.5%; grows trend KILL <= 10%.",
         header,
         "-" * len(header),
     ]
     for row in rows:
         lines.append(
-            f"{row.sd_ratio:>9.2f} {row.truth:>8} {_format(row.confirmed):>20} {_format(row.reached):>20} "
-            f"{_format(row.trend_killed):>20} {_format(row.killed):>20} {_format(row.unaffordable):>20} "
-            f"{_format(row.conditional):>20}"
+            f"{row.sd_ratio:>9.2f} {row.truth:>8} {_format(row.confirmed):>20} {_format(row.confirm_only):>20} "
+            f"{_format(row.conditional):>20} {_format(row.killed):>20} {_format(row.inconclusive):>20} "
+            f"{_format(row.unaffordable):>20}"
         )
     return "\n".join(lines)
 

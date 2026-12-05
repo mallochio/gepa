@@ -7,9 +7,11 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from gepa.oa.study.entities import RunContext, as_evaluation_result
+from gepa.oa.study.gates import EffectType, expected_effect
 from gepa.oa.study.search import Search
 from gepa.oa.study.stats import required_sample_size
 from gepa.oa.study.t_test import one_sided_null_rate
+from gepa.oa.study.trend import GrowthPower, growth_power
 
 if TYPE_CHECKING:
     from gepa.oa.study.spec import Study
@@ -67,6 +69,7 @@ def _effect_lines(study: Study) -> list[str]:
             f"this plan has {len(before_confirm)} at scales {scales}"
         ),
         "    slope = change in effect per unit of log compute; its confidence interval is the range the data allow",
+        "    CONFIRMED needs the confirm interval above 0 and the growth slope's interval above 0",
         "    later rungs kill only when the slope's upper bound is at or below 0",
     ]
 
@@ -103,6 +106,56 @@ def _power_lines(study: Study) -> list[str]:
             f"{one_sided_null_rate(study.claim.alpha):.3f}"
         ),
     ]
+    return lines
+
+
+def _growth_estimate(study: Study) -> GrowthPower | None:
+    """Return the growth test's expected slope and power at the declared noise."""
+    rungs = study.ladder.rungs
+    reference = rungs[-1].scale
+    effects = [
+        expected_effect(
+            EffectType.GROWS, study.claim.smallest_effect, rung.scale, reference, study.ladder.growth_exponent
+        )
+        for rung in rungs
+    ]
+    return growth_power(
+        effects,
+        [rung.scale for rung in rungs],
+        rungs[0].seeds,
+        study.claim.expected_seed_sd,
+        alpha=study.claim.alpha,
+        target_power=study.claim.target_power,
+    )
+
+
+def _growth_lines(study: Study) -> list[str]:
+    """Return the growth test's expected slope and power at the declared noise."""
+    if study.ladder.effect_over_compute != "grows":
+        return []
+    rungs = study.ladder.rungs
+    power = _growth_estimate(study)
+    if power is None:
+        return ["  growth test  could not estimate power from these rungs"]
+    lines = [
+        f"  growth test  {power.rungs} rungs, {rungs[0].seeds} seeds: expected slope {power.slope:.4g}, "
+        f"standard error {power.standard_error:.4g}, power about {power.power:.0%}"
+    ]
+    if power.required_seeds is None:
+        lines.append(
+            "    the growth test cannot reach the target power at these rungs; add a rung at a different scale "
+            "or raise smallest_effect"
+        )
+    elif power.required_seeds > rungs[-1].seeds:
+        lines.append(
+            f"    needs {power.required_seeds} seeds per rung for {study.claim.target_power:.0%} power; "
+            f"confirm has {rungs[-1].seeds}. Raise the confirm seed count, or add a rung at a different scale."
+        )
+    else:
+        lines.append(f"    needs {power.required_seeds} seeds per rung; ok")
+    if any(rung.cap > rung.seeds for rung in rungs[:-1]):
+        lines.append("    earlier rungs can extend to their caps; that can raise growth power")
+    lines.append('    if you only claim a positive effect, use effect_over_compute="constant"')
     return lines
 
 
@@ -165,6 +218,7 @@ def check_study(study: Study, *, pilot: bool = True) -> StudyCheck:
     lines.extend(_effect_lines(study))
     lines.extend(_extension_lines(study))
     lines.extend(_power_lines(study))
+    lines.extend(_growth_lines(study))
     lines.extend(_split_lines(study))
     metrics: dict[str, dict[str, float]] = {}
     observed = None
