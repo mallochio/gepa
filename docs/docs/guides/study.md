@@ -173,7 +173,7 @@ A rung is one step of the ladder.
 | `scale` | `float` | required | The compute scale. For a growing effect this is the quantity the effect grows with. Scales must not decrease along the ladder. |
 | `examples` | `int` | required | How many evaluation items the rung expects. Must be at least 2 and divisible by the seed cap. It should not exceed the split size; `study.check()` flags that with `SHORT`, but the constructor cannot see the split. |
 | `seeds` | `int` | required | The first batch of seed clusters. Must be at least 2 and no larger than `examples`. |
-| `cost` | `float` | required | The abstract compute cost of the first seed batch. Not money. Must be non-negative. |
+| `cost` | `float` | required | The declared compute cost of the first seed batch. Not money. Used by the dry run, the budget stop, and the gate when runs do not report a measured cost. If every counted run at the rung returns a numeric `info["cost"]`, the gate charges their sum instead. Must be non-negative. |
 | `role` | `"screen"`, `"scale"`, or `"confirm"` | `"screen"` | The rung's job. The first rung must be a screen, and exactly one rung, the last, must be a confirm. |
 | `seed_cap` | `int` or `None` | `None` | The largest number of seeds the gate may extend to. Defaults to `seeds`. Must be at least `seeds`, at most `examples`, and a divisor of `examples`. |
 
@@ -212,6 +212,10 @@ A returned mapping is converted to `EvaluationResult` with empty `info`. A missi
 metric records a crashed run and makes the study `INADMISSIBLE`, before a gate decision. An
 exception in the evaluator does the same. Raise `RunExcludedError("reason")` to record a declared
 exclusion instead; an excluded run is recorded and ignored by the gate.
+
+If every counted run at a rung returns a numeric `info["cost"]`, the gate charges their sum as the
+rung's compute instead of the declared `Rung.cost`. Use this for measured model calls or GPU
+seconds. A run with a missing or non-numeric cost makes the rung fall back to the declared estimate.
 
 ## `Search`
 
@@ -579,3 +583,7 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
 - **A verdict is not a proof.** It is a decision under the declared model, data, and file hashes. It
   can be wrong if the assumptions are wrong, and it says nothing about whether the question was
   worth asking.
+- **DSPy programs use a layer.** For a fixed DSPy program and metric, `gepa.adapters.dspy_study`
+  writes the core Study for you. Its
+  [README](https://github.com/mallochio/gepa/blob/study/src/gepa/adapters/dspy_study/README.md)
+  is the API reference.

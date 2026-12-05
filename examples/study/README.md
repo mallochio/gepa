@@ -96,6 +96,10 @@ Study tiny-lift
   reachable    CONFIRMED, REFUTED, INCONCLUSIVE, KILLED, UNAFFORDABLE, INADMISSIBLE
 ```
 
+The power block is a warning, not a refusal. Six seeds are cheap and can still confirm a large
+effect, but a confirmatory claim at this noise level would need ten. The quickstart keeps six to show
+the default screen.
+
 When the dry run looks right, run it. `run_study` writes a hash-chained
 [`ledger.jsonl`](../../src/gepa/oa/study/ledger.py) in the run directory and returns a
 `StudyResult`:
@@ -119,13 +123,16 @@ Verdict: CONFIRMED
 Why: confirm lower bound excludes zero
 ```
 
+The toy evaluator adds the same lift at every rung, so the effect repeats; only the baseline moves
+with compute. A real evaluator would train more at a larger rung.
+
 The same run directory resumes. Re-running after a crash or an interruption reads the ledger, skips
 completed `(arm, rung, seed)` runs, and continues from the next one. Changing the spec after
 registration makes the study `INADMISSIBLE` instead of silently rerunning a different experiment.
 
 ## How to read a verdict
 
-Here is the real summary from the calibration study in this directory. It ran at commit `d31bb24`
+Here is the real summary from the calibration study in this directory. This checkout reproduces it
 with the command in the next section.
 
 ```text
@@ -181,9 +188,9 @@ uv run python -m examples.study.calibration.study --run-dir runs/calibration
 ```
 
 On two CPU cores this takes about three minutes for the killed path. The recorded run in
-[`RESULTS.md`](calibration/RESULTS.md) took 2 minutes 45 seconds, and this checkout took 2 minutes
-55 seconds on the same head. A clean run downloads the public data on first use. If the first screen
-promoted, the full ladder would be 60 training runs and about 16 minutes.
+[`RESULTS.md`](calibration/RESULTS.md) took 2 minutes 45 seconds. A clean run downloads the public
+data on first use. If the first screen promoted, the full ladder would be 60 training runs and about
+16 minutes.
 
 The output is the summary above: `KILLED` at the first screen after 20 runs, 1 of 60 budget units,
 and no opening of the held-out split. That is the tool working. The cheap screen asked whether the
@@ -349,15 +356,70 @@ parts a reader should not have to trust.
 
 ## DSPy layer
 
-[`gepa.adapters.dspy_study`](../../src/gepa/adapters/dspy_study/README.md) writes a core Study about a
-fixed DSPy program and metric, with each arm a DSPy optimizer or the uncompiled baseline.
+A DSPy study uses the same core Study with a fixed DSPy program and metric. Each arm is a DSPy
+optimizer or the uncompiled program as the baseline. The package README is the API reference:
+[`gepa.adapters.dspy_study`](../../src/gepa/adapters/dspy_study/README.md).
 
-- The smallest study is eight lines; `study.check()` prints the ladder, power, splits, pilot, and verdicts.
-- A rung's `scale` is the number of training examples. The default ladder uses 1/3, 2/3, and all of `train`, with six seeds that each choose a nested training subset.
-- A rung's `cost` is measured model calls for compile plus evaluation, and the ledger charges the measured total. The core accepts measured run cost in `info["cost"]`.
-- The real example is [`examples/dspy_study/sentiment/study.py`](../../examples/dspy_study/sentiment/study.py) (SST-2, BootstrapFewShot vs uncompiled, local Qwen2.5-0.5B); its verdict is being recorded in [`RESULTS.md`](../../examples/dspy_study/sentiment/RESULTS.md).
+The smallest DSPy Study, as typed:
 
-The package README is the API reference; this page only points to it.
+```python
+import dspy
+from gepa.adapters.dspy_study import Split, Splits, Study, run_study
+
+metric = lambda gold, pred: gold.sentiment == pred.sentiment
+
+study = Study(
+    name="sentiment-fewshot",
+    hypothesis="BootstrapFewShot beats the uncompiled program on sentiment accuracy.",
+    program=dspy.Predict("sentence -> sentiment"),
+    metric=metric,
+    train=train,
+    splits=Splits(dev=Split("dev", dev), held_out=Split("held-out", test)),
+    treatment=dspy.BootstrapFewShot(metric=metric),
+)
+print(run_study(study, "runs/sentiment-fewshot").summary)
+```
+
+`train`, `dev`, and `test` are lists of DSPy examples. Configure the task LM and the DSPy adapter
+with `dspy.configure` before building the Study; both are part of the registered spec, so changing
+either changes the spec hash. A rung's `scale` is the number of training examples, not an optimizer
+budget. The default ladder uses 1/3, 2/3, and all of `train`, with six seeds that each choose a
+nested training subset. The package meters model calls for compile plus evaluation and reports the
+total in `info["cost"]`; the core charges that measured total instead of the declared estimate.
+`Rung.cost` is still the estimate used by the dry run and the budget check. `study.check()` adds a
+short DSPy block for the program, arms, rung, and cost, then the core dry run.
+
+### The recorded example
+
+[`examples/dspy_study/sentiment/study.py`](../../examples/dspy_study/sentiment/study.py) compares
+the uncompiled program with `BootstrapFewShot` on SST-2, using a local Qwen2.5-0.5B-Instruct on CPU,
+with 60 training, 24 development, and 24 held-out examples.
+
+The recorded verdict is `CONFIRMED`. On the held-out split, the uncompiled program scored 0.5000 and
+BootstrapFewShot scored 0.8403, a gain of +0.3403 with a 95% interval from +0.3074 to +0.3732. The
+ledger has 36 counted runs, 943 measured model calls, and one held-out opening. The per-rung and
+per-seed numbers are in
+[`RESULTS.md`](../../examples/dspy_study/sentiment/RESULTS.md). This is a demonstration on a weak
+local model and a 24-example held-out sample, not a benchmark.
+
+Setup and rerun:
+
+```bash
+uv venv .venv-dspy-study --python 3.11
+uv pip install --python .venv-dspy-study/bin/python --index-url https://download.pytorch.org/whl/cpu torch
+uv pip install --python .venv-dspy-study/bin/python -r examples/dspy_study/sentiment/requirements.txt
+uv pip install --python .venv-dspy-study/bin/python --no-deps -e .
+.venv-dspy-study/bin/python -m examples.dspy_study.sentiment.study
+```
+
+The first run downloads about 1 GB of model weights and the SST-2 data. A full run took 25 minutes
+on two CPU cores in this checkout; allow about 30. A screen that kills takes about 10. Re-running
+the same directory resumes from the ledger. Add `--check` to print the plan and a two-seed pilot
+without running the ladder.
+
+The layer scores one metric, so a claim with guards is rejected; a multi-metric study needs a custom
+core Study. It also compares exactly one baseline with one treatment. The program is deep-copied for
+each run, and optimizers are shallow-copied with their metric, seed, and call counters reset.
 
 ## Where to go next
 
