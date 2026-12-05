@@ -2,11 +2,37 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from gepa.oa.study.spec import RunContext
+
+
+class PreflightAdapter(Protocol):
+    """A researcher-supplied object that exposes arbitrary named hooks.
+
+    The interface intentionally fixes only ``call``. A check can ask the
+    adapter for whatever its training code provides: one step, a batch, a
+    reward, logprobs, a rollout transcript, or a custom state transition.
+    """
+
+    def call(self, hook: str, *args: Any, **kwargs: Any) -> Any: ...
+
+
+class HookAdapter:
+    """A small mapping-backed adapter for examples and custom checks."""
+
+    def __init__(self, hooks: Mapping[str, Callable[..., Any]]) -> None:
+        self._hooks = dict(hooks)
+
+    def call(self, hook: str, *args: Any, **kwargs: Any) -> Any:
+        try:
+            function = self._hooks[hook]
+        except KeyError as exc:
+            raise KeyError(f"adapter has no hook {hook!r}") from exc
+        return function(*args, **kwargs)
 
 
 @dataclass(frozen=True)

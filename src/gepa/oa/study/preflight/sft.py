@@ -1,70 +1,36 @@
-"""SFT preflight pack.
+"""Example SFT preflight pack built on the generic hook adapter.
 
-The pack is probe-based: a small adapter exposes the six properties the pack
-checks. That keeps torch and transformers out of the core dependency set. A real
-training adapter can implement :class:`SFTProbe` with lazy imports and remain
-behind an optional extra; the default tests use a tiny stub.
+The pack names the hooks it needs; a researcher can provide them from any
+training code. Nothing here imports torch, transformers, or a trainer API.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
-from gepa.oa.study.preflight._types import CheckResult, PreflightCheck
+from gepa.oa.study.preflight._types import CheckResult, PreflightAdapter, PreflightCheck
 
 if TYPE_CHECKING:
     from gepa.oa.study.spec import RunContext
-
-
-class SFTProbe(Protocol):
-    """The minimal training surface the SFT pack checks."""
-
-    def loss(self, batch: Any, *, mask: str) -> float:
-        """Return the loss for ``mask`` in ``all``, ``response``, or ``prompt``."""
-        ...
-
-    def chat_prompt(self, batch: Any) -> str:
-        """Render the training chat template."""
-        ...
-
-    def inference_prompt(self, batch: Any) -> str:
-        """Render the inference prompt."""
-        ...
-
-    def overfits_one_batch(self, batch: Any, *, steps: int, target_loss: float) -> bool:
-        """Train on one batch and report whether it reached the target loss."""
-        ...
-
-    def trainable_parameters(self) -> set[str]:
-        """Return the names of parameters that should receive gradients."""
-        ...
-
-    def gradient_parameters(self) -> set[str]:
-        """Return the names of parameters that received a gradient."""
-        ...
-
-    def gradients_finite(self, *, steps: int) -> bool:
-        """Return whether the first ``steps`` gradients were all finite."""
-        ...
-
-    def resume_matches(self) -> bool:
-        """Return whether a resumed run matches an uninterrupted run."""
-        ...
 
 
 def _check(passed: bool, detail: str) -> CheckResult:
     return CheckResult(passed, detail)
 
 
-def response_token_loss(probe: SFTProbe, batch: Any, *, tolerance: float = 1e-6) -> PreflightCheck:
-    """Fail if prompt tokens contribute loss or response masking changes it."""
+def response_token_loss(adapter: PreflightAdapter, batch: Any, *, tolerance: float = 1e-6) -> PreflightCheck:
+    """Fail if prompt tokens contribute loss or response masking changes it.
+
+    Required hooks: ``loss(batch, mask=...)`` with masks ``all``, ``response``,
+    and ``prompt``.
+    """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
         del candidate, context
         try:
-            full = probe.loss(batch, mask="all")
-            response = probe.loss(batch, mask="response")
-            prompt = probe.loss(batch, mask="prompt")
+            full = adapter.call("loss", batch, mask="all")
+            response = adapter.call("loss", batch, mask="response")
+            prompt = adapter.call("loss", batch, mask="prompt")
         except Exception as exc:
             return _check(False, f"loss probe raised {type(exc).__name__}: {exc}")
         if abs(full - response) > tolerance:
@@ -76,14 +42,17 @@ def response_token_loss(probe: SFTProbe, batch: Any, *, tolerance: float = 1e-6)
     return PreflightCheck("sft: response-token loss", check)
 
 
-def chat_template_matches_inference(probe: SFTProbe, batch: Any) -> PreflightCheck:
-    """Fail if training and inference render different prompts."""
+def chat_template_matches_inference(adapter: PreflightAdapter, batch: Any) -> PreflightCheck:
+    """Fail if training and inference render different prompts.
+
+    Required hooks: ``chat_prompt(batch)`` and ``inference_prompt(batch)``.
+    """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
         del candidate, context
         try:
-            training = probe.chat_prompt(batch).strip()
-            inference = probe.inference_prompt(batch).strip()
+            training = adapter.call("chat_prompt", batch).strip()
+            inference = adapter.call("inference_prompt", batch).strip()
         except Exception as exc:
             return _check(False, f"template probe raised {type(exc).__name__}: {exc}")
         if training != inference:
@@ -93,13 +62,16 @@ def chat_template_matches_inference(probe: SFTProbe, batch: Any) -> PreflightChe
     return PreflightCheck("sft: chat template", check)
 
 
-def overfits_one_batch(probe: SFTProbe, batch: Any, *, steps: int, target_loss: float) -> PreflightCheck:
-    """Fail if the model cannot drive one batch below the target loss."""
+def overfits_one_batch(adapter: PreflightAdapter, batch: Any, *, steps: int, target_loss: float) -> PreflightCheck:
+    """Fail if the model cannot drive one batch below the target loss.
+
+    Required hook: ``overfit_one_batch(batch, steps=..., target_loss=...)``.
+    """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
         del candidate, context
         try:
-            passed = probe.overfits_one_batch(batch, steps=steps, target_loss=target_loss)
+            passed = adapter.call("overfit_one_batch", batch, steps=steps, target_loss=target_loss)
         except Exception as exc:
             return _check(False, f"overfit probe raised {type(exc).__name__}: {exc}")
         detail = f"one batch reached {target_loss:.6g} in {steps} steps" if passed else "one batch did not reach target"
@@ -108,17 +80,20 @@ def overfits_one_batch(probe: SFTProbe, batch: Any, *, steps: int, target_loss: 
     return PreflightCheck("sft: overfit one batch", check)
 
 
-def gradients_only_on_trainable(probe: SFTProbe) -> PreflightCheck:
-    """Fail if a non-trainable parameter receives a gradient."""
+def gradients_only_on_trainable(adapter: PreflightAdapter) -> PreflightCheck:
+    """Fail if a non-trainable parameter receives a gradient.
+
+    Required hooks: ``trainable_parameters()`` and ``gradient_parameters()``.
+    """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
         del candidate, context
         try:
-            trainable = probe.trainable_parameters()
-            gradients = probe.gradient_parameters()
+            trainable = adapter.call("trainable_parameters")
+            gradients = adapter.call("gradient_parameters")
         except Exception as exc:
             return _check(False, f"gradient probe raised {type(exc).__name__}: {exc}")
-        extra = sorted(gradients.difference(trainable))
+        extra = sorted(set(gradients).difference(trainable))
         if extra:
             return _check(False, f"gradients reached non-trainable parameters: {extra[:3]}")
         return _check(True, f"gradients reached only {sorted(gradients)}")
@@ -126,13 +101,16 @@ def gradients_only_on_trainable(probe: SFTProbe) -> PreflightCheck:
     return PreflightCheck("sft: gradients on trainable parameters", check)
 
 
-def finite_gradients(probe: SFTProbe, *, steps: int) -> PreflightCheck:
-    """Fail if any of the first ``steps`` gradients is non-finite."""
+def finite_gradients(adapter: PreflightAdapter, *, steps: int) -> PreflightCheck:
+    """Fail if any of the first ``steps`` gradients is non-finite.
+
+    Required hook: ``gradients_finite(steps=...)``.
+    """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
         del candidate, context
         try:
-            passed = probe.gradients_finite(steps=steps)
+            passed = adapter.call("gradients_finite", steps=steps)
         except Exception as exc:
             return _check(False, f"finite-gradient probe raised {type(exc).__name__}: {exc}")
         return _check(passed, f"first {steps} gradient steps are finite" if passed else "non-finite gradient detected")
@@ -140,13 +118,16 @@ def finite_gradients(probe: SFTProbe, *, steps: int) -> PreflightCheck:
     return PreflightCheck("sft: finite gradients", check)
 
 
-def resume_matches_uninterrupted(probe: SFTProbe) -> PreflightCheck:
-    """Fail if resuming produces a different result from an uninterrupted run."""
+def resume_matches_uninterrupted(adapter: PreflightAdapter) -> PreflightCheck:
+    """Fail if resuming produces a different result from an uninterrupted run.
+
+    Required hook: ``resume_matches()``.
+    """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
         del candidate, context
         try:
-            passed = probe.resume_matches()
+            passed = adapter.call("resume_matches")
         except Exception as exc:
             return _check(False, f"resume probe raised {type(exc).__name__}: {exc}")
         return _check(passed, "resumed run matches uninterrupted" if passed else "resumed run diverged")
@@ -155,19 +136,19 @@ def resume_matches_uninterrupted(probe: SFTProbe) -> PreflightCheck:
 
 
 def sft_pack(
-    probe: SFTProbe,
+    adapter: PreflightAdapter,
     batch: Any,
     *,
     overfit_steps: int = 8,
     target_loss: float = 1e-3,
     finite_steps: int = 3,
 ) -> tuple[PreflightCheck, ...]:
-    """The SFT pack: six checks over a model/training probe."""
+    """Example SFT bundle over a hook adapter."""
     return (
-        response_token_loss(probe, batch),
-        chat_template_matches_inference(probe, batch),
-        overfits_one_batch(probe, batch, steps=overfit_steps, target_loss=target_loss),
-        gradients_only_on_trainable(probe),
-        finite_gradients(probe, steps=finite_steps),
-        resume_matches_uninterrupted(probe),
+        response_token_loss(adapter, batch),
+        chat_template_matches_inference(adapter, batch),
+        overfits_one_batch(adapter, batch, steps=overfit_steps, target_loss=target_loss),
+        gradients_only_on_trainable(adapter),
+        finite_gradients(adapter, steps=finite_steps),
+        resume_matches_uninterrupted(adapter),
     )

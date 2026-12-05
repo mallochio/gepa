@@ -21,7 +21,7 @@ from gepa.oa.study import (
     run_study,
 )
 from gepa.oa.study.gates import EffectType
-from gepa.oa.study.preflight import core, sft
+from gepa.oa.study.preflight import HookAdapter, core, sft
 from gepa.oa.study.simulation import default_ladder, effect_for_sd_ratio
 
 SEARCH_ITEMS = (
@@ -34,59 +34,30 @@ CONFIRM_ITEMS = (
 )
 
 
-class StubSFTProbe:
-    def loss(self, batch: object, *, mask: str) -> float:
-        del batch
-        return {"all": 0.7, "response": 0.7, "prompt": 0.0}[mask]
-
-    def chat_prompt(self, batch: object) -> str:
-        del batch
-        return "chat"
-
-    def inference_prompt(self, batch: object) -> str:
-        del batch
-        return "chat"
-
-    def overfits_one_batch(self, batch: object, *, steps: int, target_loss: float) -> bool:
-        del batch, steps, target_loss
-        return True
-
-    def trainable_parameters(self) -> set[str]:
-        return {"adapter"}
-
-    def gradient_parameters(self) -> set[str]:
-        return {"adapter"}
-
-    def gradients_finite(self, *, steps: int) -> bool:
-        del steps
-        return True
-
-    def resume_matches(self) -> bool:
-        return True
+def _sft_adapter(**overrides: object) -> HookAdapter:
+    hooks = {
+        "loss": lambda batch, mask: {"all": 0.7, "response": 0.7, "prompt": 0.0}[mask],
+        "chat_prompt": lambda batch: "chat",
+        "inference_prompt": lambda batch: "chat",
+        "overfit_one_batch": lambda batch, steps, target_loss: True,
+        "trainable_parameters": lambda: {"adapter"},
+        "gradient_parameters": lambda: {"adapter"},
+        "gradients_finite": lambda steps: True,
+        "resume_matches": lambda: True,
+    }
+    hooks.update(overrides)
+    return HookAdapter(hooks)
 
 
-class BadSFTProbe(StubSFTProbe):
-    def loss(self, batch: object, *, mask: str) -> float:
-        del batch
-        return {"all": 0.7, "response": 0.8, "prompt": 0.2}[mask]
-
-    def chat_prompt(self, batch: object) -> str:
-        del batch
-        return "train-only"
-
-    def overfits_one_batch(self, batch: object, *, steps: int, target_loss: float) -> bool:
-        del batch, steps, target_loss
-        return False
-
-    def gradient_parameters(self) -> set[str]:
-        return {"adapter", "frozen_head"}
-
-    def gradients_finite(self, *, steps: int) -> bool:
-        del steps
-        return False
-
-    def resume_matches(self) -> bool:
-        return False
+def _bad_sft_adapter() -> HookAdapter:
+    return _sft_adapter(
+        loss=lambda batch, mask: {"all": 0.7, "response": 0.8, "prompt": 0.2}[mask],
+        chat_prompt=lambda batch: "train-only",
+        overfit_one_batch=lambda batch, steps, target_loss: False,
+        gradient_parameters=lambda: {"adapter", "frozen_head"},
+        gradients_finite=lambda steps: False,
+        resume_matches=lambda: False,
+    )
 
 
 def _make_study(*, preflight: tuple = ()) -> Study:
@@ -166,13 +137,13 @@ def test_core_pack_checks_harness_replay_and_splits(tmp_path: Path) -> None:
 def test_sft_pack_checks_six_training_properties() -> None:
     study = _make_study()
     context = _context(study)
-    probe = StubSFTProbe()
+    probe = _sft_adapter()
     checks = sft.sft_pack(probe, {"id": "batch"})
 
     assert len(checks) == 6
     assert all(check.run("candidate", context).passed for check in checks)
 
-    bad = BadSFTProbe()
+    bad = _bad_sft_adapter()
     bad_checks = {
         check.name: check.run("candidate", context)
         for check in (
@@ -202,7 +173,7 @@ def test_core_and_sft_packs_run_end_to_end(tmp_path: Path) -> None:
         expected_hash=core.file_sha256(harness),
         evaluator=study.evaluator,
     )
-    sft_checks = sft.sft_pack(StubSFTProbe(), {"id": "batch"})
+    sft_checks = sft.sft_pack(_sft_adapter(), {"id": "batch"})
     study = replace(study, preflight=(*core_checks, *sft_checks))
 
     result = run_study(study, tmp_path / "run")
@@ -226,7 +197,7 @@ def test_core_and_sft_packs_run_end_to_end(tmp_path: Path) -> None:
 
 
 def test_failing_sft_check_stops_the_rung_before_any_run(tmp_path: Path) -> None:
-    bad = sft.chat_template_matches_inference(BadSFTProbe(), {"id": "batch"})
+    bad = sft.chat_template_matches_inference(_bad_sft_adapter(), {"id": "batch"})
     study = _make_study(preflight=(bad,))
 
     result = run_study(study, tmp_path)
