@@ -14,13 +14,13 @@ if TYPE_CHECKING:
 
 
 def _max_expected_seed_sd(study: Study, max_seeds: int) -> float:
-    """Return the largest prior SD that still fits the seed cap."""
+    """Return the largest declared SD that still fits the seed cap after the safety margin."""
     low, high = 1e-9, study.claim.smallest_effect * 10.0
     for _ in range(80):
         middle = (low + high) / 2.0
         needed = required_sample_size(
             study.claim.smallest_effect,
-            middle,
+            middle * study.claim.sd_safety_margin,
             alpha=study.claim.alpha,
             target_power=study.claim.target_power,
         )
@@ -32,10 +32,13 @@ def _max_expected_seed_sd(study: Study, max_seeds: int) -> float:
 
 
 def _check_power(study: Study, max_seeds: int) -> None:
-    """Reject a claim whose power target cannot fit the seed cap."""
+    """Reject a claim whose power target cannot fit the seed cap.
+
+    The confirm rung checks power at ``expected_seed_sd * sd_safety_margin``, so this check uses the same SD.
+    """
     needed = required_sample_size(
         study.claim.smallest_effect,
-        study.claim.expected_seed_sd,
+        study.claim.expected_seed_sd * study.claim.sd_safety_margin,
         alpha=study.claim.alpha,
         target_power=study.claim.target_power,
     )

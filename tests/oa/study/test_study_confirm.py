@@ -202,6 +202,15 @@ def test_power_check_rejects_six_seeds_that_cannot_reach_power() -> None:
         make_study(claim=claim)
 
 
+def test_power_check_applies_the_safety_margin_the_confirm_rung_uses() -> None:
+    """Reject a plan whose confirm rung, which inflates the SD by the margin, could only end UNAFFORDABLE."""
+    claim = replace(make_study().claim, smallest_effect=0.1, expected_seed_sd=0.085, sd_safety_margin=1.05)
+
+    with pytest.raises(ValueError, match="claim cannot be confirmed"):
+        make_study(claim=claim)
+    make_study(claim=replace(claim, sd_safety_margin=1.0))
+
+
 def test_later_rung_guard_violation_kills_without_a_second_effect_screen(tmp_path: Path) -> None:
     evaluator = GuardDropEvaluator(make_effect())
     result = run_study(make_study(evaluator=evaluator), tmp_path)
