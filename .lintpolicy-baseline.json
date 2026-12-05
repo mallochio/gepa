@@ -1,0 +1,12 @@
+{
+  "docstrings": {},
+  "limits": {
+    "function:src/gepa/oa/study/stats.py:cluster_bootstrap": 49,
+    "function:tests/oa/study/test_study_gepa_fit.py:test_registered_engine_runs_and_result_exposes_paired_test_scores": 49
+  },
+  "numeric": {},
+  "reinvention": {},
+  "suppressions": {},
+  "top_level": {},
+  "version": 1
+}

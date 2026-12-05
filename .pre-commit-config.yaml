@@ -23,5 +23,32 @@ repos:
       - id: check-toml
       - id: check-added-large-files
         args: ["--maxkb=3000"]
+        stages: [pre-commit]
       - id: check-merge-conflict
       - id: debug-statements
+
+  - repo: https://github.com/mallochio/lint-policy
+    # Pinned to the released hook behavior used by the Gauntlet code.
+    rev: v0.4.4
+    hooks:
+      - id: no-comments
+        language_version: python3.12
+        stages: [pre-commit, manual]
+      - id: require-docstrings
+        language_version: python3.12
+        stages: [pre-commit, manual]
+      - id: line-limits
+        language_version: python3.12
+        stages: [pre-commit, manual]
+      - id: numeric-guards
+        language_version: python3.12
+        stages: [pre-commit, manual]
+      - id: suppression-ratchet
+        language_version: python3.12
+        stages: [pre-commit, manual]
+      - id: top-level-order
+        language_version: python3.12
+        stages: [pre-commit, manual]
+      - id: reinvention-guard
+        language_version: python3.12
+        stages: [pre-commit, manual]

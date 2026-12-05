@@ -110,6 +110,7 @@ gepa = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 markers = [
     "llm_live: calls a live language model; skipped by default CI",
     "extra: needs optional extra dependencies; skipped by default CI",

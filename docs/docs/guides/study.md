@@ -1,0 +1,821 @@
+# Write a Study
+
+!!! warning "Experimental"
+    `gepa.oa.study` is a research prototype. Its API may change without a deprecation period, and a
+    verdict is a decision under the assumptions you declare, not proof of a scientific claim.
+
+A Study is an executable research spec. It names two arms, the claim they test, the data that may
+score them, the checks that must pass, and a ladder of increasingly expensive runs. Gauntlet runs
+the ladder, stops early when the claim is hopeless or the budget cannot answer it, and makes the
+claim once on a held-out split that is opened once.
+
+Start with the [five-minute quickstart](https://github.com/mallochio/gepa/blob/study/examples/study/README.md) if you have not written
+a Study before. This page is the reference for every field and message.
+
+## The shape of a Study
+
+```python
+from gepa.oa.study import Arm, Claim, RunContext, Split, Splits, Study
+
+def train_and_score(candidate: dict[str, float], context: RunContext) -> dict[str, float]:
+    del context
+    return {"score": 0.5 + candidate["offset"]}
+
+study = Study(
+    name="my-study",
+    hypothesis="The treatment improves the score.",
+    baseline=Arm("baseline", {"offset": 0.0}),
+    treatment=Arm("treatment", {"offset": 0.1}),
+    evaluator=train_and_score,
+    splits=Splits(
+        dev=Split("dev", tuple(range(120))),
+        held_out=Split("held-out", tuple(range(120, 240))),
+    ),
+    claim=Claim(metric="score", smallest_effect=0.05, expected_seed_sd=0.02),
+)
+print(study.check(pilot=False))
+```
+
+`Study` has nine fields.
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `name` | `str` | required | Name stored in the ledger and printed in the summary. Cannot be empty. |
+| `hypothesis` | `str` | required | The claim in one sentence. Printed in the summary and passed to a search engine as its objective. Cannot be empty. |
+| `baseline` | `Arm` | required | The reference arm. |
+| `treatment` | `Arm` or `Search` | required | The arm being tested, or a search that produces it before the ladder. Its name must differ from the baseline's. |
+| `evaluator` | callable | required | `(candidate, context) -> EvaluationResult` or `-> dict[str, float]`. It trains and scores one arm, rung, and seed. |
+| `splits` | `Splits` | required | The development split used by screens and the held-out split used by the confirm rung. |
+| `claim` | `Claim` | `Claim()` | The metric, effect size, error rate, power, noise prior, and guards. |
+| `ladder` | `Ladder` | `Ladder()` | The rungs, their compute scales and costs, the seed range, and the budget. |
+| `preflight` | tuple of `PreflightCheck` | `()` | Checks that run before each rung. When empty, the split-disjointness check is added automatically. |
+
+Construction runs every static plan check. It rejects a claim that cannot reach its power target
+with the confirm rung's seed count, a budget that cannot reach the confirm rung, overlapping
+development and held-out splits, a growing-effect ladder without two pre-confirm scales, and
+malformed rungs. The message names the fix.
+
+## `Arm`
+
+An arm is a name and a candidate value.
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `name` | `str` | required | The arm's name in the ledger, summary, and gate records. |
+| `candidate` | `Any` | required | Whatever your evaluator expects. A dict of hyperparameters, a code string, a model object, or a path. The spec's canonical encoder serializes it, with `repr` as the fallback for unknown objects. |
+
+The candidate is passed to the evaluator as `context.candidate`. The same candidate is used at every
+rung and seed. Gauntlet does not mutate it.
+
+## `Split` and `Splits`
+
+A split is a frozen tuple of evaluation items plus the key that defines its clusters.
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `name` | `str` | required | Printed in the ledger and used in the split fingerprint. Cannot be empty. |
+| `items` | `tuple[Any, ...]` | required | The evaluation items. Cannot be empty. |
+| `cluster_key` | `str` or `None` | `None` | The attribute or mapping key that identifies an item's cluster, such as `"doc"` or `"id"`. Used by the core split-disjointness check and by the cluster bootstrap utilities. |
+
+`Splits` has exactly two splits.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `dev` | `Split` | Development data. Every non-confirm rung evaluates this split. |
+| `held_out` | `Split` | Confirmation data. Only the confirm rung evaluates this split, and the ledger records its opening. |
+
+`Splits.search` and `Splits.confirm` are read-only aliases for `dev` and `held_out`, kept for older
+code. The two split names must differ. Construction also rejects overlapping items or cluster keys.
+
+The runner does not slice `split.items`. If a rung says `examples=720`, the evaluator must use only
+the first 720 items, or otherwise choose its own 720, and must do it consistently. The calibration
+evaluator does `tuple(context.split.items)[: context.rung.examples]`.
+
+## `Claim`
+
+The claim holds the statistical design. Every field has a default, but a useful claim usually sets
+`metric`, `smallest_effect`, and `expected_seed_sd`.
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `metric` | `str` | `"score"` | The metric key the evaluator must return. The confirm test runs on this metric. |
+| `direction` | `"higher"` or `"lower"` | `"higher"` | Which direction is better. For `"lower"`, the paired analysis is flipped so a positive effect still means the treatment is better. |
+| `smallest_effect` | `float` | `0.1` | The smallest effect the study is designed to detect. It sets the required seed count, the first screen's futility bound for a constant effect, and the reference effect for a growing claim. Must be positive. |
+| `alpha` | `float` | `0.05` | The two-sided false-positive rate. The confirm interval has confidence `1 - alpha`. Because the confirm rule needs the lower bound above zero, its one-sided error rate is `alpha / 2`. |
+| `target_power` | `float` | `0.8` | The chance of a positive lower bound when the true effect is `smallest_effect` and the seed SD is `expected_seed_sd`. Must be between `alpha` and 1. |
+| `expected_seed_sd` | `float` | `0.05` | Your prior for the standard deviation of the paired seed-level difference. The power check and the constructor use it. Must be positive. |
+| `sd_safety_margin` | `float` | `1.05` | A multiplier on the measured or declared SD before a power check, to leave room for noise in the SD estimate. Must be at least 1. |
+| `guards` | tuple of `Guard` | `()` | Metrics that must not get worse by more than their allowance. A guard violation kills the study at any rung. |
+| `test` | `str` | `"paired_t"` | The confirm test. Only `"paired_t"` is supported. |
+| `bootstrap_resamples` | `int` | `200` | Part of the frozen spec and unused: the runner and the simulations use the paired t-test. Must be at least 2. |
+| `skew_check` | `"block"` or `"warn"` | `"block"` | What to do when a few seeds differ sharply from the rest. `"block"` withholds `CONFIRMED` when a few seeds did much worse, and `REFUTED` when a few did much better; the verdict is then `INCONCLUSIVE`. `"warn"` keeps the t-test verdict and prints the warning in the summary. See [Skewed differences](#skewed-differences). |
+| `covers` | `"seeds"` or `"seeds_and_items"` | `"seeds"` | What the interval behind the verdict must count. `"seeds"` uses the paired t interval across seeds on the items that were run. `"seeds_and_items"` also counts the choice of evaluation items, so the claim is about a fresh sample of items like these; the evaluator must then return `info["item_scores"]`. The DSPy layer always uses `"seeds_and_items"`. See [What the intervals cover](#what-the-intervals-cover). |
+| `expected_item_sd` | `float` or `None` | `None` | Only for `covers="seeds_and_items"`: your guess at the standard deviation, across items, of one item's improvement. `study.check()` plans with it. Left unset, the check assumes `0.5`, which is what a 0-or-1 score gives when the treatment changes the answer on about a quarter of the items. Must be positive when set. |
+
+`expected_seed_sd` is the SD of the **paired difference** between the two arms at one seed, not the
+SD of either arm's score. If you have a pilot with three seeds, compute the three differences, take
+their sample standard deviation, and use that. If you only have a guess, state it and plan to learn
+from the pilot in `study.check()`.
+
+## `Guard`
+
+A guard is a second metric that the treatment may not damage.
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `name` | `str` | required | The metric key. The evaluator must return it at every rung. |
+| `max_drop` | `float` | required | The largest allowed worsening. Must be non-negative. |
+| `direction` | `"higher"` or `"lower"` | `"higher"` | Which direction is better for the guard metric. |
+
+The guard is checked on the mean paired change across seeds. For a higher-is-better guard, the
+worsening is the negative change. For a lower-is-better guard, it is the positive change. A guard
+violation kills the study even if the claim metric improved. A guard is also checked at the confirm
+rung before the claim is made.
+
+## `Ladder`
+
+The ladder is the compute plan.
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `rungs` | tuple of `Rung` | 6/6/6 | The ordered rungs. The first must be a screen, exactly one rung must be a confirm, and the confirm must be last. |
+| `effect_over_compute` | `"constant"` or `"grows"` | `"constant"` | Whether the effect is the same at every scale or grows with compute. |
+| `growth_exponent` | `float` | `0.5` | The power-law exponent for a growing effect. The effect at a rung is `smallest_effect * (scale / reference_scale) ** growth_exponent`, where the reference is the confirm rung's scale. Must be positive. |
+| `first_seed` | `int` | `0` | The first seed number. Every rung uses `range(first_seed, first_seed + seed_count)`. Must be non-negative. |
+| `budget` | `float` or `None` | `None` | The total abstract compute allowed. `None` means no budget check. Must be non-negative. |
+
+The default ladder is:
+
+```python
+from gepa.oa.study import Ladder, Rung
+
+print(Ladder(
+    rungs=(
+        Rung("screen", 1.0, 120, 6, 1.0, "screen"),
+        Rung("scale", 2.0, 120, 6, 2.0, "scale"),
+        Rung("confirm", 4.0, 120, 6, 4.0, "confirm"),
+    )
+))
+```
+
+It costs 7 units if it runs to the end, and 1 if the first screen kills. It is a screen. See
+[the quickstart](https://github.com/mallochio/gepa/blob/study/examples/study/README.md#the-default-666-ladder-is-a-screen-not-a-confirmatory-design)
+for the power numbers.
+
+For a growing claim, the growth slope is fitted on the development rungs only, that is every rung
+before the confirm rung. The confirm rung runs on the held-out split, and a difference between the
+two splits is not growth. Put the last scale rung at the confirm rung's scale so the slope covers
+the whole ladder, for example scales 1, 2, 4 and a confirm rung at 4. `study.check()` says so when
+the last development rung stops short.
+
+All rungs in a confirm-mode ladder must declare the same `seeds`. A rung may declare a larger
+`seed_cap`, which lets the gate extend it when power is short. The confirm rung must have
+`seed_cap == seeds`; it runs its full count.
+
+## `Rung`
+
+A rung is one step of the ladder.
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `label` | `str` | required | The rung's name. Must be unique in the ladder. |
+| `scale` | `float` | required | The compute scale. For a growing effect this is the quantity the effect grows with. Scales must not decrease along the ladder. |
+| `examples` | `int` | required | How many evaluation items the rung expects. Must be at least 2 and divisible by the seed cap. It should not exceed the split size; `study.check()` flags that with `SHORT`, but the constructor cannot see the split. |
+| `seeds` | `int` | required | The first batch of seed clusters. Must be at least 2 and no larger than `examples`. |
+| `cost` | `float` | required | The declared compute cost of the first seed batch. Not money. Used by the dry run, the budget stop, and the gate when runs do not report a measured cost. If every counted run at the rung returns a numeric `info["cost"]`, the gate charges their sum instead. Must be non-negative. |
+| `role` | `"screen"`, `"scale"`, or `"confirm"` | `"screen"` | The rung's job. The first rung must be a screen, and exactly one rung, the last, must be a confirm. |
+| `seed_cap` | `int` or `None` | `None` | The largest number of seeds the gate may extend to. Defaults to `seeds`. Must be at least `seeds`, at most `examples`, and a divisor of `examples`. |
+
+The full cost of a rung at its cap is `cost * seed_cap / seeds`. A rung that runs at its first batch
+costs `cost`. The check's worst case uses the full cap; its best case assumes the first screen kills
+after one batch.
+
+`examples` describes the evaluation design. The runner does not enforce it. Your evaluator must.
+
+## `RunContext`
+
+Every evaluation and preflight check receives a `RunContext`.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `rung` | `Rung` | The rung being run. Use `rung.scale` for compute and `rung.examples` for the intended item count. |
+| `arm` | `Arm` | The arm being evaluated. `context.candidate` returns `arm.candidate`. |
+| `seed` | `int` | The seed number. Preflight checks receive 0. |
+| `split` | `Split` | The development split for screen and scale rungs, the held-out split for the confirm rung. |
+| `example` | `Any` or `None` | One item, when a search engine evaluates a single example. The normal runner leaves this `None`. |
+| `study` | `Study` or `None` | The study, so a check can inspect the splits and claim. |
+
+`context.candidate` is a convenience property. There is no context method that streams metrics
+during a run in this version; return all metrics from the evaluator.
+
+## `EvaluationResult`
+
+An evaluator may return a plain metrics mapping or an `EvaluationResult`.
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `metrics` | `dict[str, float]` | required | The claim metric and every guard metric must be present. Cannot be empty. |
+| `info` | `dict[str, Any]` | `{}` | Free-form run detail, such as loss curves, wall time, or a candidate recipe. It is stored in the ledger and passed to a search engine as side information. |
+
+A returned mapping is converted to `EvaluationResult` with empty `info`. A missing claim or guard
+metric records a crashed run and makes the study `INADMISSIBLE`, before a gate decision. An
+exception in the evaluator does the same. Raise `RunExcludedError("reason")` to record a declared
+exclusion instead; an excluded run is recorded and ignored by the gate.
+
+If every counted run at a rung returns `info["item_scores"]`, a mapping from each evaluation item's
+id to its score, the summary adds an interval that also counts the choice of items:
+
+```python
+return EvaluationResult(
+    metrics={"score": mean_score},
+    info={"item_scores": {"q17": 1.0, "q18": 0.0, "q19": 1.0}},
+)
+```
+
+Scores are matched across seeds and arms by item id, so the order does not matter. Use whatever id
+your data already has, such as a question id or the row's index in the split; ids are compared as
+strings. A plain list is not accepted, because matching by position silently mixes up items when
+one run scores them in a different order. Every counted run at a rung must score the same ids.
+
+With `Claim(covers="seeds_and_items")` that interval decides the verdict. A run with no
+`item_scores`, with a list, or with ids that differ from the rung's first run is recorded as crashed
+and the study ends `INADMISSIBLE`; the message names the run, shows example ids, and says what to
+return. With the default `covers="seeds"`, the summary says why it printed no item interval. See
+[What the intervals cover](#what-the-intervals-cover).
+
+If every counted run at a rung returns a numeric `info["cost"]`, the gate charges their sum as the
+rung's compute instead of the declared `Rung.cost`. Use this for measured model calls or GPU
+seconds. A run with a missing or non-numeric cost makes the rung fall back to the declared estimate.
+
+## `Search`
+
+A `Search` treatment runs a search before the ladder, then hands its winner to the ladder as the
+fixed treatment arm. It is for search-then-confirm studies. The search sees only the development
+split. Confirmation still uses fresh seeds and the held-out split.
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `seed` | `str` | required | The seed candidate passed to `optimize_anything`. Cannot be empty. |
+| `engine` | `str` | `"gepa"` | The engine name passed to `optimize_anything`. |
+| `rung` | `str` | `"screen"` | The screen rung where the search runs. Must name a screen rung in the ladder. |
+| `max_evals` | `int` | `8` | The search's evaluation cap. Must be positive. |
+| `seed_number` | `int` | `1000` | The seed number used for search evaluations. Must be non-negative. |
+| `cost_per_eval` | `float` | `1.0` | The abstract cost charged per search evaluation. Must be non-negative. |
+| `engine_config` | `dict[str, Any]` | `{}` | Engine-specific configuration passed through to `optimize_anything`. |
+
+The search's planned cost, `max_evals * cost_per_eval`, plus the ladder's first-batch costs must fit
+the budget, or the study stops as `UNAFFORDABLE` before searching. The handoff candidate is recorded
+in the ledger, so a resumed search reuses the same winner. A search crash or a search without a
+winning candidate makes the study `INADMISSIBLE`.
+
+## How a run proceeds
+
+1. **Register.** `run_study` opens `run_dir/ledger.jsonl`, verifies its hash chain, and writes the
+   spec hash before any run. If the directory already has a different registration, the verdict is
+   `INADMISSIBLE`.
+2. **Resume or stop.** If a verdict already exists, it is returned without new runs. A recorded
+   crash makes the study `INADMISSIBLE`.
+3. **Resolve the treatment.** For a `Search` treatment, the search runs now. Its winner becomes the
+   fixed treatment arm.
+4. **Prepare each rung.** Preflight checks run for each arm. Then the budget and power stops run.
+   The confirm rung opens the sealed split once, recording the opening in the ledger.
+5. **Run seeds.** The rung runs its first seed batch, both arms per seed. The gate reads the paired
+   metric vector, computes the interval, checks guards, and decides to promote, extend, kill, stop
+   as unaffordable, or stop as unpromising. An `extend` runs more seeds up to the cap, then gates
+   again.
+6. **Make the verdict.** The confirm rung applies its power check, then the paired t-test, then the
+   growth test if the claim is growing, then the skew check. The verdict and its summary are
+   written to the ledger.
+
+The ledger is append-only and hash-chained. Every `(arm, rung, seed)` run is recorded as `counted`,
+`excluded`, or `crashed`. Resume skips counted and excluded runs and refuses a ledger with a crash.
+The run directory is the unit of resume. Use a new directory for a new registration.
+
+### Register without running
+
+`register_study(study, run_dir)` writes the registration and returns the spec hash without running a
+rung. Use it to freeze a spec before a long run, or to share the hash with a collaborator.
+
+```python
+from gepa.oa.study import register_study
+
+print(register_study(study, "runs/my-study-registration"))
+```
+
+It refuses a directory that already has events but no registration, and it refuses a different spec
+hash. Running the same Study in the same directory later resumes from that registration.
+
+## `StudyResult`
+
+`run_study` returns a `StudyResult`. The verdict record stores the same summary.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `verdict` | `Verdict` | The terminal verdict. |
+| `reason` | `str` | The gate's reason, such as the interval line that killed the study. |
+| `ledger_path` | `Path` | The `ledger.jsonl` that holds the record. |
+| `summary` | `str` | The printed summary. It is also stored in the ledger's verdict record. |
+
+## `StudyCheck`
+
+`study.check()` returns a `StudyCheck`.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `study_name` | `str` | The study's name. |
+| `lines` | `tuple[str, ...]` | The report, one line per row. `str(report)` joins them with newlines. |
+| `metrics` | `dict[str, dict[str, float]]` | The pilot metrics by arm. Empty when `pilot=False`; an arm's mapping may be empty when the pilot raised. |
+| `observed_sd` | `float` or `None` | The sample SD of the pilot's paired differences. `None` when there was no pilot or fewer than two pairs. |
+
+## Verdicts
+
+| Verdict | What causes it | What to do |
+| --- | --- | --- |
+| `CONFIRMED` | The confirm rung's paired t interval lies entirely above zero; with `covers="seeds_and_items"`, the interval that also counts the choice of items does. For a growing claim, the growth slope's interval over the development rungs must also lie above zero. With `skew_check="block"`, the per-seed differences must not be skewed toward harm. | Report it with the summary and the ledger. The effect can be smaller than `smallest_effect`; report the interval, not just the verdict. |
+| `REFUTED` | The confirm rung's interval lies entirely below zero; with `covers="seeds_and_items"`, the interval that also counts the choice of items does. With `skew_check="block"`, the per-seed differences must not be skewed toward benefit. | Report it. A refutation is a result. |
+| `INCONCLUSIVE` | The confirm interval includes zero. For a growing claim, the effect was real but the slope interval included zero, or the slope could not be measured. Or the interval excluded zero but a few seeds differed sharply from the rest, so the skew check withheld the verdict. Or, with `covers="seeds_and_items"`, the effect was clear on the items that were run but not once the choice of items was counted. | Report the interval and the per-seed differences. A larger study, more seeds, or a different scale may answer it, but that is a new registration with fresh data if the held-out split was opened. |
+| `KILLED` | A constant effect's first-screen upper bound stayed below `smallest_effect` (with `covers="seeds_and_items"` that bound also counts the development items); a guard got worse than allowed at any rung; or a growing claim's slope upper bound was at or below zero at a later development rung. | The cheapest question was answered negatively. Keep the ledger. The held-out split is unopened if the study never reached confirm. |
+| `UNPROMISING` | A screen or scale rung measured no gain: its point estimate was zero or negative. The study stops before the larger rungs. | This is an early stop, not a refutation: the interval may still include `smallest_effect`. Report the rung's interval. The held-out split is unopened. |
+| `UNAFFORDABLE` | The next rung's cost exceeds the remaining budget; the power check needs more seeds than the rung's cap; a later screen's power is short and there is no affordable next rung; the confirm power check needs more seeds than the confirm rung has; a rung has fewer than two complete seed pairs; or a search plus the ladder exceeds the budget. | The plan cannot answer the question at this budget. Report the stop. A larger study is a new registration. |
+| `INADMISSIBLE` | The ledger chain is broken; the ledger has events but no registration; the spec hash changed after registration; a preflight check failed; an evaluator run crashed; a previous run crashed; the held-out split was opened twice or the wrong split was opened; a required metric was missing; a claim with `covers="seeds_and_items"` got a run without `item_scores`, with a list in place of a mapping by item id, or with item ids that differ from the other runs at that rung; the evaluator returned the wrong type; or a search failed or produced no candidate. | Fix the defect and start a new registration in a new run directory. Do not edit the old ledger. |
+| `FAILED` | Nothing. No code path returns it; the name is kept so older code that mentions it still imports. | Not applicable. |
+
+### What the intervals cover
+
+Every summary says what its intervals cover:
+
+```text
+What the intervals cover: seed-to-seed variation on the evaluation items that were run. They do not cover how the result would change with a different sample of items.
+```
+
+Each rung's interval treats one seed as one number. If every seed scores the same 24 items, the
+interval describes those 24 items. To also count the choice of items, return one score per item,
+keyed by item id, in `info["item_scores"]`. The summary then adds a second interval for the last
+rung that ran. This is the output of a toy study with four seeds on eight right-or-wrong items,
+where the baseline gets three right and the treatment gets nearly all of them right:
+
+```text
+  confirm: baseline 0.3750 -> treatment 0.9375; effect +0.5625 (95% CI +0.4477 to +0.6773); confirm
+What the intervals cover: seed-to-seed variation on the evaluation items that were run. They do not cover how the result would change with a different sample of items.
+  confirm, also counting the choice of its 8 items: effect +0.5625 (95% CI +0.0941 to +1.0309); the baseline got 38% of these items right; the verdict uses the seed-only interval above
+```
+
+The second interval is about four times as wide, because eight items say little about other items.
+The line also says how the baseline did on those items: its share right when every score is 0 or 1,
+and its mean score otherwise. [That share matters](#right-or-wrong-scores-and-a-baseline-far-from-50)
+for a right-or-wrong metric.
+
+The interval treats seeds and items as two crossed sources of variation: variance of the seed means
+over the seed count, plus variance of the item means over the item count, minus the residual
+variance they share. It is a Student t interval, not clipped to the metric's range, whose degrees of
+freedom come from Satterthwaite's formula: they weigh how much data stands behind each of the three
+terms. It is never narrower than the seed-only interval.
+
+#### Let the items decide the verdict
+
+By default the second interval is reported and the verdict uses the seed-only one. Set
+`Claim(covers="seeds_and_items")` when the claim is about items like these, not only the items that
+were run. The confirm rung then returns `CONFIRMED` only when the seed-and-item interval lies above
+zero and `REFUTED` only when it lies below. The summary says which interval decided:
+
+```text
+What the intervals cover: each rung line above covers seed-to-seed variation on the evaluation items that were run. The first screen's kill and the confirm verdict use an interval that also counts the choice of items.
+  confirm, also counting the choice of its 8 items: effect +0.5625 (95% CI +0.0941 to +1.0309); the baseline got 38% of these items right; this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
+Verdict: CONFIRMED
+Why: confirm lower bound excludes zero, counting seeds and the choice of 8 items (+0.0941 to +1.0309)
+```
+
+When the seeds agree and the items do not, the verdict is `INCONCLUSIVE` and the reason says why.
+Here the scores are graded, and the treatment fixes three answers and breaks two on every seed:
+
+```text
+  confirm: baseline 0.3750 -> treatment 0.4925; effect +0.1175 (95% CI +0.1072 to +0.1278); inconclusive
+  confirm, also counting the choice of its 8 items: effect +0.1175 (95% CI -0.5969 to +0.8319); the baseline's mean score on these items is 0.3750; this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
+Verdict: INCONCLUSIVE
+Why: the effect is clear on the items that were run (seed-only interval +0.1072 to +0.1278), but the confirm interval includes zero, counting seeds and the choice of 8 items (-0.5969 to +0.8319); a different sample of items could give a different answer, and more held-out items would narrow it
+```
+
+Three more things change with `covers="seeds_and_items"`:
+
+- **The first screen's kill counts items too.** A first screen kills when its upper bound is below
+  `smallest_effect`. That bound now also counts the choice of development items, so an unlucky
+  sample of items does not kill a real effect. The other screen rules still read the seed-level
+  estimate.
+- **More seeds cannot make up for too few items.** Seeds shrink only the seed part of the interval.
+  `study.check()` plans with the number of items at each rung and with `expected_item_sd`. When
+  the evaluation sets are too small for any seed count, it says so and says how many items the
+  claim needs:
+
+  ```text
+    the confirm test counts seeds and the choice of its 24 held-out items; expected_item_sd 0.5 (assumed: a 0-or-1 score that changes on about a quarter of the items; set Claim(expected_item_sd=...))
+    whole ladder at 6 seeds: about 10% power (600 simulated studies); no seed count up to 64 reaches the target
+    the evaluation sets are too small: with 24 development and 24 held-out items, more seeds cannot reach 80% power, because the choice of 24 items alone leaves about +/-0.21 around the effect (smallest_effect is 0.1)
+    this claim needs about 394 held-out items and as many development items; with 394 of each it needs 9 seeds per rung for 80%
+    add evaluation items, or raise smallest_effect
+  ```
+
+- **The growth slope and the skew check still read seed-level differences.** A growing claim's
+  slope is fitted across seeds on the development items.
+
+The item count in that advice is for a true effect of exactly `smallest_effect`. A larger effect
+needs fewer items; the measured rates are in
+[the quickstart](https://github.com/mallochio/gepa/blob/study/examples/study/README.md#a-claim-about-new-items-the-seed-and-item-interval-holds-25-the-seed-only-one-does-not).
+
+#### Right-or-wrong scores and a baseline far from 50%
+
+The interval that counts items is a Student t interval on each item's mean improvement, so it
+assumes those improvements are roughly symmetric around their mean. With 0-or-1 scores they are not
+when the baseline is far from 50% right. A baseline that is right on few items has many items it
+can gain on and few it can lose, and each loss is a whole item. When the treatment does nothing,
+many items gain a little and a few lose a lot, and the interval is too narrow on the side that
+confirms. A baseline that is right on most items is the mirror image and refutes too often.
+
+Measured through the real runner with a treatment that does nothing on the held-out items. Each
+cell is false `CONFIRMED` / false `REFUTED` / how often the interval contained the true effect of
+zero; the design levels are 2.5% / 2.5% / 95%. 4,000 studies per cell at 6 × 24 and 2,000 at the
+other sizes (6,000 at 10 × 400 with a 50% baseline), so a rate near 5% is known to within about one
+point.
+
+| Baseline is right | 6 seeds × 24 items | 10 × 100 | 10 × 400 |
+| ---: | --- | --- | --- |
+| 10% | 9.4% / 0.1% / 90.2% | 7.1% / 1.0% / 91.9% | 4.2% / 1.6% / 94.3% |
+| 20% | 7.9% / 0.5% / 91.4% | 4.8% / 1.5% / 93.7% | 3.8% / 1.8% / 94.5% |
+| 30% | 5.0% / 0.9% / 93.9% | 3.3% / 1.8% / 95.0% | 3.0% / 1.7% / 95.4% |
+| 40% | 3.0% / 1.5% / 95.4% | 2.7% / 2.2% / 95.2% | not run |
+| 50% | 2.6% / 2.5% / 94.8% | 2.1% / 2.4% / 95.6% | 2.6% / 2.9% / 94.5% |
+| 60% | 1.9% / 3.3% / 94.7% | not run | not run |
+| 70% | 1.3% / 5.4% / 93.1% | 1.5% / 3.3% / 95.3% | not run |
+| 80% | 0.6% / 9.4% / 89.7% | not run | 1.8% / 3.3% / 95.0% |
+| 90% | 0.2% / 9.5% / 90.0% | 1.0% / 6.9% / 92.2% | not run |
+
+Read it three ways.
+
+- From a 40% to a 60% baseline both error rates stay between 1.5% and 3.3%, within about a point
+  of the 2.5% design level.
+- Below about 35% it confirms a treatment that does nothing 5% to 9% of the time with 24 items and
+  3% to 7% with 100. Above about 65% it refutes one about as often: 5% to 10% and 3% to 7%.
+- More items help slowly: at a 10% baseline, 400 items still give 4.2%.
+
+The rule is unchanged, because no test repaired this at 24 items: the independent review tried a
+skew check on the item improvements and it did not help. The summary instead prints the baseline's share beside the interval and
+warns when every score is 0 or 1 and the share is below 35% or above 65%:
+
+```text
+  confirm, also counting the choice of its 8 items: effect +0.5000 (95% CI +0.0921 to +0.9079); the baseline got 12% of these items right; this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
+Item warning: with right-or-wrong scores and a baseline this far below 50%, a treatment that does nothing gains a little on many items and loses a few outright, and the interval that counts items confirms too often: 5% to 9% of the time in simulation with 24 items and 3% to 7% with 100, not 2.5%. Treat a lower bound near zero as unsettled; more held-out items narrow the gap.
+Verdict: CONFIRMED
+```
+
+The warning does not change the verdict. When you see it, report the interval and the baseline's
+share, and treat a bound near zero as unsettled. `study.check()` prints the same share from its
+pilot, so a far-from-50% baseline shows before the run. A graded metric never triggers the warning.
+
+The size of the excess depends on how the treatment changes answers. In this simulation the
+baseline's answer on an item is fixed and the treated answer varies by seed; an independent review
+with its own model measured 3.4% to 7.0%. Reproduce a cell with:
+
+```bash
+uv run python -m gepa.oa.study.item_simulation --reps 2000 --seeds 6 --items 24 --models binary --baseline-accuracy 0.2
+```
+
+### Skewed differences
+
+The paired t-test is a test of the mean of the per-seed differences. It keeps its error rate when
+those differences are roughly symmetric. It loses it when a few seeds do much worse than the rest,
+because the mean can be zero while most seeds show a gain. Unstable training runs produce this
+shape.
+
+Skew is a number that is zero for a symmetric sample and negative when the long tail points toward
+harm. The run centres and scales each rung's differences on their own, pools them, and measures the
+skew two ways:
+
+- around each rung's mean, scaled by its standard deviation. This is the sharper measure when many
+  seeds lean one way.
+- around each rung's median, scaled by its median absolute deviation, a measure of spread that one
+  extreme seed cannot stretch. This is the sharper measure when a single seed fails badly.
+
+Each measure has a limit. The limits come from 4,000 simulated sets of normal differences with the
+same number of seeds at each rung, so a well-behaved study is flagged toward harm about 2.5% of the
+time whatever the ladder's shape. The summary always carries one `Skew:` line with both measures
+and their limits:
+
+```text
+Skew: the per-seed differences look roughly symmetric (skew +0.08 against a limit of 0.79; around the medians -0.37 against 2.98; 18 seed pairs).
+```
+
+With the default `Claim(skew_check="block")`, a confirm interval above zero ends `INCONCLUSIVE`
+instead of `CONFIRMED` when either measure is beyond its limit toward harm, and the reason says so.
+A confirm interval below zero ends `INCONCLUSIVE` instead of `REFUTED` when either measure is
+beyond its limit toward benefit. With `skew_check="warn"`, the t-test verdict stands and the
+summary carries the warning. The check needs at least eight seed pairs whose differences vary.
+
+The block cannot see a failure that never occurred in the sample. See the measured rates in
+[the quickstart](https://github.com/mallochio/gepa/blob/study/examples/study/README.md#what-the-error-rates-are-and-where-they-come-from).
+
+The confirm test compares seed-level paired differences. For a lower-is-better metric, the analysis
+flips the two arms, so a positive effect always means the treatment is better. Report the direction
+alongside the number.
+
+The held-out split is opened at the start of the confirm rung, before its runs. If the confirm rung
+crashes, the split is already recorded as opened and the study is inadmissible. A new confirmatory
+study needs fresh held-out data. A study killed at a screen never opened it.
+
+## `study.check()` line by line
+
+`study.check(pilot=True)` returns a `StudyCheck`; `print(study.check())` shows it. It writes no
+ledger and opens no held-out data. The pilot uses two seeds per arm on the first rung's development
+split, starting at `first_seed + seed_cap`, so it cannot collide with the registered seeds.
+
+| Line | Meaning |
+| --- | --- |
+| `Study <name>` | The study being checked. |
+| `  ladder` | The rung table. |
+| `    <label>  <n> seeds <start>-<end>  cost <c>  <e> evaluations` | One rung. `n` is the first batch, or `a->b` when a cap allows extension. The seed range is inclusive. `cost` is the full cost at the cap. `e` is `2 * cap` evaluations, both arms. |
+| `  worst case   <e> evaluations, cost <c>` | Every rung at its cap. |
+| `  best case    <e> evaluations, cost <c> (killed at the screen)` | One first batch at the first rung, then a kill. |
+| `  budget       <c>` or `none` | The declared budget. |
+| `  effect       constant; every rung tests the same smallest_effect` | A constant-effect claim. |
+| `  effect       grows with compute (exponent <x>)` | A growing-effect claim, followed by slope lines: the two-scale requirement and how many scales this plan has, the definition of slope, the CONFIRMED rule, that the slope uses the development rungs only, and the later-rung kill rule. |
+| `    the slope stops at scale <a>; add a scale rung at <b>, the confirm rung's scale, to measure growth over the whole ladder` | The last development rung is smaller than the confirm rung, so the slope sees only part of the ladder. Add the rung to gain power. |
+| `  extensions   ...` | Shown only when a rung's cap exceeds its first batch. Names the extendable rungs and says the worst case uses the cap. |
+| `  power` | The whole-ladder power simulation and the confirm test's null rate. |
+| `    smallest_effect <x>, expected_seed_sd <y>, alpha <a>, target <p>` | The claim's planning inputs. |
+| `    whole ladder at <n> seeds: about <p> power (<t> simulated studies); needs <m> seeds for <q>` | The simulated chance the whole ladder confirms a true effect of `smallest_effect`, including the screen and scale gates and the growth test. `t` is fixed and the answer is deterministic. |
+| `    this ladder is a screen: <n> seeds explore cheaply, but a confirmatory claim needs <m> seeds per rung` | The declared seed count is below the simulated confirmatory count. The study is still usable for cheap exploration; it is not a confirmatory design. |
+| `    ok: the declared seeds reach the target on this ladder` | The simulated whole-ladder power reaches `target_power` at the declared seed count. |
+| `    add a rung at a different scale or raise smallest_effect` | No seed count up to 64 reaches the target; change the plan. |
+| `    the confirm test counts seeds and the choice of its <n> held-out items; expected_item_sd <s>` | Only for `Claim(covers="seeds_and_items")`. The power lines below count item variation at every rung. `(assumed: ...)` means `expected_item_sd` was left unset. |
+| `    the evaluation sets are too small: with <d> development and <h> held-out items, more seeds cannot reach <p> power, ...` | Only for `covers="seeds_and_items"`. The choice of items alone leaves more uncertainty than `smallest_effect`. The line names the held-out set or the development set alone when only one is short. |
+| `    this claim needs about <n> held-out items and as many development items; with <n> of each it needs <m> seeds per rung for <p>` | The item count and seed count that reach the target for a true effect of `smallest_effect`. Add evaluation items or raise `smallest_effect`. |
+| `  confirm test paired t, <n> seeds: one-sided null rate <r>` | The confirm test and its one-sided false-positive rate, normally `alpha / 2`. |
+| `  confirm test seed-and-item interval, <n> seeds x <i> items: one-sided null rate <r>` | The same line for `covers="seeds_and_items"`. |
+| `    with right-or-wrong scores and a baseline far from 50% right, this test confirms or refutes too often ...` | Always shown under the line above. The null rate holds for graded scores and for a right-or-wrong metric with a baseline near 50%. See [Right-or-wrong scores and a baseline far from 50%](#right-or-wrong-scores-and-a-baseline-far-from-50). |
+| `  growth test  <k> development rungs, <n> seeds: expected slope <s>, standard error <e>, power about <p>` | Only for a growing claim. The slope is the change in effect per unit of log compute, fitted on the rungs before the confirm rung. |
+| `  growth test  could not estimate power from these rungs` | The rungs do not provide a usable slope, for example because the scales do not differ. Add a rung at a different scale. |
+| `    needs <n> seeds per rung for <p> power on the growth test alone; confirm has <c>.` | The growth test alone is underpowered. The whole-ladder power line above is the plan-level answer. |
+| `    the whole-ladder power line above is the plan-level answer; raise seeds or add a rung.` | The plan-level seed count can exceed the growth test's own count because the screens must pass too. |
+| `    the growth test cannot reach the target power at these rungs; add a rung at a different scale or raise smallest_effect` | The slope is not positive enough for the rungs to reach the target at any seed count. |
+| `    earlier rungs can extend to their caps; that can raise growth power` | Some pre-confirm rung has a cap above its first batch. |
+| `    if you only claim a positive effect, use effect_over_compute="constant"` | A reminder that the growth test is only for a growth claim. |
+| `  skew check   block: ...` or `warn: ...` | What the run does when a few seeds differ sharply from the rest, from `Claim.skew_check`. The next line names the other setting. A two-seed pilot cannot measure skew, so the run measures it over every seed pair and reports it in the summary. |
+| `  splits` | Split sizes and per-rung fit. |
+| `    dev <n>, held-out <m>` | The two split sizes. |
+| `    <label>  uses <x> of <y>  SHORT: split has <y>` | The rung asks for more items than its split has. Fix the rung or the split before running; the check only flags it. |
+| `  pilot  <n> paired seeds <a>-<b> on <rung>; observed paired SD <s>` | The pilot ran. The SD is the sample SD of the paired differences across the pilot seeds. Compare it with `expected_seed_sd`. |
+| `  pilot items  the baseline got <p> of the <n> development items right` | The pilot's runs returned `item_scores` and every score was 0 or 1. For graded scores the line gives the baseline's mean score. |
+| `    warning: with right-or-wrong scores and a baseline this far below 50%, ...` | The pilot's baseline was right on fewer than 35% or more than 65% of the items. The interval that counts items then confirms (low baseline) or refutes (high baseline) more often than `alpha / 2`. |
+| `  pilot items  in a <arm> run, ...` | A pilot run scored item ids that differ from the first baseline run. Fix the evaluator before running: with `covers="seeds_and_items"` the run would end `INADMISSIBLE`. |
+| `  pilot  <arm> raised <Error>: <message>` | The evaluator raised during the pilot. The check stops the pilot and reports it. |
+| `  pilot  search treatment resolved at run` | A `Search` treatment is not evaluated in the pilot. |
+| `  metrics` | The pilot's returned metrics. |
+| `    <arm>: <k>=<v> ... (required metrics present)` | The evaluator returned the claim and guard metrics. |
+| `    <arm>: ... (missing <k>)` | A required metric is missing. The live run would record a crashed run and become `INADMISSIBLE`. |
+| `  reachable    CONFIRMED, REFUTED, INCONCLUSIVE, KILLED, UNPROMISING, UNAFFORDABLE, INADMISSIBLE` | The verdicts a study can return. |
+
+`study.check(pilot=False)` skips the pilot and is appropriate for an expensive evaluator. It still
+prints everything else. The check is a dry run, not a preflight: it does not write the ledger, run
+your preflight checks, or reserve the held-out split.
+
+## Preflight checks
+
+A preflight check runs before each rung, once per arm, and costs a fraction of a training step. A
+failed check records `INADMISSIBLE` with the check's name and detail before the rung spends any
+compute. Checks are cached per `(rung, arm, check name)` in the ledger, so a resume does not rerun a
+passing check.
+
+A check is any callable with this shape:
+
+```python
+from gepa.oa.study import CheckResult
+
+def check(candidate, context) -> CheckResult:
+    return CheckResult(passed=True, detail="what was checked")
+```
+
+`PreflightCheck` has two fields: `name` and `check`. `CheckResult` has two fields: `passed` and
+`detail`. An exception inside a check becomes a failure with the exception's type and message. The
+check receives the arm's candidate and a `RunContext` with `seed=0` and the split for the rung's
+role.
+
+### The core checks
+
+`gepa.oa.study.preflight.core` provides the checks most studies want.
+
+| Check | What it verifies |
+| --- | --- |
+| `evaluation_harness_unchanged(path, expected_hash)` | The file's SHA-256 still matches. Returns a check named `core: evaluation harness unchanged`. |
+| `deterministic_replay(evaluator)` | Two identical evaluations at the same candidate, rung, and seed return equal results. |
+| `split_disjointness_check()` | The development and held-out splits do not overlap by `cluster_key`, or by `repr(item)` when no key is set. |
+
+`core_pack(harness_path=..., expected_hash=..., evaluator=...)` returns those three checks. The
+split-disjointness check is added automatically only when `Study.preflight` is empty. If you pass
+your own tuple, include `split_disjointness_check()` yourself if you want it.
+
+### Hash every file that scores a run
+
+`Study.spec_hash()` covers the Study fields, the evaluator's source text, the split fingerprints,
+and the preflight names and fingerprints. It does not follow imports. If `metrics.py`, `data.py`,
+`model.py`, or a training helper changes, the spec hash does not move unless you hash that file.
+
+```python
+from pathlib import Path
+
+from gepa.oa.study.preflight.core import evaluation_harness_unchanged, file_sha256
+
+DATA = Path("examples/study/calibration/data.py")
+TRAIN = Path("examples/study/calibration/train.py")
+METRICS = Path("examples/study/calibration/metrics.py")
+
+data_hash = file_sha256(DATA)
+preflight = (
+    evaluation_harness_unchanged(DATA, data_hash),
+    evaluation_harness_unchanged(TRAIN, file_sha256(TRAIN)),
+    evaluation_harness_unchanged(METRICS, file_sha256(METRICS)),
+)
+print(data_hash)
+print([check.name for check in preflight])
+```
+
+Hash the data loader, the model builder, the training loop, the loss, the metric, and the checks.
+The calibration study hashes `data.py`, `model.py`, `train.py`, `metrics.py`, and `checks.py`. Its
+`--hashes` flag prints the digests it registers.
+
+A hash mismatch fails the check and records `INADMISSIBLE`. Fix the file, commit it, and start a new
+registration in a new run directory. Do not edit a hashed file and resume the old ledger.
+
+### Write a check for your own training code
+
+Close over your data and model. Keep the check small and deterministic. Return a detail that names
+the number you checked, so a failure is readable a month later.
+
+```python
+import math
+
+from gepa.oa.study import CheckResult, PreflightCheck
+
+def initial_cross_entropy() -> float:
+    return math.log(4.0)
+
+def initial_loss_near_uniform(check_candidate, context) -> CheckResult:
+    del check_candidate, context
+    loss = float(initial_cross_entropy())
+    expected = math.log(4.0)
+    passed = abs(loss - expected) <= 0.2
+    return CheckResult(passed, f"initial cross-entropy {loss:.4f}, expected about {expected:.4f}")
+
+preflight = (PreflightCheck("my: initial loss", initial_loss_near_uniform),)
+print(preflight[0].run({}, None))
+```
+
+`FingerprintedCheck` freezes the configuration a check reads, so the configuration joins the spec
+hash:
+
+```python
+from gepa.oa.study.preflight import FingerprintedCheck
+
+frozen = FingerprintedCheck(initial_loss_near_uniform, {"expected": math.log(4.0), "tolerance": 0.2})
+preflight = (PreflightCheck("my: initial loss", frozen),)
+print(preflight[0].run({}, None))
+```
+
+For training code with several hooks, use `HookAdapter`:
+
+```python
+from gepa.oa.study.preflight import CheckResult, HookAdapter, PreflightCheck
+
+hooks = HookAdapter({
+    "loss": lambda batch, mask: 1.0,
+})
+
+def response_only_loss(candidate, context) -> CheckResult:
+    del candidate, context
+    full = hooks.call("loss", [0, 1, 2], mask="all")
+    response = hooks.call("loss", [0, 1, 2], mask="response")
+    return CheckResult(abs(full - response) < 1e-6, f"full {full:.6f}, response {response:.6f}")
+
+preflight = (PreflightCheck("my: response-token loss", response_only_loss),)
+print(preflight[0].run({}, None))
+```
+
+The optional packs in `gepa.oa.study.preflight` show the same pattern for common training regimes.
+They are examples, not built-in trainer integrations.
+
+| Pack | Entry point | Hooks it expects |
+| --- | --- | --- |
+| SFT | `sft_pack(adapter, batch, ...)` | `loss(batch, mask=...)`, `chat_prompt(batch)`, `inference_prompt(batch)`, `overfit_one_batch(batch, steps=..., target_loss=...)`, `trainable_parameters()`, `gradient_parameters()`, `gradients_finite(steps=...)`, `resume_matches()` |
+| RL (GRPO) | `rl_pack(adapter, cases, ...)` | `reward(prompt, output)`, `kl_at_step(step)`, `logprob_gap()`, `group_rewards()` |
+| SDPO | `sdpo_pack(adapter, dev_batch, example, ...)` | `teacher_score(dev_batch)`, `student_score(dev_batch)`, `privileged_feedback(example)`, `student_input(example)` |
+
+### A preflight for a new training code
+
+Write one check for each way your harness can silently train a different experiment:
+
+1. **Data.** No evaluation item appears in training, and the development and held-out splits are
+   disjoint.
+2. **Loss.** The training loss equals the formula you think it is. The calibration study compares
+   CE plus the Brier term computed from softmax probabilities with the same term computed from
+   logits; the wrong one would train a different treatment.
+3. **Metric.** A hand-computed example scores correctly. ECE from 15 bins must not silently become
+   10 bins.
+4. **Initialization.** The untrained loss is near the uniform value, such as `ln(4)` for four
+   classes.
+5. **Gradients.** The first few steps are finite and reach only trainable parameters.
+6. **Learning.** A fixed batch can be fit below its initial loss.
+7. **Replay.** The same seed and candidate return the same metrics twice.
+
+If a check is too expensive to run before every rung, make it a small probe. The point is to catch a
+broken harness before the expensive run, not to reproduce the run.
+
+## Reading the ledger
+
+The ledger is a JSONL file. Use `Ledger` rather than parsing it by hand. This reads the quickstart
+run from `runs/tiny-lift`:
+
+```python
+from gepa.oa.study import Ledger
+
+ledger = Ledger.open("runs/tiny-lift/ledger.jsonl")
+print("runs", len(ledger.run_records()))
+print("held-out openings", ledger.sealed_open_count())
+print("spent", ledger.spent_budget())
+print([record["payload"]["action"] for record in ledger.events("gate")])
+```
+
+```text
+runs 36
+held-out openings 1
+spent 7.0
+['promote', 'promote', 'confirm']
+```
+
+The event types are `registration`, `preflight`, `run`, `gate`, `search`, `handoff`, `sealed_open`,
+and `verdict`. Each record has a sequence number, the previous record's hash, and its own hash. Do
+not edit the file by hand; a broken chain makes the study `INADMISSIBLE`.
+
+## Construction errors and fixes
+
+The constructor and the plan checks raise `ValueError` with a suggested fix. These are common.
+
+| Message | Fix |
+| --- | --- |
+| `claim cannot be confirmed with this ladder: ... Raise seeds to N, raise smallest_effect, or lower expected_seed_sd.` | Do one of those three. The number is the seed count the current claim needs at `expected_seed_sd` times `sd_safety_margin`, the SD the confirm rung's power check uses. |
+| `budget X cannot reach the confirm rung: the rung costs sum to Y.` | Raise the budget to `Y`, drop a rung, or lower the rung costs. |
+| `search and confirm splits overlap on N items, for example ...` | Move the overlapping items to one split. The held-out split must be truly held out. |
+| `a growing-effect ladder needs at least two rungs at different compute before the confirm rung` | Add a scale rung, raise a scale, or set `effect_over_compute="constant"`. |
+| `a growing-effect ladder needs at least two different compute scales before the confirm rung` | Two pre-confirm rungs exist but have the same `scale`. Change one. |
+| `all rungs must use the same number of seeds in confirm mode` | Give every rung the same `seeds`. Use `seed_cap` for extensions. |
+| `the confirm rung runs its full seed count; set seed_cap equal to seeds` | Remove the confirm rung's cap or set it to `seeds`. |
+| `examples (X) must be divisible by the seed cap (Y)` | Change `examples` or the cap so each seed cluster has the same number of items. |
+| `seeds (X) cannot exceed examples (Y)` | Add items or lower the seed count. |
+| `a ladder needs exactly one confirm rung` | Mark exactly one rung, the last, as `role="confirm"`. |
+| `the first rung must be the screening rung` | Set the first rung's role to `"screen"`. |
+| `rung scales must not decrease` | Raise the later scale or lower the earlier one. |
+| `search rung 'x' is not in the ladder` | Use a rung label that exists and has role `"screen"`. |
+| `unsupported claim test: ...; use 'paired_t'` | Set `Claim(test="paired_t")`. |
+| `baseline and treatment arms must have different names` | Rename one arm. |
+
+## Limits and assumptions
+
+- **The confirm test is a paired t-test.** It tests the mean of the seed-level paired differences
+  and assumes they are independent across seeds and roughly symmetric. The interval is exact under
+  normal differences. `study.check()` runs the same t interval through a deterministic whole-ladder
+  simulation with the runner's stop before each rung, and a test holds it to the real runner's
+  rate.
+- **Skew is checked, not cured.** The skew check withholds a verdict when the observed differences
+  are visibly skewed. It cannot see a rare failure that no seed happened to hit, and with fewer
+  than eight seed pairs it does not run.
+- **The intervals cover seeds unless you say otherwise.** By default the verdict uses the
+  seed-only interval and describes the items that were run. `Claim(covers="seeds_and_items")`, which
+  the DSPy layer always sets, decides the verdict with the interval that also counts the choice of
+  items. That interval assumes the items are a random sample of the items you care about and that
+  seeds and items simply add. It says nothing about items of a different kind.
+- **Right-or-wrong scores bend the item interval.** With a 0-or-1 metric and a baseline far from
+  50% right, the interval that counts items confirms or refutes a treatment that does nothing 3% to
+  10% of the time, not 2.5%. The summary and the pilot warn; the rule itself is unchanged. See
+  [Right-or-wrong scores and a baseline far from 50%](#right-or-wrong-scores-and-a-baseline-far-from-50).
+- **The noise prior matters.** The constructor sizes the plan from `expected_seed_sd`. Before each
+  rung, the power check recomputes the seeds needed from the previous rung's measured SD times the
+  safety margin, and a study that needs more than the rung's cap stops as `UNAFFORDABLE`. At a
+  noise level that only just fits the seed count, this stop is the main cost in power. Report it as
+  a stopped study, not a result.
+- **Every published rate comes from the runner.** `gepa.oa.study.simulation`,
+  `gepa.oa.study.trend_simulation`, and `gepa.oa.study.item_simulation` build real `Study` objects around a simulated evaluator and run
+  them through the same runner on an in-memory ledger.
+- **One confirm look.** Screens do not contribute to the final error rate because only the confirm
+  rung makes the claim. There is no alpha-spending across multiple confirm looks in this version.
+- **One study, one claim.** The design compares exactly two arms. It does not test interactions,
+  multiple treatments, or a family of metrics. A family of claims needs a family-level correction
+  outside the Study.
+- **No scheduler.** The evaluator runs in your process. A GPU job, a remote queue, or a long training
+  run is your code. Resume is a second `run_study` call with the same directory.
+- **No magic file tracking.** Hash what your evaluator imports. The spec hash cannot see a notebook,
+  a config file, or a module you forgot.
+- **The ledger stores `info`.** Do not put secrets or restricted data in `EvaluationResult.info`; it
+  is written to disk.
+- **A verdict is not a proof.** It is a decision under the declared model, data, and file hashes. It
+  can be wrong if the assumptions are wrong, and it says nothing about whether the question was
+  worth asking.
+- **DSPy programs use a layer.** For a fixed DSPy program and metric, `gepa.adapters.dspy_study`
+  writes the core Study for you. Its
+  [README](https://github.com/mallochio/gepa/blob/study/src/gepa/adapters/dspy_study/README.md)
+  is the API reference.

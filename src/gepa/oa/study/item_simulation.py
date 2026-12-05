@@ -1,0 +1,231 @@
+"""Monte Carlo rates for a claim that covers seeds and items, measured through the real runner.
+
+Every simulated study draws a fresh sample of evaluation items from a population
+and runs fresh seeds on them, so the truth is the population's mean improvement,
+not the mean on the items that happened to be drawn.
+
+The item models, ``continuous`` and ``binary``, are described in
+:mod:`gepa.oa.study.item_population`. ``--baseline-accuracy`` sets how often
+the baseline is right on the held-out items of the binary model; a baseline far
+from 50% makes the item differences lopsided.
+
+The table reports, for the seed-only interval and for the seed-and-item
+interval, how often the interval contains the population effect, how often a
+treatment that does nothing on the held-out population ends CONFIRMED or
+REFUTED, and how often one that helps by ``smallest_effect`` on both splits is
+CONFIRMED. The treatment that does nothing on the held-out population helps by
+three times ``smallest_effect`` on the development split, so nearly every such
+study reaches the confirm rung. Power is ``n/a`` when the baseline is right so
+often that the binary model cannot also gain ``smallest_effect``.
+
+Run with::
+
+    uv run python -m gepa.oa.study.item_simulation --reps 2000 --seeds 6 --items 24
+    uv run python -m gepa.oa.study.item_simulation --reps 2000 --models binary --baseline-accuracy 0.2
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
+
+from gepa.oa.study.gates import Verdict
+from gepa.oa.study.item_interval import rung_item_interval
+from gepa.oa.study.item_population import MODELS, ItemTruth, SimulatedItems, binary_fits
+from gepa.oa.study.monte_carlo import BASELINE, TREATMENT, Rate, rate, run_ledger
+from gepa.oa.study.spec import Arm, Claim, Ladder, Split, Splits, Study
+from gepa.oa.study.synthetic import Rung
+
+
+@dataclass(frozen=True)
+class ItemConfig:
+    """The claim and ladder shared by every simulated study."""
+
+    seeds: int = 6
+    items: int = 24
+    smallest_effect: float = 0.1
+    expected_seed_sd: float = 0.04
+    alpha: float = 0.05
+    item_sd: float = 0.3
+    seed_sd: float = 0.02
+    residual_sd: float = 0.1
+    baseline_accuracy: float | None = None
+
+    def truth(self, model: str, held_out_effect: float, dev_effect: float) -> ItemTruth:
+        """Return an item population with this configuration's noise and held-out baseline accuracy."""
+        accuracy = self.baseline_accuracy if model == "binary" else None
+        return ItemTruth(model, held_out_effect, dev_effect, self.item_sd, self.seed_sd, self.residual_sd, accuracy)
+
+    def study(self, truth: ItemTruth, covers: str, rng_seed: int) -> Study:
+        """Return a real two-rung Study around a simulated item population."""
+        claim = Claim(
+            smallest_effect=self.smallest_effect,
+            alpha=self.alpha,
+            expected_seed_sd=self.expected_seed_sd,
+            covers=covers,
+            expected_item_sd=truth.item_sd if truth.model == "continuous" else None,
+            skew_check="warn",
+        )
+        rungs = (
+            Rung("screen", 1.0, self.items, self.seeds, 1.0, "screen"),
+            Rung("confirm", 2.0, self.items, self.seeds, 2.0, "confirm"),
+        )
+        splits = Splits(Split("dev", tuple(range(self.items))), Split("held-out", tuple(range(-self.items, 0))))
+        evaluator = SimulatedItems(truth, rng_seed=rng_seed)
+        return Study(
+            name="simulated-items",
+            hypothesis="The treatment improves the score.",
+            baseline=Arm(BASELINE, BASELINE),
+            treatment=Arm(TREATMENT, TREATMENT),
+            evaluator=evaluator,
+            splits=splits,
+            claim=claim,
+            ladder=Ladder(rungs=rungs),
+        )
+
+
+@dataclass(frozen=True)
+class ItemRun:
+    """One simulated study: its verdict and whether each confirm interval contained the population effect."""
+
+    verdict: Verdict
+    reached_confirm: bool
+    seed_interval_covers: bool
+    item_interval_covers: bool
+
+
+def run_once(study: Study, truth: ItemTruth) -> ItemRun:
+    """Run one study through the real runner and read both confirm intervals back from its ledger."""
+    result, ledger = run_ledger(study)
+    confirm = study.ladder.rungs[-1]
+    gates = [record["payload"] for record in ledger.events("gate") if record["payload"].get("rung") == confirm.label]
+    interval = rung_item_interval(study, ledger, confirm)
+    if not gates or "ci_low" not in gates[-1] or interval is None:
+        return ItemRun(result.verdict, False, False, False)
+    target = truth.held_out_effect
+    seed_covers = float(gates[-1]["ci_low"]) <= target <= float(gates[-1]["ci_high"])
+    return ItemRun(result.verdict, True, seed_covers, interval.ci_low <= target <= interval.ci_high)
+
+
+@dataclass(frozen=True)
+class ItemRow:
+    """The rates for one item model, each from the real runner."""
+
+    model: str
+    seeds: int
+    items: int
+    reached: Rate
+    seed_coverage: Rate
+    item_coverage: Rate
+    false_confirmed_seeds: Rate
+    false_confirmed_items: Rate
+    false_refuted_items: Rate
+    power_seeds: Rate | None
+    power_items: Rate | None
+
+
+def _confirmed(
+    config: ItemConfig, truth: ItemTruth, covers: str, reps: int, rng_seed: int
+) -> tuple[Rate, list[ItemRun]]:
+    """Return how often one truth ends CONFIRMED under one rule, with the runs behind the rate."""
+    study = config.study(truth, covers, rng_seed)
+    runs = [run_once(study, truth) for _ in range(reps)]
+    return rate(sum(run.verdict is Verdict.CONFIRMED for run in runs), reps), runs
+
+
+def _power(config: ItemConfig, model: str, reps: int, rng_seed: int) -> tuple[Rate | None, Rate | None]:
+    """Return how often a true effect of smallest_effect is CONFIRMED under each rule, or None when it cannot exist."""
+    if model == "binary" and not binary_fits(config.smallest_effect, config.baseline_accuracy):
+        return None, None
+    real = config.truth(model, config.smallest_effect, config.smallest_effect)
+    return (
+        _confirmed(config, real, "seeds", reps, rng_seed)[0],
+        _confirmed(config, real, "seeds_and_items", reps, rng_seed)[0],
+    )
+
+
+def run_row(model: str, config: ItemConfig, *, reps: int, rng_seed: int = 0) -> ItemRow:
+    """Simulate one item model under both rules, for no held-out effect and for a true effect."""
+    if reps <= 0:
+        raise ValueError(f"reps must be positive, got {reps}")
+    null = config.truth(model, 0.0, 3.0 * config.smallest_effect)
+    false_seeds, _ = _confirmed(config, null, "seeds", reps, rng_seed)
+    false_items, runs = _confirmed(config, null, "seeds_and_items", reps, rng_seed)
+    power_seeds, power_items = _power(config, model, reps, rng_seed + 1)
+    reached = [run for run in runs if run.reached_confirm]
+    return ItemRow(
+        model=model,
+        seeds=config.seeds,
+        items=config.items,
+        reached=rate(len(reached), reps),
+        seed_coverage=rate(sum(run.seed_interval_covers for run in reached), max(1, len(reached))),
+        item_coverage=rate(sum(run.item_interval_covers for run in reached), max(1, len(reached))),
+        false_confirmed_seeds=false_seeds,
+        false_confirmed_items=false_items,
+        false_refuted_items=rate(sum(run.verdict is Verdict.REFUTED for run in runs), reps),
+        power_seeds=power_seeds,
+        power_items=power_items,
+    )
+
+
+def format_table(rows: Sequence[ItemRow]) -> str:
+    """Render the coverage, false CONFIRMED, and power of both rules with Monte Carlo intervals."""
+    columns = ("covers: seed-only", "covers: seed+item", "false CONF: seeds", "false CONF: items")
+    header = f"{'model':>10} {'seeds':>5} {'items':>5} " + " ".join(
+        f"{column:>20}" for column in (*columns, "false REF: items", "power: seeds", "power: items")
+    )
+    lines = [
+        "An interval should contain the population effect 95% of the time; false CONFIRMED should be at most 2.5%.",
+        "Coverage, false CONFIRMED, and false REFUTED use a treatment that does nothing on the held-out population.",
+        header,
+        "-" * len(header),
+    ]
+    for row in rows:
+        rates = (row.seed_coverage, row.item_coverage, row.false_confirmed_seeds, row.false_confirmed_items)
+        rates += (row.false_refuted_items, row.power_seeds, row.power_items)
+        cells = " ".join(f"{'n/a' if value is None else str(value):>20}" for value in rates)
+        lines.append(f"{row.model:>10} {row.seeds:>5} {row.items:>5} {cells}")
+    return "\n".join(lines)
+
+
+def _parser() -> argparse.ArgumentParser:
+    """Return the command-line parser."""
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--reps", type=int, default=2000, help="simulated studies per truth and rule")
+    parser.add_argument("--seed", type=int, default=0, help="master RNG seed")
+    parser.add_argument("--seeds", type=int, default=6, help="seeds at every rung")
+    parser.add_argument("--items", type=int, default=24, help="evaluation items in each split; a multiple of --seeds")
+    parser.add_argument("--models", nargs="+", choices=MODELS, default=list(MODELS))
+    parser.add_argument(
+        "--baseline-accuracy",
+        type=float,
+        default=None,
+        help="how often the baseline is right on held-out items of the binary model; default: half the time",
+    )
+    parser.add_argument("--json", action="store_true", help="emit machine-readable rows")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Parse arguments and run the item simulation."""
+    args = _parser().parse_args(argv)
+    config = ItemConfig(seeds=args.seeds, items=args.items, baseline_accuracy=args.baseline_accuracy)
+    rows = [
+        run_row(model, config, reps=args.reps, rng_seed=args.seed + 10_000 * index)
+        for index, model in enumerate(args.models)
+    ]
+    if args.json:
+        print(json.dumps([asdict(row) for row in rows], indent=2))
+        return 0
+    accuracy = "0.5" if args.baseline_accuracy is None else f"{args.baseline_accuracy:g}"
+    print(f"reps={args.reps} seed={args.seed} seeds={args.seeds} items={args.items} baseline_accuracy={accuracy}")
+    print()
+    print(format_table(rows))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

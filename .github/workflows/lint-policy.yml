@@ -1,0 +1,61 @@
+name: Lint Policy
+
+on:
+  push:
+    branches: [study]
+    paths:
+      - "src/gepa/oa/study/**"
+      - "src/gepa/adapters/dspy_study/**"
+      - "tests/oa/study/**"
+      - "tests/adapters/dspy_study/**"
+      - "examples/study/**"
+      - "examples/dspy_study/**"
+      - ".lintpolicy.toml"
+      - ".lintpolicy-baseline.json"
+      - ".pre-commit-config.yaml"
+      - ".github/workflows/lint-policy.yml"
+  pull_request:
+    branches: [study]
+    paths:
+      - "src/gepa/oa/study/**"
+      - "src/gepa/adapters/dspy_study/**"
+      - "tests/oa/study/**"
+      - "tests/adapters/dspy_study/**"
+      - "examples/study/**"
+      - "examples/dspy_study/**"
+      - ".lintpolicy.toml"
+      - ".lintpolicy-baseline.json"
+      - ".pre-commit-config.yaml"
+      - ".github/workflows/lint-policy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint-policy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-policy:
+    name: Gauntlet lint policy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install uv with caching
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+
+      - name: Run lint-policy hooks
+        run: uvx --from pre-commit==4.6.2 pre-commit run --hook-stage manual --all-files
+
+      - name: Verify the baseline matches the tree
+        run: uvx --from "git+https://github.com/mallochio/lint-policy@v0.4.4" lintpolicy-baseline --check
