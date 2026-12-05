@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from gepa.oa.study.entities import RunContext, as_evaluation_result
 from gepa.oa.study.gates import EffectType, expected_effect
+from gepa.oa.study.ladder_power import PowerPlan, ladder_power, required_seeds
 from gepa.oa.study.search import Search
 from gepa.oa.study.stats import required_sample_size
 from gepa.oa.study.t_test import one_sided_null_rate
@@ -84,14 +85,56 @@ def _extension_lines(study: Study) -> list[str]:
     ]
 
 
-def _power_lines(study: Study) -> list[str]:
-    """Return the power arithmetic and the confirm test's null rate."""
-    max_seeds = study.ladder.rungs[-1].seeds
-    needed = required_sample_size(
-        study.claim.smallest_effect,
-        study.claim.expected_seed_sd,
+def _power_plan(study: Study) -> PowerPlan:
+    """Return the declared power inputs for the whole-ladder simulation."""
+    return PowerPlan(
+        rungs=study.ladder.rungs,
+        effect_over_compute=study.ladder.effect_over_compute,
+        growth_exponent=study.ladder.growth_exponent,
+        smallest_effect=study.claim.smallest_effect,
         alpha=study.claim.alpha,
         target_power=study.claim.target_power,
+        expected_seed_sd=study.claim.expected_seed_sd,
+        sd_safety_margin=study.claim.sd_safety_margin,
+    )
+
+
+def _needed_seeds(study: Study, plan: PowerPlan) -> int | None:
+    """Return the seeds a uniform confirmatory plan would need."""
+    start = max(
+        2,
+        required_sample_size(
+            study.claim.smallest_effect,
+            study.claim.expected_seed_sd,
+            alpha=study.claim.alpha,
+            target_power=study.claim.target_power,
+        )
+        - 1,
+    )
+    return required_seeds(plan, trials=300, start=start)
+
+
+def _power_advice(seeds: int, needed: int | None) -> list[str]:
+    """Return the plain-language verdict for the declared seed count."""
+    if needed is None:
+        return ["    add a rung at a different scale or raise smallest_effect"]
+    if seeds >= needed:
+        return ["    ok: the declared seeds reach the target on this ladder"]
+    return [
+        f"    this ladder is a screen: {seeds} seeds explore cheaply, but a confirmatory claim needs {needed} seeds per rung"
+    ]
+
+
+def _power_lines(study: Study) -> list[str]:
+    """Return the simulated whole-ladder power and the confirm test's null rate."""
+    plan = _power_plan(study)
+    seeds = study.ladder.rungs[0].seeds
+    declared = ladder_power(plan, trials=600, rng_seed=0)
+    needed = _needed_seeds(study, plan)
+    need_text = (
+        "no seed count up to 64 reaches the target"
+        if needed is None
+        else f"needs {needed} seeds for {study.claim.target_power:.0%}"
     )
     lines = [
         "  power",
@@ -99,12 +142,16 @@ def _power_lines(study: Study) -> list[str]:
             f"    smallest_effect {study.claim.smallest_effect:g}, expected_seed_sd {study.claim.expected_seed_sd:g}, "
             f"alpha {study.claim.alpha:g}, target {study.claim.target_power:g}"
         ),
-        f"    needs {needed} seeds; cap {max_seeds}; {'ok' if needed <= max_seeds else 'NOT REACHABLE'}",
         (
-            f"  confirm test paired t, {max_seeds} seeds: one-sided null rate "
-            f"{one_sided_null_rate(study.claim.alpha):.3f}"
+            f"    whole ladder at {seeds} seeds: about {declared.power:.0%} power "
+            f"({declared.trials} simulated studies); {need_text}"
         ),
     ]
+    lines.extend(_power_advice(seeds, needed))
+    lines.append(
+        f"  confirm test paired t, {study.ladder.rungs[-1].seeds} seeds: one-sided null rate "
+        f"{one_sided_null_rate(study.claim.alpha):.3f}"
+    )
     return lines
 
 
@@ -147,9 +194,10 @@ def _growth_lines(study: Study) -> list[str]:
         )
     elif power.required_seeds > rungs[-1].seeds:
         lines.append(
-            f"    needs {power.required_seeds} seeds per rung for {study.claim.target_power:.0%} power; "
-            f"confirm has {rungs[-1].seeds}. Raise the confirm seed count, or add a rung at a different scale."
+            f"    needs {power.required_seeds} seeds per rung for {study.claim.target_power:.0%} power on the growth test alone; "
+            f"confirm has {rungs[-1].seeds}."
         )
+        lines.append("    the whole-ladder power line above is the plan-level answer; raise seeds or add a rung.")
     else:
         lines.append(f"    needs {power.required_seeds} seeds per rung; ok")
     if any(rung.cap > rung.seeds for rung in rungs[:-1]):

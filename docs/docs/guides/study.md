@@ -328,14 +328,17 @@ split, starting at `first_seed + seed_cap`, so it cannot collide with the regist
 | `  effect       constant; every rung tests the same smallest_effect` | A constant-effect claim. |
 | `  effect       grows with compute (exponent <x>)` | A growing-effect claim, followed by four slope lines: the two-scale requirement and how many scales this plan has, the definition of slope, the CONFIRMED rule, and the later-rung kill rule. |
 | `  extensions   ...` | Shown only when a rung's cap exceeds its first batch. Names the extendable rungs and says the worst case uses the cap. |
-| `  power` | The effect-only power arithmetic. |
+| `  power` | The whole-ladder power simulation and the confirm test's null rate. |
 | `    smallest_effect <x>, expected_seed_sd <y>, alpha <a>, target <p>` | The claim's planning inputs. |
-| `    needs <n> seeds; cap <c>; ok` | The normal-approximation seed count fits the confirm cap. This is a planning check, not a guarantee at small samples. |
-| `    needs <n> seeds; cap <c>; NOT REACHABLE` | The count exceeds the cap. The constructor normally rejects this plan; the line would appear if a plan were mutated after construction. |
+| `    whole ladder at <n> seeds: about <p> power (<t> simulated studies); needs <m> seeds for <q>` | The simulated chance the whole ladder confirms a true effect of `smallest_effect`, including the screen and scale gates and the growth test. `t` is fixed and the answer is deterministic. |
+| `    this ladder is a screen: <n> seeds explore cheaply, but a confirmatory claim needs <m> seeds per rung` | The declared seed count is below the simulated confirmatory count. The study is still usable for cheap exploration; it is not a confirmatory design. |
+| `    ok: the declared seeds reach the target on this ladder` | The simulated whole-ladder power reaches `target_power` at the declared seed count. |
+| `    add a rung at a different scale or raise smallest_effect` | No seed count up to 64 reaches the target; change the plan. |
 | `  confirm test paired t, <n> seeds: one-sided null rate <r>` | The confirm test and its one-sided false-positive rate, normally `alpha / 2`. |
 | `  growth test  <k> rungs, <n> seeds: expected slope <s>, standard error <e>, power about <p>` | Only for a growing claim. The slope is the change in effect per unit of log compute. |
 | `  growth test  could not estimate power from these rungs` | The rungs do not provide a usable slope, for example because the scales do not differ. Add a rung at a different scale. |
-| `    needs <n> seeds per rung for <p> power; confirm has <c>. Raise the confirm seed count, or add a rung at a different scale.` | The growth test is underpowered. This is the line to read when deciding how many seeds a growing claim needs. |
+| `    needs <n> seeds per rung for <p> power on the growth test alone; confirm has <c>.` | The growth test alone is underpowered. The whole-ladder power line above is the plan-level answer. |
+| `    the whole-ladder power line above is the plan-level answer; raise seeds or add a rung.` | The plan-level seed count can exceed the growth test's own count because the screens must pass too. |
 | `    the growth test cannot reach the target power at these rungs; add a rung at a different scale or raise smallest_effect` | The slope is not positive enough for the rungs to reach the target at any seed count. |
 | `    earlier rungs can extend to their caps; that can raise growth power` | Some pre-confirm rung has a cap above its first batch. |
 | `    if you only claim a positive effect, use effect_over_compute="constant"` | A reminder that the growth test is only for a growth claim. |
@@ -556,8 +559,9 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
 
 - **The confirm test is a paired t-test.** It assumes the seed-level paired differences are roughly
   normal and independent across seeds. The interval is exact under normal differences. With very few
-  seeds, it is wider than a normal approximation, which is why the stage-1 simulation reports less
-  power than `study.check()`'s planning line.
+  seeds it is wider than a normal approximation; `study.check()` runs the same t interval through a
+  deterministic whole-ladder simulation, so its power line follows the stage-1 simulation within a
+  few Monte Carlo points.
 - **The noise prior matters.** The constructor sizes the plan from `expected_seed_sd`. If the pilot
   shows a larger SD, the power stop can make the study `UNAFFORDABLE` before the next rung. Report
   that as a stopped study, not a result.

@@ -81,7 +81,8 @@ Study tiny-lift
   effect       constant; every rung tests the same smallest_effect
   power
     smallest_effect 0.05, expected_seed_sd 0.04, alpha 0.05, target 0.8
-    needs 6 seeds; cap 6; ok
+    whole ladder at 6 seeds: about 50% power (600 simulated studies); needs 10 seeds for 80%
+    this ladder is a screen: 6 seeds explore cheaply, but a confirmatory claim needs 10 seeds per rung
   confirm test paired t, 6 seeds: one-sided null rate 0.025
   splits
     dev 120, held-out 120
@@ -283,11 +284,17 @@ Six seeds at each of three rungs is cheap: 36 evaluations at worst, 12 if the fi
 and the first screen is designed to kill bad ideas early. It is not enough to confirm an effect when
 the seed-to-seed standard deviation is 0.8 times `smallest_effect`. In the stage-1 simulation of the
 whole ladder, six seeds confirmed a true effect 52.6% of the time (95% interval 50.4% to 54.8%), and
-ten seeds reached 88.9% (87.4% to 90.2%). The target is 80%. `study.check()` prints the power
-arithmetic from a normal approximation, so it can say `needs 6 seeds; cap 6; ok` at that boundary.
-Read that line as a planning check, not as a guarantee. For a claim you intend to defend, raise the
-seed count, as the calibration study does with ten, or use six seeds only to decide what deserves a
-larger run.
+ten seeds reached 88.9% (87.4% to 90.2%). The target is 80%. `study.check()` now runs the whole
+ladder with the t interval and the real gates. At that boundary it prints:
+
+```text
+  whole ladder at 6 seeds: about 50% power (600 simulated studies); needs 10 seeds for 80%
+  this ladder is a screen: 6 seeds explore cheaply, but a confirmatory claim needs 10 seeds per rung
+```
+
+It no longer says `ok` there. Six seeds are for cheap exploration; a confirmatory claim needs ten, as
+the calibration study uses, or more in a noisier cell. The check's number follows the simulation
+within a few points.
 
 ### A growing claim needs more seeds, and `study.check()` says how many
 
@@ -300,13 +307,18 @@ The growth test costs power. For a claim with `smallest_effect=0.1`, `expected_s
 rungs at scales 1, 2, and 4, `study.check()` prints:
 
 ```text
+  power
+    smallest_effect 0.1, expected_seed_sd 0.05, alpha 0.05, target 0.8
+    whole ladder at 10 seeds: about 49% power (600 simulated studies); needs 19 seeds for 80%
+    this ladder is a screen: 10 seeds explore cheaply, but a confirmatory claim needs 19 seeds per rung
   growth test  3 rungs, 10 seeds: expected slope 0.03607, standard error 0.01613, power about 49%
-    needs 18 seeds per rung for 80% power; confirm has 10. Raise the confirm seed count, or add a rung at a different scale.
+    needs 18 seeds per rung for 80% power on the growth test alone; confirm has 10.
+    the whole-ladder power line above is the plan-level answer; raise seeds or add a rung.
     if you only claim a positive effect, use effect_over_compute="constant"
 ```
 
-That is the answer to "how many seeds?". Use 18 at each rung, add a rung at a different scale, or
-change the claim to a constant positive effect.
+The plan-level answer is 19 seeds at these three rungs; the growth test alone needs 18. Use 19 at
+each rung, add a rung at a different scale, or change the claim to a constant positive effect.
 
 ## What Gauntlet does not do
 
