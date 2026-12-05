@@ -92,9 +92,22 @@ def test_every_run_records_item_scores_and_the_summary_says_what_each_interval_c
         scores = record["info"]["item_scores"]
         assert len(scores) == 6
         assert statistics.fmean(scores) == pytest.approx(record["metrics"]["score"], abs=1e-4)
-    assert "seed-to-seed variation on the evaluation items that were run" in result.summary
+    assert "seed-to-seed variation on the evaluation items that" in result.summary
     assert "also counting the choice of its 6 items" in result.summary
-    assert "the verdict uses the seed-only interval" in result.summary
+    assert "a first screen kills only when this interval's upper bound is below smallest_effect" in result.summary
+
+
+def test_a_dspy_claim_always_covers_seeds_and_items_and_check_plans_with_the_held_out_items() -> None:
+    with dspy.settings.context(lm=_lm()):
+        study = _study(claim=Claim(smallest_effect=0.05, expected_seed_sd=0.03))
+        text = str(study.check(pilot=False))
+
+    assert study.claim.covers == "seeds_and_items"
+    assert study.core.spec_payload()["claim"]["covers"] == "seeds_and_items"
+    assert "CONFIRMED and REFUTED are decided by the interval that counts both seeds and the choice" in text
+    assert "the confirm test counts seeds and the choice of its 6 held-out items" in text
+    assert "more seeds cannot reach 80% power" in text
+    assert "held-out items and as many development items" in text
 
 
 def test_check_explains_what_a_rung_means() -> None:

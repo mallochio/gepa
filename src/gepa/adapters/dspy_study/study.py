@@ -3,8 +3,10 @@
 Each arm is a DSPy optimizer or the uncompiled program. A rung's scale is the
 number of training examples the optimizer compiles on; its examples are the
 evaluation items, its seeds are paired compile/evaluate repeats, and its cost
-is measured model calls for compilation plus evaluation. The core ladder,
-claim, preflight, ledger, check, and verdict are unchanged.
+is measured model calls for compilation plus evaluation. Every run records one
+score per evaluation item, and the claim always covers seeds and items: the
+confirm verdict is decided by the interval that also counts the choice of
+held-out items. The core ladder, preflight, ledger, and check are unchanged.
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from gepa.adapters.dspy_study.arms import (
 from gepa.adapters.dspy_study.meter import Meter
 from gepa.adapters.dspy_study.plan import (
     arm_label,
+    covering_items,
     data_overlap,
     default_claim,
     default_ladder,
@@ -216,6 +219,7 @@ class Study:
         ladder = _ladder(self, train, baseline, treatment)
         preflight = _preflight(self, train, valset)
         for name, value in (
+            ("claim", covering_items(self.claim)),
             ("train", train),
             ("valset", valset),
             ("metric", metric),
@@ -245,8 +249,8 @@ class Study:
             f"{self.treatment.name}: {arm_label(self.treatment)}",
             "    rung       scale = training examples; examples = evaluation items",
             "    cost       model calls for compile plus evaluation; the ledger charges measured calls",
-            "    items      every run records one score per evaluation item, so the summary adds an interval that "
-            "also counts the choice of items",
+            "    items      every run records one score per evaluation item; CONFIRMED and REFUTED are decided by "
+            "the interval that counts both seeds and the choice of held-out items",
         ]
         return StudyCheck(self.name, tuple(header + list(report.lines)), report.metrics, report.observed_sd)
 

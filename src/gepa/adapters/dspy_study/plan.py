@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 from gepa.adapters.dspy_study.arms import Arm, stable_config
@@ -11,14 +12,32 @@ from gepa.oa.study import Claim, Ladder, PreflightCheck, RunContext, Rung, Split
 from gepa.oa.study.fingerprint import canonical_json
 from gepa.oa.study.preflight import CheckResult, FingerprintedCheck
 
-__all__ = ["arm_label", "data_overlap", "default_claim", "default_ladder", "train_check", "validate_ladder"]
+__all__ = [
+    "arm_label",
+    "covering_items",
+    "data_overlap",
+    "default_claim",
+    "default_ladder",
+    "train_check",
+    "validate_ladder",
+]
 
 _STREAM_LABELS = ("screen", "scale", "confirm")
 
 
 def default_claim() -> Claim:
     """Return a five-point accuracy claim suitable for a first DSPy study."""
-    return Claim(metric="score", direction="higher", smallest_effect=0.05, expected_seed_sd=0.03)
+    return Claim(
+        metric="score", direction="higher", smallest_effect=0.05, expected_seed_sd=0.03, covers="seeds_and_items"
+    )
+
+
+def covering_items(claim: Claim) -> Claim:
+    """Return the claim decided by the interval that counts seeds and the choice of evaluation items.
+
+    Every DSPy run records one score per item, so a DSPy verdict always uses that interval.
+    """
+    return claim if claim.covers == "seeds_and_items" else replace(claim, covers="seeds_and_items")
 
 
 def _train_sizes(train_size: int) -> tuple[int, int, int]:
