@@ -66,9 +66,17 @@ class StubSFTProbe:
 
 
 class BadSFTProbe(StubSFTProbe):
+    def loss(self, batch: object, *, mask: str) -> float:
+        del batch
+        return {"all": 0.7, "response": 0.8, "prompt": 0.2}[mask]
+
     def chat_prompt(self, batch: object) -> str:
         del batch
         return "train-only"
+
+    def overfits_one_batch(self, batch: object, *, steps: int, target_loss: float) -> bool:
+        del batch, steps, target_loss
+        return False
 
     def gradient_parameters(self) -> set[str]:
         return {"adapter", "frozen_head"}
@@ -168,14 +176,18 @@ def test_sft_pack_checks_six_training_properties() -> None:
     bad_checks = {
         check.name: check.run("candidate", context)
         for check in (
+            sft.response_token_loss(bad, {"id": "batch"}),
             sft.chat_template_matches_inference(bad, {"id": "batch"}),
+            sft.overfits_one_batch(bad, {"id": "batch"}, steps=2, target_loss=0.1),
             sft.gradients_only_on_trainable(bad),
             sft.finite_gradients(bad, steps=2),
             sft.resume_matches_uninterrupted(bad),
         )
     }
     assert all(not result.passed for result in bad_checks.values())
+    assert "response-only loss" in bad_checks["sft: response-token loss"].detail
     assert "chat template" in bad_checks["sft: chat template"].detail
+    assert "did not reach" in bad_checks["sft: overfit one batch"].detail
     assert "non-trainable" in bad_checks["sft: gradients on trainable parameters"].detail
     assert "non-finite" in bad_checks["sft: finite gradients"].detail
     assert "diverged" in bad_checks["sft: resume matches uninterrupted"].detail
