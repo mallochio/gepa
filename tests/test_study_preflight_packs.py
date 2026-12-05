@@ -209,3 +209,25 @@ def test_failing_sft_check_stops_the_rung_before_any_run(tmp_path: Path) -> None
     assert failed[0]["payload"]["check"] == "sft: chat template"
     assert "differs" in failed[0]["payload"]["detail"]
     assert ledger.events("run") == []
+
+
+def test_failing_core_check_stops_the_study_before_runs(tmp_path: Path) -> None:
+    study = _make_study()
+    harness = tmp_path / "harness.py"
+    harness.write_text("print('harness')\n", encoding="utf-8")
+    checks = core.core_pack(
+        harness_path=harness,
+        expected_hash=core.file_sha256(harness),
+        evaluator=study.evaluator,
+    )
+    study = replace(study, preflight=checks)
+    harness.write_text("print('changed')\n", encoding="utf-8")
+
+    result = run_study(study, tmp_path / "run")
+
+    assert result.verdict is Verdict.INADMISSIBLE
+    ledger = Ledger.open(tmp_path / "run" / "ledger.jsonl")
+    failed = [event for event in ledger.events("preflight") if not event["payload"]["passed"]]
+    assert len(failed) == 1
+    assert failed[0]["payload"]["check"] == "core: evaluation harness unchanged"
+    assert ledger.events("run") == []
