@@ -78,7 +78,7 @@ server, and prints the ledger verdict:
 ```
 
 The first run downloads about 1 GB of model weights and the SST-2 data. The plan
-is estimated at about six hours on two CPU cores. The screen is roughly a quarter
+is estimated at about seven hours on two CPU cores. The screen is roughly a quarter
 of the model calls, so a study killed at the screen stops much sooner.
 Re-running the same directory resumes from the ledger, so an interrupted run
 loses only the evaluation in flight. Pass `--run-dir` to use another directory.
