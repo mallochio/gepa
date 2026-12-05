@@ -1,0 +1,3 @@
+source-roots = ["src/gepa/oa/study", "examples/study"]
+test-roots = ["tests/oa/study"]
+baseline = ".lintpolicy-baseline.json"

@@ -25,3 +25,22 @@ repos:
         args: ["--maxkb=3000"]
       - id: check-merge-conflict
       - id: debug-statements
+
+  - repo: https://github.com/mallochio/lint-policy
+    # Pinned to the released hook behavior used by the Gauntlet code.
+    rev: v0.4.4
+    hooks:
+      - id: no-comments
+        language_version: python3.12
+      - id: require-docstrings
+        language_version: python3.12
+      - id: line-limits
+        language_version: python3.12
+      - id: numeric-guards
+        language_version: python3.12
+      - id: suppression-ratchet
+        language_version: python3.12
+      - id: top-level-order
+        language_version: python3.12
+      - id: reinvention-guard
+        language_version: python3.12
