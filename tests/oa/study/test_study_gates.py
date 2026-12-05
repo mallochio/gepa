@@ -94,6 +94,16 @@ def test_first_screen_kills_when_upper_bound_is_below_smallest_effect() -> None:
     assert "below smallest_effect" in decision.reason
 
 
+@pytest.mark.parametrize("first_screen", [True, False])
+def test_a_screen_that_measures_no_gain_is_unpromising_not_unaffordable(first_screen: bool) -> None:
+    decision = _decide(_estimate(estimate=-0.01, ci_low=-0.2, ci_high=0.2), first_screen=first_screen)
+
+    assert decision.action is GateAction.UNPROMISING
+    assert decision.verdict is Verdict.UNPROMISING
+    assert "measured no gain (effect -0.01)" in decision.reason
+    assert "not a refutation" in decision.reason
+
+
 def test_later_screen_does_not_kill_for_a_small_effect() -> None:
     decision = _decide(_estimate(estimate=0.08, ci_low=0.02, ci_high=0.09), first_screen=False)
 

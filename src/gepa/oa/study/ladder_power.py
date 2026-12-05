@@ -10,8 +10,12 @@ The simulation draws seed-level paired differences from the declared effect
 curve and the declared per-seed SD. Like the runner, it stops a study as
 unaffordable before a rung when the power check at the larger of the declared
 SD and the previous rung's measured SD (times the safety margin) needs more
-seeds than the rung's cap. It does not call the evaluator or the ledger. Three hundred studies is enough to place the power within a few points
-and keeps the check fast.
+seeds than the rung's cap. Like the runner, it fits the growth slope on the
+development rungs only. The runner's skew check withholds CONFIRMED from about
+2.5% of studies with normal differences; the estimate subtracts that share
+instead of simulating it. It does not call the evaluator or the ledger; a test
+holds it to the real runner's rate. Three hundred studies is
+enough to place the power within a few points and keeps the check fast.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ from functools import lru_cache
 
 from gepa.oa.study.estimates import EffectEstimate
 from gepa.oa.study.gates import EffectType, GateAction, GateConfig, decide_gate, expected_effect
+from gepa.oa.study.skew import FALSE_FLAG_RATE, MIN_PAIRS
 from gepa.oa.study.stats import required_sample_size
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.tdist import t_quantile
@@ -45,6 +50,7 @@ class PowerPlan:
     target_power: float
     expected_seed_sd: float
     sd_safety_margin: float
+    skew_check: str = "block"
 
     @property
     def effect_type(self) -> EffectType:
@@ -112,16 +118,22 @@ def _power_stopped(plan: PowerPlan, measured_sd: float | None, cap: int) -> bool
     return needed > cap
 
 
-def _confirmed(plan: PowerPlan, analysis: EffectEstimate, trend: list[TrendPoint], rung: Rung, count: int) -> bool:
+def _confirmed(plan: PowerPlan, analysis: EffectEstimate, trend: list[TrendPoint]) -> bool:
     """Apply the confirm rung's declared-SD power check and the declared confirm tests."""
     planning_sd = plan.expected_seed_sd * plan.sd_safety_margin
     needed = required_sample_size(plan.smallest_effect, planning_sd, alpha=plan.alpha, target_power=plan.target_power)
-    if needed > count or analysis.ci_low <= 0.0:
+    if needed > analysis.n_units or analysis.ci_low <= 0.0:
         return False
     if plan.effect_type is EffectType.CONSTANT:
         return True
-    fit = fit_trend([*trend, TrendPoint(rung.scale, analysis)], confidence=1.0 - plan.alpha)
+    fit = fit_trend(trend, confidence=1.0 - plan.alpha)
     return fit is not None and fit.ci_low > 0.0
+
+
+def _kept_after_skew_check(plan: PowerPlan, seeds: int | None) -> float:
+    """Return the share of confirmations the runner's skew check keeps when the differences are normal."""
+    pairs = sum(rung.seeds if seeds is None else seeds for rung in plan.rungs)
+    return 1.0 - FALSE_FLAG_RATE if plan.skew_check == "block" and pairs >= MIN_PAIRS else 1.0
 
 
 def _screen(
@@ -164,9 +176,9 @@ def _one_study(plan: PowerPlan, seeds: int | None, caps: list[int], rng: random.
         effect = plan.effect_at(rung.scale)
         values = [effect + rng.gauss(0.0, plan.expected_seed_sd) for _ in range(count)]
         if rung.role == "confirm":
-            return _confirmed(plan, _analysis(values, plan.alpha), trend, rung, count)
+            return _confirmed(plan, _analysis(values, plan.alpha), trend)
         analysis, action = _screen(plan, rung, index, values, caps[index], trend, rng)
-        if action in {GateAction.KILL, GateAction.UNAFFORDABLE}:
+        if action in {GateAction.KILL, GateAction.UNAFFORDABLE, GateAction.UNPROMISING}:
             return False
         trend.append(TrendPoint(rung.scale, analysis))
         measured_sd = analysis.unit_sd
@@ -184,7 +196,7 @@ def ladder_power(
     caps = [rung.cap if seeds is None else seeds for rung in plan.rungs]
     rng = random.Random(rng_seed)
     count = sum(_one_study(plan, seeds, caps, rng) for _ in range(trials))
-    return LadderPower(count / trials, trials)
+    return LadderPower(_kept_after_skew_check(plan, seeds) * count / trials, trials)
 
 
 def required_seeds(plan: PowerPlan, *, trials: int = DEFAULT_TRIALS, max_seeds: int = 64, start: int = 2) -> int | None:

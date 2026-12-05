@@ -3,68 +3,28 @@
 from __future__ import annotations
 
 import statistics
-from typing import Any, Sequence
+from typing import Sequence
 
 from gepa.oa.study.confirm_growth import confirm_result
 from gepa.oa.study.estimates import EffectEstimate
 from gepa.oa.study.gate_ledger import append_gate, trend_points
 from gepa.oa.study.gates import EffectType, GateConfig, GateDecision, Verdict, decide_gate
 from gepa.oa.study.ledger import Ledger
+from gepa.oa.study.pairs import by_arm, counted_metrics, counted_payloads, pair_seeds
 from gepa.oa.study.spec import Study
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.t_test import paired_t_test
 from gepa.oa.study.verdict import StudyResult, record_verdict
 
 
-def _counted_payloads(ledger: Ledger, rung: Rung) -> list[dict[str, Any]]:
-    """Return counted run records for one rung."""
-    return [
-        payload
-        for payload in ledger.run_records().values()
-        if payload.get("rung") == rung.label and payload.get("status") == "counted"
-    ]
-
-
-def _by_arm(payloads: Sequence[dict[str, Any]]) -> dict[tuple[str, int], dict[str, float]]:
-    """Index counted metrics by arm name and seed."""
-    by_arm: dict[tuple[str, int], dict[str, float]] = {}
-    for payload in payloads:
-        arm = payload.get("arm")
-        seed = payload.get("seed")
-        metrics = payload.get("metrics")
-        if isinstance(arm, str) and isinstance(seed, int) and isinstance(metrics, dict):
-            by_arm[(arm, seed)] = {str(key): float(value) for key, value in metrics.items()}
-    return by_arm
-
-
-def _pair_seeds(study: Study, rung: Rung, by_arm: dict[tuple[str, int], dict[str, float]]) -> list[int]:
-    """Return seeds that have counted metrics for both arms."""
-    return [
-        seed
-        for seed in study.ladder.seed_values(rung.cap)
-        if (study.baseline.name, seed) in by_arm and (study.treatment.name, seed) in by_arm
-    ]
-
-
-def counted_metrics(study: Study, ledger: Ledger, rung: Rung) -> tuple[list[float], list[float]]:
-    """Return the paired metric vectors from counted runs at a rung."""
-    by_arm = _by_arm(_counted_payloads(ledger, rung))
-    seeds = _pair_seeds(study, rung, by_arm)
-    if len(seeds) < 2:
-        raise ValueError(f"rung {rung.label} has only {len(seeds)} complete seed pairs")
-    baseline = [by_arm[(study.baseline.name, seed)][study.claim.metric] for seed in seeds]
-    treatment = [by_arm[(study.treatment.name, seed)][study.claim.metric] for seed in seeds]
-    return baseline, treatment
-
-
 def guard_violations(study: Study, ledger: Ledger, rung: Rung) -> tuple[str, ...]:
     """Return guard failures for the counted seed pairs at a rung."""
-    by_arm = _by_arm(_counted_payloads(ledger, rung))
-    seeds = _pair_seeds(study, rung, by_arm)
+    indexed = by_arm(counted_payloads(ledger, rung))
+    seeds = pair_seeds(study, rung, indexed)
     violations: list[str] = []
     for guard in study.claim.guards:
         diffs = [
-            by_arm[(study.treatment.name, seed)][guard.name] - by_arm[(study.baseline.name, seed)][guard.name]
+            indexed[(study.treatment.name, seed)][guard.name] - indexed[(study.baseline.name, seed)][guard.name]
             for seed in seeds
         ]
         if not diffs:

@@ -9,7 +9,8 @@
 This package is the first, stdlib-only step toward executable research studies:
 a claim with a known effect model, a frozen evaluation design, a compute ladder
 whose rungs are gated by paired t intervals and a power check, and a terminal
-confirmed, refuted, killed, unaffordable, inadmissible, or inconclusive verdict.
+confirmed, refuted, killed, unaffordable, unpromising, inadmissible, or
+inconclusive verdict.
 
 The main public pieces are:
 
@@ -17,13 +18,16 @@ The main public pieces are:
 * :mod:`gepa.oa.study.search` — a search treatment that hands a winner to the ladder.
 * :mod:`gepa.oa.study.runner` — preflight, rung, gate, resume, search, and verdict flow.
 * :mod:`gepa.oa.study.study_check` — the dry-run report behind ``Study.check()``.
-* :mod:`gepa.oa.study.gates` — promote, kill, extend, and unaffordable decisions.
+* :mod:`gepa.oa.study.gates` — promote, kill, extend, unaffordable, and unpromising decisions.
 * :mod:`gepa.oa.study.ledger` — the hash-chained execution ledger.
 * :mod:`gepa.oa.study.stats` — bootstrap, power, and sample-size helpers.
 * :mod:`gepa.oa.study.t_test` — the paired t-test used at confirmation.
 * :mod:`gepa.oa.study.trend` — the growing-effect slope test.
-* :mod:`gepa.oa.study.simulation` and :mod:`gepa.oa.study.harness` — Monte Carlo calibration.
-* :mod:`gepa.oa.study.synthetic` — a synthetic evaluator and one-study simulator.
+* :mod:`gepa.oa.study.skew` — the skew check behind a CONFIRMED or REFUTED verdict.
+* :mod:`gepa.oa.study.item_interval` — an interval that also counts the choice of evaluation items.
+* :mod:`gepa.oa.study.monte_carlo` — simulated seeds run through the real runner.
+* :mod:`gepa.oa.study.simulation` and :mod:`gepa.oa.study.trend_simulation` — the published rate tables.
+* :mod:`gepa.oa.study.synthetic` — an item-level synthetic evaluator.
 
 Nothing here depends on an LLM, NumPy, or an optional extra.
 """
@@ -64,7 +68,6 @@ from gepa.oa.study.stats import (
 )
 from gepa.oa.study.study_check import StudyCheck, check_study
 from gepa.oa.study.synthetic import PairedSample, Rung, SyntheticEffect, SyntheticEvaluator, analyze_sample
-from gepa.oa.study.synthetic_study import SimulatedStudy, StudyOutcome
 from gepa.oa.study.t_test import paired_t_test
 from gepa.oa.study.trend import GrowthPower, TrendFit, TrendPoint, fit_trend, growth_power
 from gepa.oa.study.verdict import register_study
@@ -96,8 +99,6 @@ __all__ = [
     "GateDecision",
     "PairedSample",
     "Rung",
-    "SimulatedStudy",
-    "StudyOutcome",
     "SyntheticEffect",
     "SyntheticEvaluator",
     "GrowthPower",

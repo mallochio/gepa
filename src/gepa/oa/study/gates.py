@@ -1,12 +1,10 @@
 """One gate implementation for screening, scaling, and futility decisions.
 
-A study walks a ladder of increasing compute. At each rung it computes a paired
-interval and asks one question: promote, kill, extend, or stop because the next
-rung is unaffordable. Only the first screen may kill for a small effect; later
-screens promote on a positive point estimate, and the confirm rung uses a
-paired t-test. A growing effect is never killed by the first screen for being
-small, and later screens kill it only when the slope of effect against log
-compute has a confidence interval entirely at or below zero.
+A study walks a ladder of increasing compute. Each rung computes a paired interval and decides: promote, kill,
+extend, stop as unaffordable, or stop as unpromising because it measured no gain. Only the first screen may kill
+for a small effect; later screens promote on a positive point estimate, and the confirm rung uses a paired t-test.
+A growing effect is never killed by the first screen for being small; later screens kill it only when the slope of
+effect against log compute has an interval entirely at or below zero.
 """
 
 from __future__ import annotations
@@ -33,6 +31,7 @@ class GateAction(str, Enum):
     KILL = "kill"
     EXTEND = "extend"
     UNAFFORDABLE = "unaffordable"
+    UNPROMISING = "unpromising"
 
 
 class Verdict(str, Enum):
@@ -42,6 +41,7 @@ class Verdict(str, Enum):
     REFUTED = "refuted"
     KILLED = "killed"
     UNAFFORDABLE = "unaffordable"
+    UNPROMISING = "unpromising"
     INCONCLUSIVE = "inconclusive"
     INADMISSIBLE = "inadmissible"
     FAILED = "failed"
@@ -120,6 +120,17 @@ def _planning_sd(design_sd: float, inflation: float) -> float:
     return design_sd * inflation
 
 
+def _unpromising(
+    analysis: EffectEstimate, where: str, expected: float, threshold: float, power: float, required: int
+) -> GateDecision:
+    """Stop a rung whose measured effect is not positive, without calling it refuted or unaffordable."""
+    reason = (
+        f"{where} measured no gain (effect {analysis.estimate:+.4g}), so the study stopped before the larger rungs; "
+        "this is not a refutation"
+    )
+    return GateDecision(GateAction.UNPROMISING, Verdict.UNPROMISING, reason, expected, threshold, power, required)
+
+
 def _stop_or_continue(
     *,
     reason: str,
@@ -179,15 +190,7 @@ def _first_screen(
         reason = f"first-screen upper bound {analysis.ci_high:.4g} is below smallest_effect {expected:.4g}"
         return GateDecision(GateAction.KILL, Verdict.KILLED, reason, expected, threshold, power, required)
     if analysis.estimate <= 0:
-        return GateDecision(
-            GateAction.UNAFFORDABLE,
-            Verdict.UNAFFORDABLE,
-            "first-screen point estimate is non-positive",
-            expected,
-            threshold,
-            power,
-            required,
-        )
+        return _unpromising(analysis, "the first screen", expected, threshold, power, required)
     return GateDecision(
         GateAction.PROMOTE, None, "first-screen bound reached smallest_effect", expected, threshold, power, required
     )
@@ -205,8 +208,7 @@ def _later_screen(
 ) -> GateDecision:
     """Apply a later screen's positive-estimate and power rules."""
     if analysis.estimate <= 0:
-        reason = f"later rung point estimate {analysis.estimate:.4g} is non-positive"
-        return GateDecision(GateAction.UNAFFORDABLE, Verdict.UNAFFORDABLE, reason, expected, threshold, power, required)
+        return _unpromising(analysis, "a later rung", expected, threshold, power, required)
     if power < config.target_power:
         return _stop_or_continue(
             reason=f"design power {power:.3f} < target {config.target_power:.3f}",
@@ -277,7 +279,7 @@ def decide_gate(
     guard_violations: tuple[str, ...] = (),
     trend: Sequence[TrendPoint] = (),
 ) -> GateDecision:
-    """Apply the promote, kill, extend, and unaffordable rules at one rung."""
+    """Apply the promote, kill, extend, unaffordable, and unpromising rules at one rung."""
     expected = expected_effect(
         config.effect_type, config.smallest_effect, scale, config.reference_scale, config.growth_exponent
     )

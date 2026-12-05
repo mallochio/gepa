@@ -151,6 +151,9 @@ def test_grows_check_states_what_the_plan_needs() -> None:
     assert "upper bound is at or below 0" in text
     assert "growth test" in text and "power about" in text
     assert "CONFIRMED needs the confirm interval above 0" in text
+    assert "the slope uses the development rungs only" in text
+    assert "add a scale rung at 4, the confirm rung's scale" in text
+    assert "growth test  2 development rungs" in text
     assert 'effect_over_compute="constant"' in text
 
 

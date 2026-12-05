@@ -112,6 +112,7 @@ class Claim:
     guards: tuple[Guard, ...] = ()
     test: str = "paired_t"
     bootstrap_resamples: int = 200
+    skew_check: str = "block"
 
     def __post_init__(self) -> None:
         """Reject claim fields outside their statistical ranges."""
@@ -133,6 +134,8 @@ class Claim:
             raise ValueError(f"unsupported claim test: {self.test!r}; use 'paired_t'")
         if self.bootstrap_resamples < 2:
             raise ValueError(f"bootstrap_resamples must be at least 2, got {self.bootstrap_resamples}")
+        if self.skew_check not in {"block", "warn"}:
+            raise ValueError(f"skew_check must be 'block' or 'warn', got {self.skew_check!r}")
 
 
 def default_rungs() -> tuple[Rung, ...]:

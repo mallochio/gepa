@@ -10,6 +10,7 @@ small, auditable implementation of the pieces a gated study needs:
 * :func:`power_of_test` — two-sided z-test power for a planned effect.
 * :func:`required_sample_size` — smallest integer sample size reaching a power
   target.
+* :func:`wilson_interval` — the Monte Carlo uncertainty on a simulated rate.
 
 All intervals are two-sided at ``confidence`` (default 95%). A study that
 promotes on ``ci_low > 0`` therefore spends a 2.5% one-sided type-I rate.
@@ -187,13 +188,27 @@ def cluster_bootstrap(
     )
 
 
+def wilson_interval(successes: int, trials: int, z: float = 1.959963984540054) -> tuple[float, float]:
+    """Wilson score interval for a binomial proportion."""
+    if trials <= 0:
+        raise ValueError(f"trials must be positive, got {trials}")
+    if not 0 <= successes <= trials:
+        raise ValueError(f"successes must be in [0, {trials}], got {successes}")
+    proportion = successes / trials
+    denominator = 1.0 + z * z / trials
+    center = (proportion + z * z / (2.0 * trials)) / denominator
+    half_width = z * math.sqrt(proportion * (1.0 - proportion) / trials + z * z / (4.0 * trials * trials)) / denominator
+    return max(0.0, center - half_width), min(1.0, center + half_width)
+
+
 def power_of_test(effect: float, sd: float, n: int, alpha: float = 0.05) -> float:
     """Power of a two-sided one-sample z-test.
 
-    This treats ``sd`` as a *frozen design* standard deviation rather than a
-    value re-estimated at every rung. Re-estimating it makes the power gate a
-    random post-hoc quantity and costs real power; a study should freeze its
-    noise assumption in preflight.
+    This treats ``sd`` as a known standard deviation. The gates and the confirm
+    rung pass the declared ``expected_seed_sd`` times the safety margin. The
+    stop before each rung passes the larger of that and the previous rung's
+    measured SD, which protects against an optimistic prior and costs power
+    when the plan only just fits its seeds; ``study.check()`` counts that cost.
 
     Args:
         effect: True (or planned) mean effect.

@@ -84,8 +84,8 @@ def _ladder_payload(ladder: Ladder) -> dict[str, Any]:
 
 
 def _claim_payload(claim: Claim) -> dict[str, Any]:
-    """Return the claim fields, including its guards."""
-    return {
+    """Return the claim fields, including its guards; ``skew_check`` only when it is not the default."""
+    payload: dict[str, Any] = {
         "metric": claim.metric,
         "direction": claim.direction,
         "smallest_effect": claim.smallest_effect,
@@ -97,6 +97,9 @@ def _claim_payload(claim: Claim) -> dict[str, Any]:
         "test": claim.test,
         "bootstrap_resamples": claim.bootstrap_resamples,
     }
+    if claim.skew_check != "block":
+        payload["skew_check"] = claim.skew_check
+    return payload
 
 
 @dataclass(frozen=True)

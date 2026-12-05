@@ -8,6 +8,7 @@ from pathlib import Path
 from gepa.oa.study import Arm, Claim, Ladder, Rung, RunContext, Split, Splits, Study, check_study, run_study
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ladder_power import PowerPlan, ladder_power
+from gepa.oa.study.trend_simulation import TrendConfig, run_row
 
 
 def _rungs(seeds: int) -> tuple[Rung, ...]:
@@ -71,10 +72,20 @@ def test_check_power_matches_the_runner(tmp_path: Path) -> None:
     assert abs(reported - observed) <= 0.10, (reported, observed)
 
 
+def test_growing_check_power_matches_the_runner_with_the_slope_on_development_rungs() -> None:
+    """The slope uses the two development rungs; counting the held-out confirm rung would report far more power."""
+    config = TrendConfig(seeds=10, dev_scales=(1.0, 2.0), confirm_scale=4.0)
+    plan = PowerPlan(config.rungs(), "grows", 0.5, 0.1, 0.05, 0.8, 0.02, 1.05)
+    reported = ladder_power(plan, trials=600, rng_seed=7).power
+    observed = run_row("grows", config, ratio=0.2, reps=300, rng_seed=3).confirmed.estimate
+
+    assert abs(reported - observed) <= 0.10, (reported, observed)
+
+
 def test_default_six_seeds_is_a_screen_at_point_eight() -> None:
     text = str(check_study(_study(6, 0.08), pilot=False))
 
-    assert "whole ladder at 6 seeds: about 26% power" in text
+    assert "whole ladder at 6 seeds: about 25% power" in text
     assert "needs 11 seeds for 80%" in text
     assert "this ladder is a screen" in text
     assert "ok:" not in text

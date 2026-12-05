@@ -21,7 +21,7 @@ from gepa.oa.study import (
     check_study,
     run_study,
 )
-from gepa.oa.study.trend_simulation import run_grid
+from gepa.oa.study.trend_simulation import TrendConfig, run_grid, run_row
 
 
 _GROWTH_OFFSETS = (0.002, -0.002, 0.001, -0.001, 0.002, -0.002, 0.001, -0.001, 0.002, -0.002, 0.001, -0.001)
@@ -74,11 +74,16 @@ def _flat(candidate: str, context: RunContext) -> dict[str, float]:
     return {"score": 0.1 + _GROWTH_OFFSETS[context.seed % len(_GROWTH_OFFSETS)]}
 
 
-def _shrink_at_confirm(candidate: str, context: RunContext) -> dict[str, float]:
-    if candidate == "baseline":
-        return {"score": 0.0}
-    effect = 0.02 if context.rung.role == "confirm" else 0.1
-    return {"score": effect + _GROWTH_OFFSETS[context.seed % len(_GROWTH_OFFSETS)]}
+def _flat_with_held_out(effect: float) -> Callable[[str, RunContext], dict[str, float]]:
+    """Return a truth that is flat at 0.1 on the development split and ``effect`` on the held-out split."""
+
+    def evaluate(candidate: str, context: RunContext) -> dict[str, float]:
+        if candidate == "baseline":
+            return {"score": 0.0}
+        level = effect if context.rung.role == "confirm" else 0.1
+        return {"score": level + _GROWTH_OFFSETS[context.seed % len(_GROWTH_OFFSETS)]}
+
+    return evaluate
 
 
 def _constant_study() -> Study:
@@ -175,11 +180,13 @@ def test_a_flat_effect_is_real_but_does_not_grow(tmp_path: Path) -> None:
     assert result.reason in result.summary
 
 
-def test_a_confirm_rung_kills_a_confident_shrink(tmp_path: Path) -> None:
-    result = run_study(_grows_study(_shrink_at_confirm, name="shrink"), tmp_path)
+@pytest.mark.parametrize("held_out_effect", [0.3, 0.02])
+def test_a_held_out_difference_is_not_read_as_growth_or_shrinkage(held_out_effect: float, tmp_path: Path) -> None:
+    """The slope uses development rungs only; a held-out effect three times larger used to end CONFIRMED."""
+    result = run_study(_grows_study(_flat_with_held_out(held_out_effect), name="shifted"), tmp_path)
 
-    assert result.verdict is Verdict.KILLED
-    assert "growing-effect trend" in result.reason
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "not shown to grow with compute" in result.reason
 
 
 def test_trend_simulation_reports_the_expected_directions() -> None:
@@ -188,13 +195,18 @@ def test_trend_simulation_reports_the_expected_directions() -> None:
 
     assert len(rows) == 8
     assert by_key[("grows", 0.25)].confirmed.estimate > 0.8
-    assert by_key[("shrinks", 0.25)].trend_killed.estimate > 0.5
-    assert by_key[("flat", 0.25)].trend_killed.estimate < 0.1
+    assert by_key[("shrinks", 0.25)].killed.estimate > 0.5
+    assert by_key[("flat", 0.25)].killed.estimate < 0.1
     assert by_key[("flat", 0.25)].confirmed.estimate <= 0.05
     assert by_key[("null", 0.25)].confirmed.estimate <= 0.05
+    assert by_key[("null", 0.25)].unpromising.estimate > 0.5
     assert by_key[("grows", 0.25)].confirm_only.estimate > 0.8
-    for row in rows:
-        rates = (row.confirmed, row.reached, row.trend_killed, row.killed, row.unaffordable, row.conditional)
-        for rate in (*rates, row.confirm_only, row.inconclusive):
-            assert rate.mc_low <= rate.estimate + 1e-12
-            assert rate.estimate <= rate.mc_high + 1e-12
+
+
+def test_a_held_out_shift_does_not_raise_false_confirmed_for_a_flat_effect() -> None:
+    """A +0.03 held-out shift gave 39% false CONFIRMED when the confirm rung was a slope point."""
+    config = TrendConfig(held_out_shift=0.03)
+    row = run_row("flat", config, ratio=0.35, reps=300, rng_seed=5)
+
+    assert row.reached.estimate > 0.9
+    assert row.confirmed.estimate <= 0.06

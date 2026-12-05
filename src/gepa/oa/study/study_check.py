@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import statistics
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from gepa.oa.study.entities import RunContext, as_evaluation_result
 from gepa.oa.study.gates import EffectType, expected_effect
 from gepa.oa.study.ladder_power import PowerPlan, ladder_power, required_seeds
-from gepa.oa.study.search import Search
+from gepa.oa.study.pilot import metric_lines, pilot_run
 from gepa.oa.study.stats import required_sample_size
 from gepa.oa.study.t_test import one_sided_null_rate
 from gepa.oa.study.trend import GrowthPower, growth_power
@@ -62,7 +60,7 @@ def _effect_lines(study: Study) -> list[str]:
         return ["  effect       constant; every rung tests the same smallest_effect"]
     before_confirm = ladder.rungs[:-1]
     scales = ", ".join(f"{rung.scale:g}" for rung in before_confirm)
-    return [
+    lines = [
         f"  effect       grows with compute (exponent {ladder.growth_exponent:g})",
         (
             f"    needs at least two rungs at different compute before the confirm rung; "
@@ -70,8 +68,16 @@ def _effect_lines(study: Study) -> list[str]:
         ),
         "    slope = change in effect per unit of log compute; its confidence interval is the range the data allow",
         "    CONFIRMED needs the confirm interval above 0 and the growth slope's interval above 0",
+        "    the slope uses the development rungs only, so a held-out difference cannot pass as growth",
         "    later rungs kill only when the slope's upper bound is at or below 0",
     ]
+    confirm = ladder.rungs[-1]
+    if before_confirm[-1].scale < confirm.scale:
+        lines.append(
+            f"    the slope stops at scale {before_confirm[-1].scale:g}; add a scale rung at {confirm.scale:g}, "
+            "the confirm rung's scale, to measure growth over the whole ladder"
+        )
+    return lines
 
 
 def _extension_lines(study: Study) -> list[str]:
@@ -96,6 +102,7 @@ def _power_plan(study: Study) -> PowerPlan:
         target_power=study.claim.target_power,
         expected_seed_sd=study.claim.expected_seed_sd,
         sd_safety_margin=study.claim.sd_safety_margin,
+        skew_check=study.claim.skew_check,
     )
 
 
@@ -156,9 +163,9 @@ def _power_lines(study: Study) -> list[str]:
 
 
 def _growth_estimate(study: Study) -> GrowthPower | None:
-    """Return the growth test's expected slope and power at the declared noise."""
-    rungs = study.ladder.rungs
-    reference = rungs[-1].scale
+    """Return the growth test's expected slope and power over the development rungs at the declared noise."""
+    reference = study.ladder.rungs[-1].scale
+    rungs = study.ladder.rungs[:-1]
     effects = [
         expected_effect(
             EffectType.GROWS, study.claim.smallest_effect, rung.scale, reference, study.ladder.growth_exponent
@@ -184,7 +191,7 @@ def _growth_lines(study: Study) -> list[str]:
     if power is None:
         return ["  growth test  could not estimate power from these rungs"]
     lines = [
-        f"  growth test  {power.rungs} rungs, {rungs[0].seeds} seeds: expected slope {power.slope:.4g}, "
+        f"  growth test  {power.rungs} development rungs, {rungs[0].seeds} seeds: expected slope {power.slope:.4g}, "
         f"standard error {power.standard_error:.4g}, power about {power.power:.0%}"
     ]
     if power.required_seeds is None:
@@ -206,6 +213,19 @@ def _growth_lines(study: Study) -> list[str]:
     return lines
 
 
+def _skew_lines(study: Study) -> list[str]:
+    """Return what the run does when a few seeds differ sharply from the rest."""
+    if study.claim.skew_check == "block":
+        return [
+            "  skew check   block: CONFIRMED or REFUTED is withheld when a few seeds differ sharply from the rest",
+            "    the run measures this over every seed pair; Claim(skew_check='warn') reports it without withholding",
+        ]
+    return [
+        "  skew check   warn: the t-test verdict stands; the summary says when a few seeds differ sharply from the rest",
+        "    the run measures this over every seed pair; Claim(skew_check='block') withholds CONFIRMED or REFUTED",
+    ]
+
+
 def _split_lines(study: Study) -> list[str]:
     """Return split sizes and whether each rung's example count fits."""
     lines = [
@@ -219,49 +239,6 @@ def _split_lines(study: Study) -> list[str]:
     return lines
 
 
-def _pilot(study: Study, seeds: int = 2) -> tuple[dict[str, dict[str, float]], float | None, list[str]]:
-    """Evaluate a few paired seeds on the first rung and return metrics and SD."""
-    rung = study.ladder.rungs[0]
-    arms = (study.baseline,) if isinstance(study.treatment, Search) else (study.baseline, study.treatment)
-    metrics: dict[str, dict[str, float]] = {arm.name: {} for arm in arms}
-    deltas: list[float] = []
-    lines: list[str] = []
-    first = study.ladder.first_seed + rung.cap
-    for seed in range(seeds):
-        values: dict[str, float] = {}
-        for arm in arms:
-            context = RunContext(rung=rung, arm=arm, seed=first + seed, split=study.splits.dev, study=study)
-            try:
-                result = study.evaluator(arm.candidate, context)
-            except Exception as exc:
-                lines.append(f"  pilot        {arm.name} raised {type(exc).__name__}: {exc}")
-                return metrics, None, lines
-            returned = as_evaluation_result(result).metrics
-            metrics[arm.name] = {str(key): float(value) for key, value in returned.items()}
-            values[arm.name] = metrics[arm.name].get(study.claim.metric, 0.0)
-        if len(arms) == 2:
-            deltas.append(values[study.treatment.name] - values[study.baseline.name])
-    observed = statistics.stdev(deltas) if len(deltas) > 1 else None
-    span = f"{first}-{first + seeds - 1}"
-    subject = f"{seeds} paired seeds {span} on {rung.label}; observed paired SD {observed or 0:.4g}"
-    lines.append(f"  pilot        {subject}" if len(arms) == 2 else "  pilot        search treatment resolved at run")
-    return metrics, observed, lines
-
-
-def _metric_lines(study: Study, metrics: dict[str, dict[str, float]]) -> list[str]:
-    """Return the metrics returned by each arm in the pilot."""
-    if not metrics:
-        return []
-    keys = sorted(set().union(*(values.keys() for values in metrics.values())))
-    lines = ["  metrics"]
-    for arm, values in metrics.items():
-        missing = sorted({study.claim.metric, *(guard.name for guard in study.claim.guards)} - set(values))
-        detail = "missing " + ", ".join(missing) if missing else "required metrics present"
-        rendered = ", ".join(f"{key}={values.get(key, float('nan')):.4g}" for key in keys)
-        lines.append(f"    {arm}: {rendered} ({detail})")
-    return lines
-
-
 def check_study(study: Study, *, pilot: bool = True) -> StudyCheck:
     """Return a human-readable dry run, optionally with one pilot evaluation."""
     lines = [f"Study {study.name}"]
@@ -270,12 +247,13 @@ def check_study(study: Study, *, pilot: bool = True) -> StudyCheck:
     lines.extend(_extension_lines(study))
     lines.extend(_power_lines(study))
     lines.extend(_growth_lines(study))
+    lines.extend(_skew_lines(study))
     lines.extend(_split_lines(study))
     metrics: dict[str, dict[str, float]] = {}
     observed = None
     if pilot:
-        metrics, observed, pilot_lines = _pilot(study)
+        metrics, observed, pilot_lines = pilot_run(study)
         lines.extend(pilot_lines)
-        lines.extend(_metric_lines(study, metrics))
-    lines.append("  reachable    CONFIRMED, REFUTED, INCONCLUSIVE, KILLED, UNAFFORDABLE, INADMISSIBLE")
+        lines.extend(metric_lines(study, metrics))
+    lines.append("  reachable    CONFIRMED, REFUTED, INCONCLUSIVE, KILLED, UNPROMISING, UNAFFORDABLE, INADMISSIBLE")
     return StudyCheck(study.name, tuple(lines), metrics, observed)

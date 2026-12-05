@@ -1,4 +1,4 @@
-"""Synthetic evaluator and one-study simulation for gate calibration.
+"""Item-level synthetic evaluator for tests and examples.
 
 The model is intentionally simple and fully auditable:
 
@@ -12,11 +12,9 @@ The model is intentionally simple and fully auditable:
   power law in the rung's compute scale and reach the nominal magnitude at the
   reference (usually final) rung.
 
-A study walks the rungs until a gate gives it a terminal verdict. The
-synthetic harness gives the gate the model's true cluster-level design SD,
-which models a study that froze a good noise estimate in preflight. A
-miscalibrated preflight is a separate experiment; this harness isolates the
-gate logic and the bootstrap.
+The published error rates do not come from this model. They come from
+:mod:`gepa.oa.study.monte_carlo`, which runs simulated seeds through the real
+runner.
 """
 
 from __future__ import annotations

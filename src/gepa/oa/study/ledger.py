@@ -97,12 +97,16 @@ class Ledger:
             "prev_hash": previous_hash,
         }
         record["hash"] = _record_hash(record)
+        self._store(record)
+        self.entries.append(record)
+        return record
+
+    def _store(self, record: dict[str, Any]) -> None:
+        """Write one record to disk and fsync it."""
         with self.path.open("a", encoding="utf-8") as handle:
             handle.write(_canonical_json(record) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
-        self.entries.append(record)
-        return record
 
     def events(self, event: str | None = None) -> list[dict[str, Any]]:
         """Return all records, optionally filtered by event name."""
@@ -145,3 +149,15 @@ class Ledger:
         for record in self.events("gate"):
             spent += float(record.get("payload", {}).get("cost", 0.0))
         return spent
+
+
+class MemoryLedger(Ledger):
+    """A ledger kept in memory for simulated studies: the same records and hash chain, nothing on disk."""
+
+    def __init__(self) -> None:
+        """Start an empty ledger that never touches the file system."""
+        super().__init__(Path("memory-ledger"), [])
+
+    def _store(self, record: dict[str, Any]) -> None:
+        """Keep the record in memory only."""
+        del record

@@ -1,4 +1,4 @@
-"""Tests for the synthetic evaluator and one-study simulator."""
+"""Tests for the item-level synthetic evaluator."""
 
 from __future__ import annotations
 
@@ -8,8 +8,7 @@ import statistics
 
 import pytest
 
-from gepa.oa.study.gates import EffectType, GateAction, GateConfig, Verdict
-from gepa.oa.study.synthetic_study import SimulatedStudy
+from gepa.oa.study.gates import EffectType
 from gepa.oa.study.synthetic import (
     Rung,
     SyntheticEffect,
@@ -116,49 +115,3 @@ def test_sampler_recovers_known_effect_while_baseline_trends_with_scale() -> Non
     assert small_delta == pytest.approx(0.1, abs=0.05)
     assert large_delta == pytest.approx(0.1, abs=0.05)
     assert large_baseline - small_baseline > 5.0
-
-
-def test_large_effect_confirms_at_the_first_rung() -> None:
-    rung = Rung(label="only", scale=1.0, examples=100, seeds=20, cost=1.0)
-    study = SimulatedStudy(
-        effect=_effect(magnitude=0.5, item_sd=0.1, seed_sd=0.0),
-        rungs=(rung,),
-        config=GateConfig(smallest_effect=0.5),
-    )
-
-    outcome = study.run(random.Random(7), bootstrap_resamples=100)
-
-    assert outcome.action is GateAction.PROMOTE
-    assert outcome.verdict is Verdict.CONFIRMED
-    assert outcome.rung_index == 0
-    assert outcome.survived_first_rung is True
-
-
-def test_budget_can_stop_the_ladder_with_an_unaffordable_verdict() -> None:
-    study = SimulatedStudy(
-        effect=_effect(magnitude=0.0, item_sd=1.0, seed_sd=0.0),
-        rungs=(
-            Rung(label="first", scale=1.0, examples=20, seeds=4, cost=1.0),
-            Rung(label="second", scale=2.0, examples=20, seeds=4, cost=10.0),
-        ),
-        config=GateConfig(smallest_effect=0.1, futility_fraction=0.0),
-        budget=5.0,
-    )
-
-    outcome = study.run(random.Random(8), bootstrap_resamples=50)
-
-    assert outcome.action is GateAction.UNAFFORDABLE
-    assert outcome.verdict is Verdict.UNAFFORDABLE
-    assert outcome.rung_index == 0
-
-
-def test_ladder_scales_must_increase() -> None:
-    with pytest.raises(ValueError, match="strictly increasing"):
-        SimulatedStudy(
-            effect=_effect(),
-            rungs=(
-                Rung(label="first", scale=2.0, examples=10, seeds=2, cost=1.0),
-                Rung(label="second", scale=1.0, examples=10, seeds=2, cost=1.0),
-            ),
-            config=GateConfig(smallest_effect=0.1),
-        )

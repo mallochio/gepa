@@ -25,7 +25,7 @@ from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.verdict import StudyResult, record_verdict, result_from_ledger
 from gepa.optimize_anything import optimize_anything
 
-__all__ = ["StudyResult", "run_study"]
+__all__ = ["StudyResult", "run_on_ledger", "run_study"]
 
 
 def _run_key(arm: str, rung: str, seed: int) -> str:
@@ -208,6 +208,7 @@ def _gated_result(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | Non
             "inconclusive": Verdict.INCONCLUSIVE,
             "kill": Verdict.KILLED,
             "unaffordable": Verdict.UNAFFORDABLE,
+            "unpromising": Verdict.UNPROMISING,
         }
         verdict = verdicts.get(str(payload.get("action")))
         if verdict is None:
@@ -267,6 +268,11 @@ def run_study(study: Study, run_dir: str | Path) -> StudyResult:
     if ledger is None:
         assert error is not None
         return error
+    return run_on_ledger(study, ledger, path)
+
+
+def run_on_ledger(study: Study, ledger: Ledger, path: Path) -> StudyResult:
+    """Run or resume a study on an open ledger; ``path`` is where a search treatment keeps its files."""
     registration = ensure_registration(study, ledger)
     if registration is not None:
         return registration

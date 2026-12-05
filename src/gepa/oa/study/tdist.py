@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 
 _MAX_ITERATIONS = 200
 _EPSILON = 3e-14
@@ -60,8 +61,9 @@ def student_t_cdf(value: float, degrees_of_freedom: float) -> float:
     return 1.0 - tail if value > 0 else tail
 
 
+@lru_cache(maxsize=4096)
 def t_quantile(probability: float, degrees_of_freedom: float) -> float:
-    """Return the Student t quantile at ``probability`` by bisection."""
+    """Return the Student t quantile at ``probability`` by bisection; repeated calls are cached."""
     if not 0.0 < probability < 1.0:
         raise ValueError(f"probability must be in (0, 1), got {probability}")
     low, high = -1.0, 1.0
