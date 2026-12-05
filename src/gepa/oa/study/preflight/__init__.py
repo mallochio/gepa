@@ -26,16 +26,6 @@ if TYPE_CHECKING:
     from gepa.oa.study.spec import RunContext
 
 
-def always_pass(name: str = "preflight") -> PreflightCheck:
-    """A no-op check for examples and tests that isolates the runner."""
-
-    def check(candidate: Any, context: RunContext) -> CheckResult:
-        del candidate, context
-        return CheckResult(True, "ok")
-
-    return PreflightCheck(name, check)
-
-
 __all__ = [
     "CheckResult",
     "HookAdapter",
@@ -45,3 +35,14 @@ __all__ = [
     "split_disjointness",
     "split_disjointness_check",
 ]
+
+
+def always_pass(name: str = "preflight") -> PreflightCheck:
+    """A no-op check for examples and tests that isolates the runner."""
+
+    def check(candidate: Any, context: RunContext) -> CheckResult:
+        """Return a passing result without inspecting the candidate."""
+        del candidate, context
+        return CheckResult(True, "ok")
+
+    return PreflightCheck(name, check)

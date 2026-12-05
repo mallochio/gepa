@@ -26,6 +26,7 @@ def self_teacher_beats_student(
     """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
+        """Return whether the self-teacher beats the student on dev."""
         del candidate, context
         try:
             teacher = float(adapter.call("teacher_score", dev_batch))
@@ -47,6 +48,7 @@ def privileged_feedback_absent(adapter: PreflightAdapter, example: Any) -> Prefl
     """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
+        """Return whether privileged feedback is absent from the student input."""
         del candidate, context
         try:
             feedback = adapter.call("privileged_feedback", example)

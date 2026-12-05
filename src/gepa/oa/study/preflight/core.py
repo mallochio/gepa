@@ -26,6 +26,7 @@ def evaluation_harness_unchanged(path: str | Path, expected_hash: str) -> Prefli
     """Fail when the evaluation harness file no longer matches its registered hash."""
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
+        """Return whether the harness file still matches its hash."""
         del candidate, context
         try:
             actual = file_sha256(path)
@@ -42,6 +43,7 @@ def deterministic_replay(evaluator: Any) -> PreflightCheck:
     """Run one evaluation twice at the same candidate, rung, and seed."""
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
+        """Return whether two identical evaluations agree."""
         try:
             first = evaluator(candidate, context)
             second = evaluator(candidate, context)
@@ -55,6 +57,7 @@ def deterministic_replay(evaluator: Any) -> PreflightCheck:
 
 
 def _split_keys(split: Split) -> list[str]:
+    """Return each item's declared cluster key, or its repr when unkeyed."""
     keys: list[str] = []
     for item in split.items:
         if split.cluster_key is not None:

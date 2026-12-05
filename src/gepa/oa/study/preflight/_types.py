@@ -18,16 +18,20 @@ class PreflightAdapter(Protocol):
     reward, logprobs, a rollout transcript, or a custom state transition.
     """
 
-    def call(self, hook: str, *args: Any, **kwargs: Any) -> Any: ...
+    def call(self, hook: str, *args: Any, **kwargs: Any) -> Any:
+        """Invoke one named hook on the adapter."""
+        ...
 
 
 class HookAdapter:
     """A small mapping-backed adapter for examples and custom checks."""
 
     def __init__(self, hooks: Mapping[str, Callable[..., Any]]) -> None:
+        """Copy the hook mapping into the adapter."""
         self._hooks = dict(hooks)
 
     def call(self, hook: str, *args: Any, **kwargs: Any) -> Any:
+        """Invoke one named hook, raising when it is missing."""
         try:
             function = self._hooks[hook]
         except KeyError as exc:
@@ -51,8 +55,10 @@ class PreflightCheck:
     check: Callable[[Any, RunContext], CheckResult]
 
     def __post_init__(self) -> None:
+        """Reject an unnamed preflight check."""
         if not self.name:
             raise ValueError("preflight check name must not be empty")
 
     def run(self, candidate: Any, context: RunContext) -> CheckResult:
+        """Run the check against a candidate and run context."""
         return self.check(candidate, context)

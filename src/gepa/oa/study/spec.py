@@ -9,48 +9,13 @@ detect a changed spec at resume or verdict time.
 from __future__ import annotations
 
 import hashlib
-import inspect
-import json
-from dataclasses import asdict, dataclass, field, is_dataclass
-from enum import Enum
-from typing import Any, Callable, cast
+from dataclasses import dataclass, field
+from typing import Any, Callable
 
+from gepa.oa.study.fingerprint import callable_fingerprint, canonical_json, stable_value
 from gepa.oa.study.preflight import PreflightCheck
+from gepa.oa.study.search import Search
 from gepa.oa.study.synthetic import Rung
-
-
-def _stable_value(value: Any) -> Any:
-    """Recursively convert a value into a stable JSON-ready form."""
-    if is_dataclass(value):
-        return _stable_value(asdict(cast(Any, value)))
-    if isinstance(value, Enum):
-        return value.value
-    if isinstance(value, dict):
-        return {str(key): _stable_value(item) for key, item in sorted(value.items(), key=lambda item: str(item[0]))}
-    if isinstance(value, (list, tuple)):
-        return [_stable_value(item) for item in value]
-    if callable(value) and not isinstance(value, type):
-        return _callable_fingerprint(value)
-    if isinstance(value, (str, int, float, bool)) or value is None:
-        return value
-    return repr(value)
-
-
-def _canonical_json(value: Any) -> str:
-    """Serialize a value to canonical JSON for hashing."""
-    return json.dumps(_stable_value(value), sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
-
-
-def _callable_fingerprint(value: Any) -> dict[str, Any]:
-    """Fingerprint a callable by source and optional spec configuration."""
-    target = value if inspect.isfunction(value) or inspect.isbuiltin(value) else type(value)
-    try:
-        source = inspect.getsource(target)
-    except (OSError, TypeError):
-        source = f"{getattr(target, '__module__', type(target).__module__)}.{getattr(target, '__qualname__', type(target).__qualname__)}"
-    spec_fingerprint = getattr(value, "spec_fingerprint", None)
-    config = spec_fingerprint() if callable(spec_fingerprint) else None
-    return {"source": source, "config": _stable_value(config)}
 
 
 @dataclass(frozen=True)
@@ -67,56 +32,7 @@ class Arm:
 
     def payload(self) -> dict[str, Any]:
         """Return the arm name and stable candidate payload."""
-        return {"name": self.name, "candidate": _stable_value(self.candidate)}
-
-
-@dataclass(frozen=True)
-class Search:
-    """A search treatment that becomes a fixed arm after handoff.
-
-    ``seed`` is the candidate seed passed to ``optimize_anything``. The search
-    uses the study's search split only, then its winning candidate enters the
-    ladder under the fixed treatment name.
-    """
-
-    seed: str
-    engine: str = "gepa"
-    rung: str = "screen-0.8B"
-    max_evals: int = 8
-    seed_number: int = 1000
-    cost_per_eval: float = 1.0
-    engine_config: dict[str, Any] = field(default_factory=dict)
-
-    def __post_init__(self) -> None:
-        if not self.seed:
-            raise ValueError("search seed candidate must not be empty")
-        if not self.engine:
-            raise ValueError("search engine must not be empty")
-        if not self.rung:
-            raise ValueError("search rung must not be empty")
-        if self.max_evals <= 0:
-            raise ValueError(f"search max_evals must be positive, got {self.max_evals}")
-        if self.seed_number < 0:
-            raise ValueError(f"search seed_number must be non-negative, got {self.seed_number}")
-        if self.cost_per_eval < 0:
-            raise ValueError(f"search cost_per_eval must be non-negative, got {self.cost_per_eval}")
-
-    @property
-    def name(self) -> str:
-        return "treatment"
-
-    def payload(self) -> dict[str, Any]:
-        return {
-            "kind": "search",
-            "name": self.name,
-            "seed": self.seed,
-            "engine": self.engine,
-            "rung": self.rung,
-            "max_evals": self.max_evals,
-            "seed_number": self.seed_number,
-            "cost_per_eval": self.cost_per_eval,
-            "engine_config": _stable_value(self.engine_config),
-        }
+        return {"name": self.name, "candidate": stable_value(self.candidate)}
 
 
 @dataclass(frozen=True)
@@ -139,7 +55,7 @@ class Split:
     @property
     def fingerprint(self) -> str:
         """Return the SHA-256 fingerprint of the split's name, items, and cluster key."""
-        encoded = _canonical_json({"name": self.name, "items": self.items, "cluster_key": self.cluster_key}).encode()
+        encoded = canonical_json({"name": self.name, "items": self.items, "cluster_key": self.cluster_key}).encode()
         return hashlib.sha256(encoded).hexdigest()
 
 
@@ -235,9 +151,8 @@ class Ladder:
             raise ValueError(f"rung labels must be unique, got {labels}")
         if len({rung.n_clusters for rung in self.rungs}) != 1:
             raise ValueError("all rungs must use the same number of seeds in confirm mode")
-        if self.budget is not None:
-            if self.budget < 0:
-                raise ValueError(f"budget must be non-negative, got {self.budget}")
+        if self.budget is not None and self.budget < 0:
+            raise ValueError(f"budget must be non-negative, got {self.budget}")
 
 
 @dataclass(frozen=True)
@@ -279,6 +194,47 @@ class RunExcludedError(Exception):
         self.reason = reason
 
 
+def _preflight_payload(checks: tuple[PreflightCheck, ...]) -> list[dict[str, Any]]:
+    """Return the name and fingerprint of every preflight check."""
+    return [{"name": check.name, "check": callable_fingerprint(check.check)} for check in checks]
+
+
+def _rung_payload(rung: Rung) -> dict[str, Any]:
+    """Return the hashable fields of one ladder rung."""
+    return {
+        "label": rung.label,
+        "scale": rung.scale,
+        "n_items": rung.n_items,
+        "n_clusters": rung.n_clusters,
+        "cost": rung.cost,
+        "role": rung.role,
+    }
+
+
+def _ladder_payload(ladder: Ladder) -> dict[str, Any]:
+    """Return the scale hypothesis, budget, and rungs of a ladder."""
+    return {
+        "scale_hypothesis": ladder.scale_hypothesis,
+        "budget": ladder.budget,
+        "rungs": [_rung_payload(rung) for rung in ladder.rungs],
+    }
+
+
+def _claim_payload(claim: Claim) -> dict[str, Any]:
+    """Return the claim fields, including its guards."""
+    return {
+        "metric": claim.metric,
+        "direction": claim.direction,
+        "min_effect": claim.min_effect,
+        "alpha": claim.alpha,
+        "target_power": claim.target_power,
+        "prior_sd": claim.prior_sd,
+        "guards": [stable_value(guard) for guard in claim.guards],
+        "test": claim.test,
+        "bootstrap_resamples": claim.bootstrap_resamples,
+    }
+
+
 @dataclass(frozen=True)
 class Study:
     """A frozen confirm or search-then-confirm study spec."""
@@ -315,42 +271,13 @@ class Study:
             "hypothesis": self.hypothesis,
             "baseline": self.baseline.payload(),
             "treatment": self.treatment.payload(),
-            "evaluator": _callable_fingerprint(self.evaluator),
-            "splits": {
-                "search": self.splits.search.fingerprint,
-                "confirm": self.splits.confirm.fingerprint,
-            },
-            "preflight": [
-                {"name": check.name, "check": _callable_fingerprint(check.check)} for check in self.preflight
-            ],
-            "ladder": {
-                "scale_hypothesis": self.ladder.scale_hypothesis,
-                "budget": self.ladder.budget,
-                "rungs": [
-                    {
-                        "label": rung.label,
-                        "scale": rung.scale,
-                        "n_items": rung.n_items,
-                        "n_clusters": rung.n_clusters,
-                        "cost": rung.cost,
-                        "role": rung.role,
-                    }
-                    for rung in self.ladder.rungs
-                ],
-            },
-            "claim": {
-                "metric": self.claim.metric,
-                "direction": self.claim.direction,
-                "min_effect": self.claim.min_effect,
-                "alpha": self.claim.alpha,
-                "target_power": self.claim.target_power,
-                "prior_sd": self.claim.prior_sd,
-                "guards": [_stable_value(guard) for guard in self.claim.guards],
-                "test": self.claim.test,
-                "bootstrap_resamples": self.claim.bootstrap_resamples,
-            },
+            "evaluator": callable_fingerprint(self.evaluator),
+            "splits": {"search": self.splits.search.fingerprint, "confirm": self.splits.confirm.fingerprint},
+            "preflight": _preflight_payload(self.preflight),
+            "ladder": _ladder_payload(self.ladder),
+            "claim": _claim_payload(self.claim),
         }
 
     def spec_hash(self) -> str:
         """Return the SHA-256 hash of the canonical spec payload."""
-        return hashlib.sha256(_canonical_json(self.spec_payload()).encode()).hexdigest()
+        return hashlib.sha256(canonical_json(self.spec_payload()).encode()).hexdigest()

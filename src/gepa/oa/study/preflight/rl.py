@@ -38,6 +38,7 @@ def reward_unit_tests(
     """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
+        """Return whether every reward case matches, including an adversarial one."""
         del candidate, context
         if not cases:
             return CheckResult(False, "no reward test cases")
@@ -67,6 +68,7 @@ def kl_zero_at_step_zero(adapter: PreflightAdapter, *, tolerance: float = 1e-6) 
     """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
+        """Return whether KL is zero at step zero."""
         del candidate, context
         try:
             value = adapter.call("kl_at_step", 0)
@@ -86,6 +88,7 @@ def logprobs_match(adapter: PreflightAdapter, *, tolerance: float = 1e-6) -> Pre
     """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
+        """Return whether trainer and rollout logprobs match."""
         del candidate, context
         try:
             gap = adapter.call("logprob_gap")
@@ -105,6 +108,7 @@ def group_rewards_vary(adapter: PreflightAdapter, *, tolerance: float = 1e-6) ->
     """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
+        """Return whether a rollout group's rewards vary."""
         del candidate, context
         try:
             rewards = [float(reward) for reward in adapter.call("group_rewards")]

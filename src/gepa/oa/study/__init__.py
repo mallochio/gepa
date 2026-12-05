@@ -35,6 +35,7 @@ from gepa.oa.study.gates import (
 from gepa.oa.study.ledger import Ledger, LedgerIntegrityError
 from gepa.oa.study.preflight import CheckResult, PreflightCheck, split_disjointness_check
 from gepa.oa.study.runner import StudyResult, open_confirm_split, run_study
+from gepa.oa.study.search import Search
 from gepa.oa.study.simulated import SyntheticArmEvaluator
 from gepa.oa.study.spec import (
     Arm,
@@ -44,7 +45,6 @@ from gepa.oa.study.spec import (
     Ladder,
     RunContext,
     RunExcludedError,
-    Search,
     Split,
     Splits,
     Study,

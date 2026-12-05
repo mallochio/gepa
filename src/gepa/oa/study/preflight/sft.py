@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 
 def _check(passed: bool, detail: str) -> CheckResult:
+    """Build a check result from a pass flag and its detail."""
     return CheckResult(passed, detail)
 
 
@@ -26,6 +27,7 @@ def response_token_loss(adapter: PreflightAdapter, batch: Any, *, tolerance: flo
     """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
+        """Return whether prompt tokens contribute no loss."""
         del candidate, context
         try:
             full = adapter.call("loss", batch, mask="all")
@@ -49,6 +51,7 @@ def chat_template_matches_inference(adapter: PreflightAdapter, batch: Any) -> Pr
     """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
+        """Return whether training and inference render the same prompt."""
         del candidate, context
         try:
             training = adapter.call("chat_prompt", batch).strip()
@@ -69,6 +72,7 @@ def overfits_one_batch(adapter: PreflightAdapter, batch: Any, *, steps: int, tar
     """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
+        """Return whether one batch reaches the target loss."""
         del candidate, context
         try:
             passed = adapter.call("overfit_one_batch", batch, steps=steps, target_loss=target_loss)
@@ -87,6 +91,7 @@ def gradients_only_on_trainable(adapter: PreflightAdapter) -> PreflightCheck:
     """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
+        """Return whether gradients stay on trainable parameters."""
         del candidate, context
         try:
             trainable = adapter.call("trainable_parameters")
@@ -108,6 +113,7 @@ def finite_gradients(adapter: PreflightAdapter, *, steps: int) -> PreflightCheck
     """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
+        """Return whether the first gradient steps are finite."""
         del candidate, context
         try:
             passed = adapter.call("gradients_finite", steps=steps)
@@ -125,6 +131,7 @@ def resume_matches_uninterrupted(adapter: PreflightAdapter) -> PreflightCheck:
     """
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
+        """Return whether a resumed run matches an uninterrupted one."""
         del candidate, context
         try:
             passed = adapter.call("resume_matches")
