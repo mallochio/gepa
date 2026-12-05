@@ -20,6 +20,22 @@ def charged_for_rung(ledger: Ledger, rung: Rung) -> float:
     )
 
 
+def measured_for_rung(ledger: Ledger, rung: Rung) -> float | None:
+    """Return the summed measured cost of a rung's counted runs, if every run reports one."""
+    total = 0.0
+    found = False
+    for payload in ledger.run_records().values():
+        if payload.get("rung") != rung.label or payload.get("status") != "counted":
+            continue
+        info = payload.get("info")
+        cost = info.get("cost") if isinstance(info, dict) else None
+        if isinstance(cost, bool) or not isinstance(cost, (int, float)):
+            return None
+        total += float(cost)
+        found = True
+    return total if found else None
+
+
 def append_gate(
     ledger: Ledger,
     rung: Rung,
@@ -33,7 +49,8 @@ def append_gate(
 ) -> None:
     """Append a gate decision and charge only the seeds not already charged."""
     run_seeds = rung.seeds if seeds_run is None else seeds_run
-    total_cost = rung.cost * run_seeds / rung.seeds
+    measured = measured_for_rung(ledger, rung)
+    total_cost = rung.cost * run_seeds / rung.seeds if measured is None else measured
     payload: dict[str, Any] = {
         "rung": rung.label,
         "action": action,

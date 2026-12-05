@@ -1,0 +1,192 @@
+"""Does BootstrapFewShot beat the uncompiled program on SST-2?
+
+The program is the classification tutorial program: one predictor that maps a
+sentence to positive or negative. The metric is exact match after normalizing
+the label. The treatment compiles with ``dspy.BootstrapFewShot``; the baseline
+is the uncompiled program.
+
+The default endpoint is a local Qwen2.5-0.5B-Instruct server started by this
+script. Set ``DSPY_STUDY_API_BASE`` and optionally ``DSPY_STUDY_LM`` and
+``DSPY_STUDY_API_KEY`` to use a hosted OpenAI-compatible model instead.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import random
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+from urllib.error import URLError
+from urllib.request import urlopen
+
+import datasets
+import dspy
+
+from gepa.adapters.dspy_study import Claim, Split, Splits, Study, run_study
+
+STUDY_NAME = "sst2-bootstrap-fewshot"
+HYPOTHESIS = (
+    "Compiling sentence -> sentiment with BootstrapFewShot raises exact-match accuracy "
+    "by at least 10 points over the uncompiled program on SST-2."
+)
+TRAIN_SIZE = 60
+EVAL_SIZE = 24
+
+
+class Sentiment(dspy.Signature):
+    """Classify the sentiment of the sentence as positive or negative."""
+
+    sentence: str = dspy.InputField()
+    sentiment: str = dspy.OutputField(desc="positive or negative")
+
+
+def _label(value: Any) -> str:
+    """Return the positive or negative word found in a model answer."""
+    text = str(value).lower()
+    if "negative" in text:
+        return "negative"
+    if "positive" in text:
+        return "positive"
+    return text.strip()
+
+
+def sentiment_match(gold: dspy.Example, pred: dspy.Prediction, trace: Any = None) -> bool:
+    """Return whether the normalized predicted label matches the gold label."""
+    del trace
+    return _label(getattr(pred, "sentiment", "")) == gold.sentiment
+
+
+def _example(row: dict[str, Any]) -> dspy.Example:
+    """Turn one SST-2 row into a DSPy example."""
+    label = "positive" if row["label"] == 1 else "negative"
+    return dspy.Example(sentence=row["sentence"], sentiment=label).with_inputs("sentence")
+
+
+def _data() -> tuple[list[dspy.Example], list[dspy.Example], list[dspy.Example]]:
+    """Return disjoint SST-2 training, development, and held-out examples."""
+    rows = list(datasets.load_dataset("stanfordnlp/sst2", split="validation"))
+    random.Random(7).shuffle(rows)
+    items = [_example(row) for row in rows[: TRAIN_SIZE + 2 * EVAL_SIZE]]
+    return items[:TRAIN_SIZE], items[TRAIN_SIZE : TRAIN_SIZE + EVAL_SIZE], items[TRAIN_SIZE + EVAL_SIZE :]
+
+
+def build_study() -> Study:
+    """Return the frozen SST-2 study."""
+    train, dev, held_out = _data()
+    return Study(
+        name=STUDY_NAME,
+        hypothesis=HYPOTHESIS,
+        program=dspy.Predict(Sentiment),
+        metric=sentiment_match,
+        train=train,
+        splits=Splits(dev=Split("dev", dev), held_out=Split("held-out", held_out)),
+        treatment=dspy.BootstrapFewShot(
+            metric=sentiment_match, max_bootstrapped_demos=4, max_labeled_demos=4, max_rounds=1
+        ),
+        claim=Claim(metric="score", direction="higher", smallest_effect=0.1, expected_seed_sd=0.06),
+    )
+
+
+def _free_port() -> int:
+    """Return an unused local port."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _wait_for_server(base_url: str, timeout: float = 180.0) -> None:
+    """Wait until the local model endpoint answers, or raise with the install hint."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if _ready(base_url):
+            return
+        time.sleep(1.0)
+    raise RuntimeError(
+        "local model server did not start; install examples/dspy_study/sentiment/requirements.txt "
+        "or set DSPY_STUDY_API_BASE to an OpenAI-compatible endpoint"
+    )
+
+
+def _ready(base_url: str) -> bool:
+    """Return whether the model endpoint answers its model list request."""
+    try:
+        with urlopen(f"{base_url}/models", timeout=2) as response:
+            return response.status == 200
+    except (URLError, OSError):
+        return False
+
+
+def _start_local_model() -> tuple[subprocess.Popen[bytes], str]:
+    """Start the bundled local model server and return it with its base URL."""
+    port = _free_port()
+    command = [sys.executable, str(Path(__file__).with_name("serve.py")), "--port", str(port)]
+    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    base_url = f"http://127.0.0.1:{port}/v1"
+    try:
+        _wait_for_server(base_url)
+    except Exception:
+        process.terminate()
+        process.wait(timeout=30)
+        raise
+    return process, base_url
+
+
+def _endpoint() -> tuple[subprocess.Popen[bytes] | None, str]:
+    """Return the configured endpoint and the server process when this script owns it."""
+    base_url = os.environ.get("DSPY_STUDY_API_BASE")
+    if base_url:
+        return None, base_url.rstrip("/")
+    return _start_local_model()
+
+
+def _lm(base_url: str) -> dspy.LM:
+    """Return the study's language model."""
+    model = os.environ.get("DSPY_STUDY_LM", "openai/local")
+    api_key = os.environ.get("DSPY_STUDY_API_KEY", "local")
+    return dspy.LM(
+        model,
+        api_base=base_url,
+        api_key=api_key,
+        engine="litellm",
+        model_type="chat",
+        temperature=0.0,
+        max_tokens=32,
+        cache=False,
+    )
+
+
+def _parser() -> argparse.ArgumentParser:
+    """Return the command-line parser."""
+    parser = argparse.ArgumentParser(description="Run the SST-2 BootstrapFewShot study.")
+    parser.add_argument("--run-dir", type=Path, default=Path(__file__).with_name("runs") / "main")
+    parser.add_argument("--check", action="store_true", help="print the dry run instead of running the ladder")
+    parser.add_argument("--no-pilot", action="store_true", help="skip the pilot evaluations in --check mode")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Start the model, run or check the study, and print the ledger summary."""
+    args = _parser().parse_args(argv)
+    server, base_url = _endpoint()
+    try:
+        dspy.configure(lm=_lm(base_url), adapter=dspy.ChatAdapter())
+        study = build_study()
+        if args.check:
+            print(study.check(pilot=not args.no_pilot))
+            return 0
+        result = run_study(study, args.run_dir)
+        print(result.summary)
+        return 0
+    finally:
+        if server is not None:
+            server.terminate()
+            server.wait(timeout=30)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
