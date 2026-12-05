@@ -654,7 +654,7 @@ uv pip install --python .venv-dspy-study/bin/python --no-deps -e .
 ```
 
 The first run downloads about 1 GB of model weights and the SST-2 data. The sized plan is estimated
-at about six hours on two CPU cores, and a screen that kills stops after roughly a quarter of the
+at about seven hours on two CPU cores, and a screen that kills stops after roughly a quarter of the
 model calls. Re-running the same directory resumes from the ledger. Add `--check` to print the plan
 and a two-seed pilot on the screen's 200 items without running the ladder, and `--no-pilot` to skip
 the pilot.
