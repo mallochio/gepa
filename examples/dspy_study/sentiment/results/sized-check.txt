@@ -21,6 +21,7 @@ Study sst2-bootstrap-fewshot-sized
     whole ladder at 10 seeds: about 83% power (600 simulated studies); needs 9 seeds for 80%
     ok: the declared seeds reach the target on this ladder
   confirm test seed-and-item interval, 10 seeds x 670 items: one-sided null rate 0.025
+    with right-or-wrong scores and a baseline far from 50% right, this test confirms or refutes too often (5% to 10% measured with 24 items, not 2.5%); the pilot and the summary report the baseline's share
   skew check   block: CONFIRMED or REFUTED is withheld when a few seeds differ sharply from the rest
     the run measures this over every seed pair; Claim(skew_check='warn') reports it without withholding
   splits
@@ -28,6 +29,7 @@ Study sst2-bootstrap-fewshot-sized
     screen           uses 200 of 670
     confirm          uses 670 of 670
   pilot        2 paired seeds 2010-2011 on screen; observed paired SD 0.04243
+  pilot items  the baseline got 54% of the 200 development items right
   metrics
     uncompiled: score=0.535 (required metrics present)
     fewshot: score=0.68 (required metrics present)
