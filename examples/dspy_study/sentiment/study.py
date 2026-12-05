@@ -203,7 +203,7 @@ def _lm(base_url: str) -> dspy.LM:
 def _parser() -> argparse.ArgumentParser:
     """Return the command-line parser."""
     parser = argparse.ArgumentParser(description="Run the SST-2 BootstrapFewShot study.")
-    parser.add_argument("--run-dir", type=Path, default=Path(__file__).with_name("runs") / "main")
+    parser.add_argument("--run-dir", type=Path, default=Path(__file__).with_name("runs") / "sized")
     parser.add_argument("--check", action="store_true", help="print the dry run instead of running the ladder")
     parser.add_argument("--no-pilot", action="store_true", help="skip the pilot evaluations in --check mode")
     return parser
