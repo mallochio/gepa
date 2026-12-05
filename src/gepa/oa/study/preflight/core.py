@@ -57,7 +57,7 @@ def deterministic_replay(evaluator: Any) -> PreflightCheck:
     return PreflightCheck("core: deterministic replay", check)
 
 
-def _split_keys(split: Split) -> list[str]:
+def split_keys(split: Split) -> list[str]:
     """Return each item's declared cluster key, or its repr when unkeyed."""
     keys: list[str] = []
     for item in split.items:
@@ -74,15 +74,15 @@ def _split_keys(split: Split) -> list[str]:
 
 
 def split_disjointness(candidate: Any, context: RunContext) -> CheckResult:
-    """Fail if the search and confirm splits overlap by the declared cluster key."""
+    """Fail if the development and held-out splits overlap by the declared cluster key."""
     del candidate
     study: Study | None = getattr(context, "study", None)
     if study is None:
         return CheckResult(False, "split check has no study context")
-    overlap = sorted(set(_split_keys(study.splits.search)).intersection(_split_keys(study.splits.confirm)))
+    overlap = sorted(set(split_keys(study.splits.dev)).intersection(split_keys(study.splits.held_out)))
     if overlap:
-        return CheckResult(False, f"search and confirm splits overlap on {overlap[:3]}")
-    return CheckResult(True, "search and confirm splits are disjoint")
+        return CheckResult(False, f"development and held-out splits overlap on {overlap[:3]}")
+    return CheckResult(True, "development and held-out splits are disjoint")
 
 
 def split_disjointness_check() -> PreflightCheck:

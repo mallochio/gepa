@@ -113,9 +113,8 @@ def expected_effect(
     raise ValueError(f"unknown effect type: {effect_type!r}")
 
 
-def _measured_sd(analysis: EffectEstimate, design_sd: float, inflation: float) -> float:
+def _planning_sd(design_sd: float, inflation: float) -> float:
     """Return the planning SD, inflated for sampling noise."""
-    del analysis
     if design_sd <= 0:
         raise ValueError(f"design_sd must be positive, got {design_sd}")
     return design_sd * inflation
@@ -283,7 +282,7 @@ def decide_gate(
         config.effect_type, config.smallest_effect, scale, config.reference_scale, config.growth_exponent
     )
     threshold = config.futility_fraction * expected
-    sd = _measured_sd(analysis, design_sd, config.sd_safety_margin)
+    sd = _planning_sd(design_sd, config.sd_safety_margin)
     decision, power, required = _power_gate(expected, threshold, sd, analysis, config)
     trend_reason = _trend_reason(analysis, scale, trend, config, first_screen)
     if trend_reason is not None:

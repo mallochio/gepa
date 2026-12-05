@@ -251,16 +251,6 @@ class ScreenConfirmStudy:
             raise ValueError("all rungs need at least two seed clusters")
 
     @property
-    def screen_rung(self) -> Rung:
-        """Return the single screening rung."""
-        return next(rung for rung in self.rungs if rung.role == "screen")
-
-    @property
-    def scale_rungs(self) -> tuple[Rung, ...]:
-        """Return the optional scale rungs."""
-        return tuple(rung for rung in self.rungs if rung.role == "scale")
-
-    @property
     def confirm_rung(self) -> Rung:
         """Return the single confirm rung."""
         return next(rung for rung in self.rungs if rung.role == "confirm")

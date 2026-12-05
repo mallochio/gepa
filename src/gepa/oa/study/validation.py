@@ -6,24 +6,11 @@ import warnings
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
+from gepa.oa.study.preflight.core import split_keys
 from gepa.oa.study.stats import required_sample_size
 
 if TYPE_CHECKING:
-    from gepa.oa.study.entities import Split
     from gepa.oa.study.spec import Study
-
-
-def _split_keys(split: Split) -> list[str]:
-    """Return the declared cluster key or item identity for every split item."""
-    keys: list[str] = []
-    for item in split.items:
-        if split.cluster_key is not None:
-            value = item.get(split.cluster_key) if isinstance(item, dict) else getattr(item, split.cluster_key, None)
-            if value is not None:
-                keys.append(str(value))
-                continue
-        keys.append(repr(item))
-    return keys
 
 
 def _max_expected_seed_sd(study: Study, max_seeds: int) -> float:
@@ -79,14 +66,14 @@ def _check_budget(study: Study) -> None:
 
 
 def _check_splits(study: Study) -> None:
-    """Reject search and confirm splits that overlap."""
-    search = set(_split_keys(study.splits.search))
-    confirm = set(_split_keys(study.splits.confirm))
-    overlap = sorted(search & confirm)
+    """Reject development and held-out splits that overlap."""
+    dev = set(split_keys(study.splits.dev))
+    held_out = set(split_keys(study.splits.held_out))
+    overlap = sorted(dev & held_out)
     if overlap:
         raise ValueError(
-            f"search and confirm splits overlap on {len(overlap)} items, for example {overlap[0]!r}. "
-            "The confirm split must be held out."
+            f"development and held-out splits overlap on {len(overlap)} items, for example {overlap[0]!r}. "
+            "The held-out split must stay out of development."
         )
 
 

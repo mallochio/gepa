@@ -13,8 +13,8 @@ class Search:
     """A search treatment that becomes a fixed arm after handoff.
 
     ``seed`` is the candidate seed passed to ``optimize_anything``. The search
-    uses the study's search split only, then its winning candidate enters the
-    ladder under the fixed treatment name.
+    uses the study's development split only, then its winning candidate enters
+    the ladder under the fixed treatment name.
     """
 
     seed: str

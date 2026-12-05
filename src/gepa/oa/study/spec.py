@@ -1,7 +1,8 @@
-"""Frozen specification for a confirm-mode study.
+"""Frozen specification for a study.
 
-The spec is deliberately small: two fixed arms, a frozen evaluator, search and
-confirm splits, preflight checks, a gated ladder, and a claim. ``spec_hash``
+The spec is deliberately small: a baseline and one treatment arm, a frozen
+evaluator, development and held-out splits, preflight checks, a gated ladder,
+and a claim. The treatment is either fixed or produced by a search. ``spec_hash``
 covers every field plus the evaluator and preflight source, so the ledger can
 detect a changed spec at resume or verdict time.
 """
@@ -26,8 +27,7 @@ from gepa.oa.study.entities import (
     default_rungs,
 )
 from gepa.oa.study.fingerprint import callable_fingerprint, canonical_json, stable_value
-from gepa.oa.study.preflight import PreflightCheck
-from gepa.oa.study.preflight.core import split_disjointness_check
+from gepa.oa.study.preflight import PreflightCheck, split_disjointness_check
 from gepa.oa.study.search import Search
 from gepa.oa.study.study_check import check_study
 from gepa.oa.study.synthetic import Rung

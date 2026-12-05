@@ -55,7 +55,7 @@ class Split:
 
 @dataclass(frozen=True)
 class Splits:
-    """The development split used by screens and the sealed held-out split."""
+    """The development split used by screens and scale rungs, and the sealed held-out split."""
 
     dev: Split
     held_out: Split

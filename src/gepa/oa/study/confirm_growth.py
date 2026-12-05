@@ -53,7 +53,8 @@ def _growth_verdict(study: Study, ledger: Ledger, rung: Rung, estimate: EffectEs
     fit = _confirm_growth(study, ledger, rung, estimate)
     if fit is None:
         return Verdict.INCONCLUSIVE, "the effect is real, but its growth could not be measured"
-    interval = f"slope {fit.slope:.4g}, 95% confidence interval [{fit.ci_low:.4g}, {fit.ci_high:.4g}]"
+    confidence = f"{(1.0 - study.claim.alpha):.0%}"
+    interval = f"slope {fit.slope:.4g}, {confidence} confidence interval [{fit.ci_low:.4g}, {fit.ci_high:.4g}]"
     if fit.ci_low > 0:
         return (
             Verdict.CONFIRMED,

@@ -63,13 +63,10 @@ class PowerPlan:
 
 @dataclass(frozen=True)
 class LadderPower:
-    """The simulated power of one ladder and the seeds a target would need."""
+    """The simulated confirm rate of one ladder."""
 
     power: float
     trials: int
-    seeds: int
-    rungs: int
-    required_seeds: int | None
 
 
 @lru_cache(maxsize=256)
@@ -172,7 +169,7 @@ def ladder_power(
     caps = [rung.cap if seeds is None else seeds for rung in plan.rungs]
     rng = random.Random(rng_seed)
     count = sum(_one_study(plan, seeds, caps, rng) for _ in range(trials))
-    return LadderPower(count / trials, trials, seeds or plan.rungs[0].seeds, len(plan.rungs), None)
+    return LadderPower(count / trials, trials)
 
 
 def required_seeds(plan: PowerPlan, *, trials: int = DEFAULT_TRIALS, max_seeds: int = 64, start: int = 2) -> int | None:

@@ -8,23 +8,22 @@
 
 This package is the first, stdlib-only step toward executable research studies:
 a claim with a known effect model, a frozen evaluation design, a compute ladder
-whose rungs are gated by paired bootstrap intervals and a power check, and a
-terminal confirmed, refuted, killed, unaffordable, inadmissible, or inconclusive
-verdict.
+whose rungs are gated by paired t intervals and a power check, and a terminal
+confirmed, refuted, killed, unaffordable, inadmissible, or inconclusive verdict.
 
-The public pieces are:
+The main public pieces are:
 
-* :mod:`gepa.oa.study.stats` — paired and cluster bootstrap, power, sample size.
-* :mod:`gepa.oa.study.gates` — promote, kill, extend, and unaffordable gates for
-  constant and grows effects.
-* :mod:`gepa.oa.study.spec` — frozen confirm-mode study specs and hashing.
+* :mod:`gepa.oa.study.spec` — frozen study specs, arms, splits, and hashing.
+* :mod:`gepa.oa.study.search` — a search treatment that hands a winner to the ladder.
+* :mod:`gepa.oa.study.runner` — preflight, rung, gate, resume, search, and verdict flow.
+* :mod:`gepa.oa.study.study_check` — the dry-run report behind ``Study.check()``.
+* :mod:`gepa.oa.study.gates` — promote, kill, extend, and unaffordable decisions.
 * :mod:`gepa.oa.study.ledger` — the hash-chained execution ledger.
-* :mod:`gepa.oa.study.runner` — preflight, rung, gate, resume, and verdict flow.
-* :mod:`gepa.oa.study.synthetic` — a synthetic evaluator with seed noise and
-  scale trends, plus a one-study simulator.
-* :mod:`gepa.oa.study.harness` — the Monte Carlo calibration harness and CLI.
-* :mod:`gepa.oa.study.simulation` — the full screen/scale/confirm simulation.
-* :mod:`gepa.oa.study.simulated` — a synthetic fixed-arm evaluator for confirm mode.
+* :mod:`gepa.oa.study.stats` — bootstrap, power, and sample-size helpers.
+* :mod:`gepa.oa.study.t_test` — the paired t-test used at confirmation.
+* :mod:`gepa.oa.study.trend` — the growing-effect slope test.
+* :mod:`gepa.oa.study.simulation` and :mod:`gepa.oa.study.harness` — Monte Carlo calibration.
+* :mod:`gepa.oa.study.synthetic` — a synthetic evaluator and one-study simulator.
 
 Nothing here depends on an LLM, NumPy, or an optional extra.
 """

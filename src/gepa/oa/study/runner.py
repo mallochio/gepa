@@ -1,10 +1,11 @@
-"""Confirm-mode runner for fixed two-arm studies.
+"""Runner for confirm and search-then-confirm studies.
 
-The runner walks the ladder in order, running preflights, budget and power
-checks, and seed batches that extend up to each rung's seed cap. The first
-screen is the only rung that may kill for a small effect. The confirm rung
-opens the sealed split once and makes the claim. Runs are appended to a
-hash-chained ledger, and resuming skips completed runs.
+The runner resolves a search treatment before the ladder, then walks the rungs
+in order, running preflights, budget and power checks, and seed batches that
+extend up to each rung's seed cap. The first screen is the only rung that may
+kill for a small effect. The confirm rung opens the sealed split once and makes
+the claim. Runs are appended to a hash-chained ledger, and resuming skips
+completed runs.
 """
 
 from __future__ import annotations
