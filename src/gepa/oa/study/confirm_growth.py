@@ -9,6 +9,10 @@ The slope is fitted on the development-split rungs only. The confirm rung is
 measured on the held-out split, so using it as a slope point would read any
 difference between the two splits as growth.
 
+A claim declared with ``Claim(covers="seeds_and_items")`` is decided by the
+interval that also counts the choice of evaluation items; see
+:mod:`gepa.oa.study.item_interval`.
+
 A CONFIRMED or REFUTED verdict also needs the per-seed differences not to be
 skewed against it; see :mod:`gepa.oa.study.skew`.
 """
@@ -18,7 +22,9 @@ from __future__ import annotations
 from gepa.oa.study.estimates import EffectEstimate
 from gepa.oa.study.gate_ledger import append_gate, trend_points
 from gepa.oa.study.gates import Verdict
+from gepa.oa.study.item_interval import SEEDS_AND_ITEMS, rung_item_interval
 from gepa.oa.study.ledger import Ledger
+from gepa.oa.study.pairs import ITEM_SCORES_MISSING
 from gepa.oa.study.skew import observed_skew
 from gepa.oa.study.spec import Study
 from gepa.oa.study.stats import required_sample_size
@@ -66,13 +72,41 @@ def _growth_verdict(study: Study, ledger: Ledger) -> tuple[Verdict, str] | None:
     return Verdict.INCONCLUSIVE, f"the effect is real, but it was not shown to grow with compute ({interval})"
 
 
-def _test_verdict(study: Study, ledger: Ledger, estimate: EffectEstimate) -> tuple[Verdict, str]:
-    """Return the paired t-test verdict, with the growth test for a growing claim."""
-    if estimate.ci_low > 0:
-        return _growth_verdict(study, ledger) or (Verdict.CONFIRMED, "confirm lower bound excludes zero")
-    if estimate.ci_high < 0:
-        return Verdict.REFUTED, "confirm upper bound is below zero"
-    return Verdict.INCONCLUSIVE, "confirm interval includes zero"
+def _decided_by(study: Study, ledger: Ledger, rung: Rung, estimate: EffectEstimate) -> tuple[float, float, str] | None:
+    """Return the bounds of the interval the claim is decided by and a few words on what it counts."""
+    if study.claim.covers != SEEDS_AND_ITEMS:
+        return estimate.ci_low, estimate.ci_high, ""
+    interval = rung_item_interval(study, ledger, rung)
+    if interval is None:
+        return None
+    counted = (
+        f", counting seeds and the choice of {interval.items} items ({interval.ci_low:+.4f} to {interval.ci_high:+.4f})"
+    )
+    return interval.ci_low, interval.ci_high, counted
+
+
+def _includes_zero(estimate: EffectEstimate, counted: str) -> str:
+    """Return why the deciding interval's verdict is inconclusive, noting a seed-only interval that excluded zero."""
+    if counted and (estimate.ci_low > 0 or estimate.ci_high < 0):
+        return (
+            f"the effect is clear on the items that were run (seed-only interval {estimate.ci_low:+.4f} to "
+            f"{estimate.ci_high:+.4f}), but the confirm interval includes zero{counted}; a different sample of "
+            "items could give a different answer, and more held-out items would narrow it"
+        )
+    return f"confirm interval includes zero{counted}"
+
+
+def _test_verdict(study: Study, ledger: Ledger, rung: Rung, estimate: EffectEstimate) -> tuple[Verdict, str]:
+    """Return the confirm test's verdict from the interval the claim covers, with the growth test for a growing claim."""
+    decided = _decided_by(study, ledger, rung, estimate)
+    if decided is None:
+        return Verdict.INCONCLUSIVE, f"{ITEM_SCORES_MISSING}; every seed must score the same items in the same order"
+    low, high, counted = decided
+    if low > 0:
+        return _growth_verdict(study, ledger) or (Verdict.CONFIRMED, f"confirm lower bound excludes zero{counted}")
+    if high < 0:
+        return Verdict.REFUTED, f"confirm upper bound is below zero{counted}"
+    return Verdict.INCONCLUSIVE, _includes_zero(estimate, counted)
 
 
 def _skew_block(study: Study, ledger: Ledger, verdict: Verdict) -> str | None:
@@ -106,7 +140,7 @@ def confirm_result(study: Study, ledger: Ledger, rung: Rung, estimate: EffectEst
         reason = f"confirm power check needs {needed} seeds, cap is {rung.seeds}"
         append_gate(ledger, rung, "unaffordable", reason, estimate=estimate, seeds_run=seeds_run)
         return record_verdict(study, ledger, Verdict.UNAFFORDABLE, reason)
-    verdict, reason = _test_verdict(study, ledger, estimate)
+    verdict, reason = _test_verdict(study, ledger, rung, estimate)
     blocked = _skew_block(study, ledger, verdict)
     if blocked is not None:
         verdict, reason = Verdict.INCONCLUSIVE, blocked

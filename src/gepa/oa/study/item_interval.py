@@ -11,9 +11,15 @@ sources of variation, and the variance of the overall mean is::
     variance of seed means / seeds + variance of item means / items - residual variance / (seeds * items)
 
 The residual term is subtracted because both of the first two terms already
-contain it once. The interval uses a Student t quantile with the smaller of the
-two counts minus one degrees of freedom, and is never narrower than the
-seed-only interval's standard error allows.
+contain it once. The three terms rest on different amounts of data, so the
+Student t quantile uses Satterthwaite's degrees of freedom: the squared
+variance over the sum of each squared term divided by its own degrees of
+freedom, rounded down and never below the smaller of the two counts minus one.
+The interval is never narrower than the seed-only interval, so counting the
+items can withhold a verdict and can never grant one.
+
+A claim declared with ``Claim(covers="seeds_and_items")`` is decided by this
+interval; the summary reports it whenever item scores were recorded.
 """
 
 from __future__ import annotations
@@ -22,8 +28,17 @@ import math
 import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
+from gepa.oa.study.ledger import Ledger
+from gepa.oa.study.pairs import item_improvements
+from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.tdist import t_quantile
+
+if TYPE_CHECKING:
+    from gepa.oa.study.spec import Study
+
+SEEDS_AND_ITEMS = "seeds_and_items"
 
 
 @dataclass(frozen=True)
@@ -35,6 +50,7 @@ class ItemInterval:
     ci_high: float
     seeds: int
     items: int
+    degrees_of_freedom: int
 
 
 def _residual_variance(rows: Sequence[Sequence[float]], seed_means: list[float], item_means: list[float]) -> float:
@@ -48,20 +64,47 @@ def _residual_variance(rows: Sequence[Sequence[float]], seed_means: list[float],
     return total / ((len(seed_means) - 1) * (len(item_means) - 1))
 
 
+def _degrees_of_freedom(terms: tuple[float, float, float], variance: float, seeds: int, items: int) -> int:
+    """Return Satterthwaite's degrees of freedom for the combined variance, at least the smaller count minus one."""
+    seed_term, item_term, residual_term = terms
+    spread = seed_term**2 / (seeds - 1) + item_term**2 / (items - 1) + residual_term**2 / ((seeds - 1) * (items - 1))
+    floor = min(seeds, items) - 1
+    if spread <= 0.0:
+        return floor
+    return max(floor, min(seeds + items - 2, math.floor(variance**2 / spread)))
+
+
+def interval_from_terms(
+    estimate: float, terms: tuple[float, float, float], seeds: int, items: int, *, confidence: float = 0.95
+) -> ItemInterval:
+    """Return the interval from the seed, item, and residual variance terms of the overall mean."""
+    if not 0.0 < confidence < 1.0:
+        raise ValueError(f"confidence must be in (0, 1), got {confidence}")
+    seed_term, item_term, residual_term = terms
+    variance = max(seed_term, seed_term + item_term - residual_term)
+    freedom = _degrees_of_freedom(terms, variance, seeds, items)
+    quantile = 1.0 - (1.0 - confidence) / 2.0
+    seed_only = t_quantile(quantile, seeds - 1) * math.sqrt(seed_term)
+    half_width = max(seed_only, t_quantile(quantile, freedom) * math.sqrt(variance))
+    return ItemInterval(estimate, estimate - half_width, estimate + half_width, seeds, items, freedom)
+
+
 def seed_item_interval(rows: Sequence[Sequence[float]], *, confidence: float = 0.95) -> ItemInterval | None:
     """Return the seed-and-item interval for per-seed rows of per-item improvements, or None for a ragged table."""
     seeds = len(rows)
     items = len(rows[0]) if rows else 0
     if seeds < 2 or items < 2 or any(len(row) != items for row in rows):
         return None
-    if not 0.0 < confidence < 1.0:
-        raise ValueError(f"confidence must be in (0, 1), got {confidence}")
     seed_means = [statistics.fmean(row) for row in rows]
     item_means = [statistics.fmean(column) for column in zip(*rows, strict=True)]
-    seed_term = statistics.variance(seed_means) / seeds
-    item_term = statistics.variance(item_means) / items
-    residual_term = _residual_variance(rows, seed_means, item_means) / (seeds * items)
-    variance = max(seed_term, seed_term + item_term - residual_term)
-    estimate = statistics.fmean(seed_means)
-    half_width = t_quantile(1.0 - (1.0 - confidence) / 2.0, min(seeds, items) - 1) * math.sqrt(variance)
-    return ItemInterval(estimate, estimate - half_width, estimate + half_width, seeds, items)
+    terms = (
+        statistics.variance(seed_means) / seeds,
+        statistics.variance(item_means) / items,
+        _residual_variance(rows, seed_means, item_means) / (seeds * items),
+    )
+    return interval_from_terms(statistics.fmean(seed_means), terms, seeds, items, confidence=confidence)
+
+
+def rung_item_interval(study: Study, ledger: Ledger, rung: Rung) -> ItemInterval | None:
+    """Return one rung's seed-and-item interval from the ledger, or None when item scores are missing or ragged."""
+    return seed_item_interval(item_improvements(study, ledger, rung), confidence=1.0 - study.claim.alpha)

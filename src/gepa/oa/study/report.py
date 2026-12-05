@@ -6,15 +6,19 @@ import statistics
 from typing import Any
 
 from gepa.oa.study.gates import Verdict
-from gepa.oa.study.item_interval import seed_item_interval
+from gepa.oa.study.item_interval import SEEDS_AND_ITEMS, ItemInterval, rung_item_interval
 from gepa.oa.study.ledger import Ledger
-from gepa.oa.study.pairs import item_improvements
 from gepa.oa.study.skew import observed_skew, skew_line
 from gepa.oa.study.spec import Study
+from gepa.oa.study.synthetic import Rung
 
 SEED_ONLY = (
     "What the intervals cover: seed-to-seed variation on the evaluation items that were run. "
     "They do not cover how the result would change with a different sample of items."
+)
+RUNG_LINES_SEED_ONLY = (
+    "What the intervals cover: each rung line above covers seed-to-seed variation on the evaluation items that "
+    "were run. The first screen's kill and the confirm verdict use an interval that also counts the choice of items."
 )
 
 
@@ -46,23 +50,32 @@ def _gate_line(study: Study, ledger: Ledger, gate: dict[str, Any]) -> str:
     )
 
 
+def _item_line(study: Study, rung: Rung, interval: ItemInterval) -> str:
+    """Return the seed-and-item interval of one rung and whether it decided the verdict."""
+    confidence = f"{(1.0 - study.claim.alpha):.0%}"
+    line = (
+        f"  {rung.label}, also counting the choice of its {interval.items} items: effect {interval.estimate:+.4f} "
+        f"({confidence} CI {interval.ci_low:+.4f} to {interval.ci_high:+.4f}); "
+    )
+    if study.claim.covers != SEEDS_AND_ITEMS:
+        return line + "the verdict uses the seed-only interval above"
+    if rung.role != "confirm":
+        return line + "a first screen kills only when this interval's upper bound is below smallest_effect"
+    return line + (
+        "this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these"
+    )
+
+
 def _coverage_lines(study: Study, ledger: Ledger) -> list[str]:
     """Say what the rung intervals cover, and add a seed-and-item interval when item scores were recorded."""
-    lines = [SEED_ONLY]
+    lines = [SEED_ONLY if study.claim.covers != SEEDS_AND_ITEMS else RUNG_LINES_SEED_ONLY]
     gated = {str(record["payload"].get("rung")) for record in ledger.events("gate") if "estimate" in record["payload"]}
     rungs = [rung for rung in study.ladder.rungs if rung.label in gated]
     if not rungs:
         return lines
-    rung = rungs[-1]
-    interval = seed_item_interval(item_improvements(study, ledger, rung), confidence=1.0 - study.claim.alpha)
-    if interval is None:
-        return lines
-    confidence = f"{(1.0 - study.claim.alpha):.0%}"
-    lines.append(
-        f"  {rung.label}, also counting the choice of its {interval.items} items: effect {interval.estimate:+.4f} "
-        f"({confidence} CI {interval.ci_low:+.4f} to {interval.ci_high:+.4f}); "
-        "the verdict uses the seed-only interval above"
-    )
+    interval = rung_item_interval(study, ledger, rungs[-1])
+    if interval is not None:
+        lines.append(_item_line(study, rungs[-1], interval))
     return lines
 
 

@@ -16,6 +16,15 @@ development rungs only. The runner's skew check withholds CONFIRMED from about
 instead of simulating it. It does not call the evaluator or the ledger; a test
 holds it to the real runner's rate. Three hundred studies is
 enough to place the power within a few points and keeps the check fast.
+
+When the claim covers seeds and items, the confirm test is the runner's
+seed-and-item interval. The simulation draws the held-out item sample's shift
+of the mean and its measured item variance from the declared ``item_sd`` and
+the number of held-out items, and assumes seed and item variation simply add,
+which is the cautious case. The development sample is drawn once per study and
+shifts every screen and scale rung together, as it does in a real run. Like
+the runner, the first screen's kill then uses an upper bound that counts the
+development items too.
 """
 
 from __future__ import annotations
@@ -23,11 +32,12 @@ from __future__ import annotations
 import math
 import random
 import statistics
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from gepa.oa.study.estimates import EffectEstimate
 from gepa.oa.study.gates import EffectType, GateAction, GateConfig, decide_gate, expected_effect
+from gepa.oa.study.item_interval import interval_from_terms
 from gepa.oa.study.skew import FALSE_FLAG_RATE, MIN_PAIRS
 from gepa.oa.study.stats import required_sample_size
 from gepa.oa.study.synthetic import Rung
@@ -51,6 +61,17 @@ class PowerPlan:
     expected_seed_sd: float
     sd_safety_margin: float
     skew_check: str = "block"
+    item_sd: float | None = None
+    items: int | None = None
+
+    def items_at(self, rung: Rung) -> int:
+        """Return the evaluation items a rung scores: its examples, unless the plan overrides every rung."""
+        return rung.examples if self.items is None else self.items
+
+    @property
+    def held_out_items(self) -> int:
+        """Return the evaluation items the confirm rung scores."""
+        return self.items_at(self.rungs[-1])
 
     @property
     def effect_type(self) -> EffectType:
@@ -75,6 +96,56 @@ class LadderPower:
 
     power: float
     trials: int
+
+
+@dataclass(frozen=True)
+class _ItemSample:
+    """How one simulated item sample differs from the population: its shift of the mean and its measured variance."""
+
+    luck: float = 0.0
+    spread: float = 1.0
+
+
+def _item_sample(items: int, rng: random.Random) -> _ItemSample:
+    """Draw one item sample's standardized shift and the ratio of its measured variance to the true one."""
+    return _ItemSample(rng.gauss(0.0, 1.0), rng.gammavariate((items - 1) / 2.0, 2.0) / (items - 1))
+
+
+@dataclass(frozen=True)
+class _Draws:
+    """One simulated study's random source and its development and held-out item samples."""
+
+    rng: random.Random
+    dev: _ItemSample
+    held_out: _ItemSample
+
+    def sample(self, rung: Rung) -> _ItemSample:
+        """Return the item sample a rung scores."""
+        return self.held_out if rung.role == "confirm" else self.dev
+
+    def seed_values(self, plan: PowerPlan, rung: Rung, count: int) -> list[float]:
+        """Draw seed-level differences at one rung, shifted by its item sample when the claim counts items."""
+        effect = plan.effect_at(rung.scale)
+        if plan.item_sd is not None:
+            effect += self.sample(rung).luck * plan.item_sd / math.sqrt(plan.items_at(rung))
+        return [effect + self.rng.gauss(0.0, plan.expected_seed_sd) for _ in range(count)]
+
+
+def _study_draws(plan: PowerPlan, rng: random.Random) -> _Draws:
+    """Draw one study's item samples; a plan that covers seeds only draws none."""
+    if plan.item_sd is None:
+        return _Draws(rng, _ItemSample(), _ItemSample())
+    return _Draws(rng, _item_sample(plan.items_at(plan.rungs[0]), rng), _item_sample(plan.held_out_items, rng))
+
+
+def _counting_items(plan: PowerPlan, rung: Rung, analysis: EffectEstimate, draws: _Draws) -> EffectEstimate:
+    """Return a rung's estimate with the interval the runner uses when the claim counts seeds and items."""
+    if plan.item_sd is None:
+        return analysis
+    items = plan.items_at(rung)
+    terms = (analysis.unit_sd**2 / analysis.n_units, plan.item_sd**2 * draws.sample(rung).spread / items, 0.0)
+    interval = interval_from_terms(analysis.estimate, terms, analysis.n_units, items, confidence=1.0 - plan.alpha)
+    return replace(analysis, ci_low=interval.ci_low, ci_high=interval.ci_high)
 
 
 @lru_cache(maxsize=256)
@@ -143,14 +214,14 @@ def _screen(
     values: list[float],
     cap: int,
     trend: list[TrendPoint],
-    rng: random.Random,
+    draws: _Draws,
 ) -> tuple[EffectEstimate, GateAction]:
     """Gate one screen or scale rung, extending up to its cap."""
-    effect = plan.effect_at(rung.scale)
     while True:
         analysis = _analysis(values, plan.alpha)
+        gated = _counting_items(plan, rung, analysis, draws) if index == 0 else analysis
         decision = decide_gate(
-            analysis,
+            replace(analysis, ci_high=max(analysis.ci_high, gated.ci_high)),
             scale=rung.scale,
             config=_config(plan, rung, cap),
             design_sd=plan.expected_seed_sd,
@@ -162,22 +233,21 @@ def _screen(
         if decision.action is not GateAction.EXTEND or len(values) >= cap:
             return analysis, decision.action
         target = min(cap, max(len(values) + 1, decision.required_seeds))
-        values.extend(effect + rng.gauss(0.0, plan.expected_seed_sd) for _ in range(target - len(values)))
+        values.extend(draws.seed_values(plan, rung, target - len(values)))
 
 
 def _one_study(plan: PowerPlan, seeds: int | None, caps: list[int], rng: random.Random) -> bool:
     """Run one simulated study and return whether it confirms."""
     trend: list[TrendPoint] = []
     measured_sd: float | None = None
+    draws = _study_draws(plan, rng)
     for index, rung in enumerate(plan.rungs):
         if _power_stopped(plan, measured_sd, caps[index]):
             return False
-        count = rung.seeds if seeds is None else seeds
-        effect = plan.effect_at(rung.scale)
-        values = [effect + rng.gauss(0.0, plan.expected_seed_sd) for _ in range(count)]
+        values = draws.seed_values(plan, rung, rung.seeds if seeds is None else seeds)
         if rung.role == "confirm":
-            return _confirmed(plan, _analysis(values, plan.alpha), trend)
-        analysis, action = _screen(plan, rung, index, values, caps[index], trend, rng)
+            return _confirmed(plan, _counting_items(plan, rung, _analysis(values, plan.alpha), draws), trend)
+        analysis, action = _screen(plan, rung, index, values, caps[index], trend, draws)
         if action in {GateAction.KILL, GateAction.UNAFFORDABLE, GateAction.UNPROMISING}:
             return False
         trend.append(TrendPoint(rung.scale, analysis))

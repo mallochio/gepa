@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from gepa.oa.study.gates import EffectType, expected_effect
+from gepa.oa.study.item_power import assumption_line, items_floor, planning_item_sd, too_few_items_lines
 from gepa.oa.study.ladder_power import PowerPlan, ladder_power, required_seeds
 from gepa.oa.study.pilot import metric_lines, pilot_run
 from gepa.oa.study.stats import required_sample_size
@@ -103,11 +104,14 @@ def _power_plan(study: Study) -> PowerPlan:
         expected_seed_sd=study.claim.expected_seed_sd,
         sd_safety_margin=study.claim.sd_safety_margin,
         skew_check=study.claim.skew_check,
+        item_sd=planning_item_sd(study.claim),
     )
 
 
 def _needed_seeds(study: Study, plan: PowerPlan) -> int | None:
-    """Return the seeds a uniform confirmatory plan would need."""
+    """Return the seeds a uniform confirmatory plan would need, or None when no seed count up to 64 is enough."""
+    if plan.item_sd is not None and plan.held_out_items < items_floor(plan):
+        return None
     start = max(
         2,
         required_sample_size(
@@ -121,15 +125,28 @@ def _needed_seeds(study: Study, plan: PowerPlan) -> int | None:
     return required_seeds(plan, trials=300, start=start)
 
 
-def _power_advice(seeds: int, needed: int | None) -> list[str]:
-    """Return the plain-language verdict for the declared seed count."""
+def _power_advice(study: Study, plan: PowerPlan, needed: int | None) -> list[str]:
+    """Return the plain-language verdict for the declared seed count and, when it counts, the held-out item count."""
+    seeds = study.ladder.rungs[0].seeds
     if needed is None:
+        seed_only = None if plan.item_sd is None else _needed_seeds(study, replace(plan, item_sd=None))
+        if seed_only is not None:
+            return too_few_items_lines(study, plan, seed_only)
         return ["    add a rung at a different scale or raise smallest_effect"]
     if seeds >= needed:
         return ["    ok: the declared seeds reach the target on this ladder"]
     return [
         f"    this ladder is a screen: {seeds} seeds explore cheaply, but a confirmatory claim needs {needed} seeds per rung"
     ]
+
+
+def _confirm_test_line(study: Study, plan: PowerPlan) -> str:
+    """Return the confirm test's name, its sample, and its null rate."""
+    seeds = study.ladder.rungs[-1].seeds
+    test = f"paired t, {seeds} seeds"
+    if plan.item_sd is not None:
+        test = f"seed-and-item interval, {seeds} seeds x {plan.held_out_items} items"
+    return f"  confirm test {test}: one-sided null rate {one_sided_null_rate(study.claim.alpha):.3f}"
 
 
 def _power_lines(study: Study) -> list[str]:
@@ -154,11 +171,9 @@ def _power_lines(study: Study) -> list[str]:
             f"({declared.trials} simulated studies); {need_text}"
         ),
     ]
-    lines.extend(_power_advice(seeds, needed))
-    lines.append(
-        f"  confirm test paired t, {study.ladder.rungs[-1].seeds} seeds: one-sided null rate "
-        f"{one_sided_null_rate(study.claim.alpha):.3f}"
-    )
+    lines[2:2] = assumption_line(study, plan)
+    lines.extend(_power_advice(study, plan, needed))
+    lines.append(_confirm_test_line(study, plan))
     return lines
 
 

@@ -17,6 +17,7 @@ from gepa.oa.study.checks import budget_stop, power_stop, previous_run, run_pref
 from gepa.oa.study.extension import extend_target, last_gate_payload, run_seeds
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger
+from gepa.oa.study.pairs import ITEM_SCORES_MISSING, recorded_item_scores
 from gepa.oa.study.registration import ensure_registration, open_ledger
 from gepa.oa.study.rung_gate import apply_gate
 from gepa.oa.study.search_runner import resolve_treatment
@@ -113,6 +114,8 @@ def _result_problem(study: Study, result: Any) -> str | None:
     missing = sorted(required.difference(result.metrics))
     if missing:
         return f"evaluator did not return metrics {missing}"
+    if study.claim.covers == "seeds_and_items" and not recorded_item_scores(result.info):
+        return ITEM_SCORES_MISSING
     return None
 
 

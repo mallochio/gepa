@@ -113,9 +113,15 @@ class Claim:
     test: str = "paired_t"
     bootstrap_resamples: int = 200
     skew_check: str = "block"
+    covers: str = "seeds"
+    expected_item_sd: float | None = None
 
     def __post_init__(self) -> None:
         """Reject claim fields outside their statistical ranges."""
+        if self.covers not in {"seeds", "seeds_and_items"}:
+            raise ValueError(f"covers must be 'seeds' or 'seeds_and_items', got {self.covers!r}")
+        if self.expected_item_sd is not None and self.expected_item_sd <= 0:
+            raise ValueError(f"expected_item_sd must be positive when set, got {self.expected_item_sd}")
         if not self.metric:
             raise ValueError("claim metric must not be empty")
         if self.direction not in {"higher", "lower"}:

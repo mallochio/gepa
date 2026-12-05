@@ -10,6 +10,12 @@ from gepa.oa.study.synthetic import Rung
 if TYPE_CHECKING:
     from gepa.oa.study.spec import Study
 
+ITEM_SCORES_MISSING = (
+    "the claim covers seeds and items, but the evaluator recorded no per-item scores; return "
+    "EvaluationResult(metrics=..., info={'item_scores': [...]}) with one score per evaluation item, "
+    "or set Claim(covers='seeds')"
+)
+
 
 def counted_payloads(ledger: Ledger, rung: Rung) -> list[dict[str, Any]]:
     """Return counted run records for one rung."""
@@ -62,14 +68,21 @@ def improvements(study: Study, ledger: Ledger, rung: Rung) -> list[float]:
     return [sign * (treat - base) for base, treat in zip(baseline, treatment, strict=True)]
 
 
+def recorded_item_scores(info: Any) -> list[float]:
+    """Return the per-item scores a run recorded in its ``info``, or nothing when it recorded none."""
+    values = info.get("item_scores") if isinstance(info, dict) else None
+    if isinstance(values, (list, tuple)) and values and all(isinstance(value, (int, float)) for value in values):
+        return [float(value) for value in values]
+    return []
+
+
 def _item_scores(ledger: Ledger, rung: Rung) -> dict[tuple[str, int], list[float]]:
     """Index each counted run's recorded per-item scores by arm name and seed."""
     scores: dict[tuple[str, int], list[float]] = {}
     for payload in counted_payloads(ledger, rung):
-        info = payload.get("info")
-        values = info.get("item_scores") if isinstance(info, dict) else None
-        if isinstance(values, list) and values and all(isinstance(value, (int, float)) for value in values):
-            scores[(str(payload.get("arm")), int(payload.get("seed", -1)))] = [float(value) for value in values]
+        values = recorded_item_scores(payload.get("info"))
+        if values:
+            scores[(str(payload.get("arm")), int(payload.get("seed", -1)))] = values
     return scores
 
 

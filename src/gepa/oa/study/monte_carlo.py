@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import MemoryLedger
-from gepa.oa.study.runner import run_on_ledger
+from gepa.oa.study.runner import StudyResult, run_on_ledger
 from gepa.oa.study.spec import Arm, Claim, Ladder, RunContext, Split, Splits, Study
 from gepa.oa.study.stats import wilson_interval
 from gepa.oa.study.synthetic import Rung
@@ -120,10 +120,21 @@ class SimulatedRun:
     confirm_test_passed: bool
 
 
-def run_once(study: Study) -> SimulatedRun:
-    """Run one study through the real runner on a fresh in-memory ledger."""
+def run_ledger(study: Study) -> tuple[StudyResult, MemoryLedger]:
+    """Run one study through the real runner on a fresh in-memory ledger and return its result and that ledger.
+
+    An evaluator with a ``new_study`` method is told first, so it can draw a fresh sample of items.
+    """
     ledger = MemoryLedger()
-    result = run_on_ledger(study, ledger, ledger.path)
+    new_study = getattr(study.evaluator, "new_study", None)
+    if callable(new_study):
+        new_study()
+    return run_on_ledger(study, ledger, ledger.path), ledger
+
+
+def run_once(study: Study) -> SimulatedRun:
+    """Run one study through the real runner and summarize how far it got."""
+    result, ledger = run_ledger(study)
     gates = [record["payload"] for record in ledger.events("gate")]
     last = gates[-1] if gates else {}
     confirm = study.ladder.rungs[-1].label

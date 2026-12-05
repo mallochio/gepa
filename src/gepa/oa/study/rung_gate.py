@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import statistics
+from dataclasses import replace
 from typing import Sequence
 
 from gepa.oa.study.confirm_growth import confirm_result
 from gepa.oa.study.estimates import EffectEstimate
 from gepa.oa.study.gate_ledger import append_gate, trend_points
 from gepa.oa.study.gates import EffectType, GateConfig, GateDecision, Verdict, decide_gate
+from gepa.oa.study.item_interval import SEEDS_AND_ITEMS, rung_item_interval
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.pairs import by_arm, counted_metrics, counted_payloads, pair_seeds
 from gepa.oa.study.spec import Study
@@ -73,6 +75,20 @@ def _gate_config(study: Study, rung: Rung) -> GateConfig:
     )
 
 
+def _first_screen_estimate(study: Study, ledger: Ledger, rung: Rung, estimate: EffectEstimate) -> EffectEstimate:
+    """Return the estimate a first screen is gated on.
+
+    When the claim covers seeds and items, the upper bound that can kill the study also counts the choice of
+    development items, so an unlucky item sample does not kill a real effect.
+    """
+    if study.claim.covers != SEEDS_AND_ITEMS:
+        return estimate
+    interval = rung_item_interval(study, ledger, rung)
+    if interval is None:
+        return estimate
+    return replace(estimate, ci_high=max(estimate.ci_high, interval.ci_high))
+
+
 def _apply_decision(
     study: Study,
     ledger: Ledger,
@@ -110,7 +126,7 @@ def _screen_result(
     """Apply the shared gate to a screen or scale rung."""
     next_rung = _next_rung(study, rung_index)
     decision = decide_gate(
-        estimate,
+        _first_screen_estimate(study, ledger, rung, estimate) if rung_index == 0 else estimate,
         scale=rung.scale,
         config=_gate_config(study, rung),
         design_sd=study.claim.expected_seed_sd,
