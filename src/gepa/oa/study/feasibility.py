@@ -1,32 +1,10 @@
 """Phase 1 feasibility grid for Gauntlet's screen-then-confirm ladder.
 
-This follows the gate rules in the Gauntlet design:
-
-* A **screen** rung is not inferential. It promotes when the effect's upper
-  confidence bound is at least ``min_effect`` and the point estimate is above
-  zero. It kills when the upper bound is below ``min_effect``. A screen that
-  promotes releases the confirm rung's budget; it does not make the claim.
-* A **confirm** rung runs the claim's test on fresh seeds. It confirms when the
-  lower confidence bound is above zero. The power check must be satisfied
-  before the confirm rung is affordable: if the required number of seeds
-  exceeds the rung's seed cap, the study is UNAFFORDABLE.
-* Only the confirm rung can return CONFIRMED, so screening looks do not
-  accumulate false positives.
-
-The simulation is a paired per-seed difference ``delta ~ Normal(effect,
-sigma)``. Each cell uses the same seed count for the screen and the confirm
-rung, so the grid is a diagonal through the 2-6 seed space. The approved
-default is screen=6, confirm=6; the earlier design default screen=4, confirm=6
-point is reported separately for comparison. A study starts at the screen
-rung; only screens that promote reach the confirm rung. Screen and confirm
-samples are independent, which models fresh confirmation seeds.
-
-Run with::
+The grid simulates paired per-seed differences, walks the screen and confirm
+rungs through the shared gate, and reports false-confirmation, power,
+screen-kill, and unaffordable rates with Wilson intervals. Run it with::
 
     uv run python -m gepa.oa.study.feasibility --reps 2000 --bootstrap 250
-
-Wilson 95% intervals describe Monte Carlo noise in the simulated rate, not
-uncertainty about a real experiment.
 """
 
 from __future__ import annotations
@@ -38,8 +16,10 @@ import sys
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 
+from gepa.oa.study.gates import GateAction, GateConfig, decide_gate
 from gepa.oa.study.harness import wilson_interval
-from gepa.oa.study.stats import paired_bootstrap, required_sample_size
+from gepa.oa.study.stats import required_sample_size
+from gepa.oa.study.t_test import mean_t_test
 
 ALPHA = 0.05
 TARGET_POWER = 0.80
@@ -101,18 +81,24 @@ class SeedCell:
 
 
 def _screen_decision(sigma: float, screen_seeds: int, true_effect: float, rng: random.Random, n_resamples: int) -> str:
-    """Return the screen outcome for one simulated study.
-
-    The upper bound can reach ``min_effect`` with a negative point estimate
-    only with a very wide interval. The screen cannot promote it.
-    """
+    """Return the screen outcome for one simulated study through the shared gate."""
+    del n_resamples
     deltas = [rng.gauss(true_effect, sigma) for _ in range(screen_seeds)]
-    analysis = paired_bootstrap([0.0] * screen_seeds, deltas, n_resamples=n_resamples, rng=rng)
-    if analysis.ci_high < MIN_EFFECT:
+    analysis = mean_t_test(deltas, confidence=1.0 - ALPHA)
+    decision = decide_gate(
+        analysis,
+        scale=1.0,
+        config=GateConfig(MIN_EFFECT, alpha=ALPHA, target_power=TARGET_POWER, max_seeds=screen_seeds),
+        design_sd=sigma,
+        has_next_rung=True,
+        next_rung_affordable=True,
+        first_screen=True,
+    )
+    if decision.action is GateAction.KILL:
         return "killed"
-    if analysis.estimate <= 0.0:
-        return "unaffordable"
-    return "promoted"
+    if decision.action is GateAction.PROMOTE:
+        return "promoted"
+    return "unaffordable"
 
 
 def _confirm_decision(
@@ -122,9 +108,10 @@ def _confirm_decision(
     rng: random.Random,
     n_resamples: int,
 ) -> str:
-    """Return the confirm outcome for one simulated study."""
+    """Return the confirm outcome for one simulated study through the paired t-test."""
+    del n_resamples
     deltas = [rng.gauss(true_effect, sigma) for _ in range(confirm_seeds)]
-    analysis = paired_bootstrap([0.0] * confirm_seeds, deltas, n_resamples=n_resamples, rng=rng)
+    analysis = mean_t_test(deltas, confidence=1.0 - ALPHA)
     if analysis.ci_low > 0.0:
         return "confirmed"
     if analysis.ci_high < 0.0:
@@ -347,7 +334,7 @@ def format_grid(cells: Sequence[SeedCell], *, seed_counts: Sequence[int] = SEED_
     """Render the SD-ratio by seed-count feasibility grid."""
     by_cell = {(cell.sd_ratio, cell.confirm_seeds): cell for cell in cells}
     sd_values = sorted({cell.sd_ratio for cell in cells})
-    header = f"{'SD/min_effect':>13} " + " ".join(f"{n:>4}" for n in seed_counts)
+    header = f"{'SD/smallest_effect':>13} " + " ".join(f"{n:>4}" for n in seed_counts)
     lines = [
         "Legend: P=feasible, ~=interval crosses a target, X=point estimate misses",
         "Columns are the seed count used for both the screen and the confirm rung.",

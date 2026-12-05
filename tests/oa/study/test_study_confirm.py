@@ -66,7 +66,7 @@ def test_confirm_run_covers_every_arm_rung_and_seed(tmp_path: Path) -> None:
         (arm, rung.label, seed)
         for arm in (study.baseline.name, study.treatment.name)
         for rung in study.ladder.rungs
-        for seed in range(rung.n_clusters)
+        for seed in range(rung.seeds)
     }
 
     sealed_index = next(index for index, event in enumerate(events) if event["event"] == "sealed_open")
@@ -133,7 +133,7 @@ def test_changed_spec_after_registration_is_inadmissible(tmp_path: Path) -> None
     study = make_study()
     run_study(study, tmp_path)
 
-    changed = replace(study, claim=replace(study.claim, min_effect=0.3))
+    changed = replace(study, claim=replace(study.claim, smallest_effect=0.3))
     result = run_study(changed, tmp_path)
 
     assert result.verdict is Verdict.INADMISSIBLE
@@ -195,16 +195,11 @@ def test_preflight_failure_is_inadmissible_and_stops_before_runs(tmp_path: Path)
     assert ledger.events("run") == []
 
 
-def test_power_check_stops_before_runs_when_six_seeds_are_not_enough(tmp_path: Path) -> None:
-    claim = replace(make_study().claim, prior_sd=0.5)
-    result = run_study(make_study(claim=claim), tmp_path)
+def test_power_check_rejects_six_seeds_that_cannot_reach_power() -> None:
+    claim = replace(make_study().claim, expected_seed_sd=0.5)
 
-    assert result.verdict is Verdict.UNAFFORDABLE
-    ledger = Ledger.open(tmp_path / "ledger.jsonl")
-    assert ledger.events("run") == []
-    gate = ledger.last("gate")
-    assert gate is not None
-    assert gate["payload"]["action"] == "unaffordable"
+    with pytest.raises(ValueError, match="claim cannot be confirmed"):
+        make_study(claim=claim)
 
 
 def test_later_rung_guard_violation_kills_without_a_second_effect_screen(tmp_path: Path) -> None:

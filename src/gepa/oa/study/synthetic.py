@@ -21,18 +21,12 @@ gate logic and the bootstrap.
 
 from __future__ import annotations
 
-import itertools
 import math
 import random
 from dataclasses import dataclass
 
 from gepa.oa.study.gates import (
     EffectType,
-    GateAction,
-    GateConfig,
-    GateDecision,
-    Verdict,
-    decide_gate,
 )
 from gepa.oa.study.stats import EffectEstimate, cluster_bootstrap, paired_bootstrap
 
@@ -45,10 +39,10 @@ class Rung:
         label: Human-readable name, e.g. ``"screen"``.
         scale: Compute scale of the rung. For ``grows`` effects this is the
             quantity the effect grows with.
-        n_items: Number of paired evaluation items.
-        n_clusters: Number of seed clusters. Items are assigned round-robin, so
-            every cluster has the same size; ``n_items`` must be divisible by
-            ``n_clusters``. Set equal to ``n_items`` for an unclustered,
+        examples: Number of paired evaluation items.
+        seeds: Number of seed clusters. Items are assigned round-robin, so
+            every cluster has the same size; ``examples`` must be divisible by
+            ``seeds``. Set equal to ``examples`` for an unclustered,
             paired-only design.
         cost: Abstract compute cost, used only for the affordability gate.
         role: ``"screen"`` is the first effect-size filter, ``"scale"`` checks
@@ -58,8 +52,8 @@ class Rung:
 
     label: str
     scale: float
-    n_items: int
-    n_clusters: int
+    examples: int
+    seeds: int
     cost: float
     role: str = "screen"
 
@@ -71,14 +65,14 @@ class Rung:
             raise ValueError(f"role must be screen, scale, or confirm, got {self.role!r}")
         if self.scale <= 0:
             raise ValueError(f"scale must be positive, got {self.scale}")
-        if self.n_items < 2:
-            raise ValueError(f"n_items must be at least 2, got {self.n_items}")
-        if self.n_clusters < 2:
-            raise ValueError(f"n_clusters must be at least 2, got {self.n_clusters}")
-        if self.n_clusters > self.n_items:
-            raise ValueError(f"n_clusters ({self.n_clusters}) cannot exceed n_items ({self.n_items})")
-        if self.n_items % self.n_clusters != 0:
-            raise ValueError(f"n_items ({self.n_items}) must be divisible by n_clusters ({self.n_clusters})")
+        if self.examples < 2:
+            raise ValueError(f"examples must be at least 2, got {self.examples}")
+        if self.seeds < 2:
+            raise ValueError(f"seeds must be at least 2, got {self.seeds}")
+        if self.seeds > self.examples:
+            raise ValueError(f"seeds ({self.seeds}) cannot exceed examples ({self.examples})")
+        if self.examples % self.seeds != 0:
+            raise ValueError(f"examples ({self.examples}) must be divisible by seeds ({self.seeds})")
         if self.cost < 0:
             raise ValueError(f"cost must be non-negative, got {self.cost}")
 
@@ -178,12 +172,12 @@ class SyntheticEvaluator:
 
     def design_sd(self, rung: Rung) -> float:
         """Frozen per-unit SD the gate should use for its power check."""
-        cluster_size = rung.n_items // rung.n_clusters
+        cluster_size = rung.examples // rung.seeds
         return self.effect.cluster_mean_sd(rung.scale, cluster_size)
 
     def sample(self, rung: Rung, rng: random.Random) -> PairedSample:
         """Draw one paired sample with seed-cluster shocks and scale trends."""
-        seed_shocks = [rng.gauss(0.0, self.effect.seed_sd) for _ in range(rung.n_clusters)]
+        seed_shocks = [rng.gauss(0.0, self.effect.seed_sd) for _ in range(rung.seeds)]
         effect = self.effect.effect_at(rung.scale)
         noise_sd = self.effect.noise_at(rung.scale)
         baseline_shift = self.effect.baseline_scale_slope * math.log(rung.scale)
@@ -191,8 +185,8 @@ class SyntheticEvaluator:
         baseline: list[float] = []
         treatment: list[float] = []
         cluster_ids: list[int] = []
-        for item in range(rung.n_items):
-            cluster_id = item % rung.n_clusters
+        for item in range(rung.examples):
+            cluster_id = item % rung.seeds
             difficulty = rng.gauss(0.0, self.effect.item_difficulty_sd)
             base = self.effect.baseline_mean + baseline_shift + difficulty + rng.gauss(0.0, self.effect.baseline_sd)
             delta = effect + seed_shocks[cluster_id] + rng.gauss(0.0, noise_sd)
@@ -220,7 +214,7 @@ def analyze_sample(
     cluster) resamples pairs; with singleton clusters the two are equivalent,
     but the paired path is faster and states the design plainly.
     """
-    if sample.rung.n_clusters < sample.rung.n_items:
+    if sample.rung.seeds < sample.rung.examples:
         return cluster_bootstrap(
             sample.baseline,
             sample.treatment,
@@ -234,110 +228,3 @@ def analyze_sample(
         n_resamples=n_resamples,
         rng=rng,
     )
-
-
-@dataclass(frozen=True)
-class StudyOutcome:
-    """Terminal result of one simulated study."""
-
-    verdict: Verdict
-    action: GateAction
-    rung_index: int
-    rung_label: str
-    estimate: float
-    ci_low: float
-    ci_high: float
-    n_units: int
-    expected_effect: float
-    futility_threshold: float
-    power: float
-    survived_first_rung: bool
-
-    def as_dict(self) -> dict[str, object]:
-        """Return the outcome as a JSON-serializable mapping."""
-        return {
-            "verdict": self.verdict.value,
-            "action": self.action.value,
-            "rung_index": self.rung_index,
-            "rung_label": self.rung_label,
-            "estimate": self.estimate,
-            "ci_low": self.ci_low,
-            "ci_high": self.ci_high,
-            "n_units": self.n_units,
-            "expected_effect": self.expected_effect,
-            "futility_threshold": self.futility_threshold,
-            "power": self.power,
-            "survived_first_rung": self.survived_first_rung,
-        }
-
-
-@dataclass(frozen=True)
-class SimulatedStudy:
-    """A synthetic effect, a compute ladder, and the claim's gate config."""
-
-    effect: SyntheticEffect
-    rungs: tuple[Rung, ...]
-    config: GateConfig
-    budget: float | None = None
-
-    def __post_init__(self) -> None:
-        """Reject an empty, unordered, or negative-budget ladder."""
-        if not self.rungs:
-            raise ValueError("a study needs at least one rung")
-        scales = [rung.scale for rung in self.rungs]
-        if any(later <= earlier for earlier, later in itertools.pairwise(scales)):
-            raise ValueError(f"rung scales must be strictly increasing, got {scales}")
-        if self.budget is not None and self.budget < 0:
-            raise ValueError(f"budget must be non-negative, got {self.budget}")
-
-    def run(self, rng: random.Random, *, bootstrap_resamples: int = 1000) -> StudyOutcome:
-        """Walk the ladder until a terminal gate decision."""
-        evaluator = SyntheticEvaluator(self.effect)
-        spent = 0.0
-        survived_first_rung = True
-
-        for index, rung in enumerate(self.rungs):
-            sample = evaluator.sample(rung, rng)
-            analysis = analyze_sample(sample, n_resamples=bootstrap_resamples, rng=rng)
-            spent += rung.cost
-
-            has_next_rung = index + 1 < len(self.rungs)
-            if has_next_rung and self.budget is not None:
-                next_cost = self.rungs[index + 1].cost
-                next_rung_affordable = spent + next_cost <= self.budget + 1e-12
-            else:
-                next_rung_affordable = has_next_rung
-
-            decision: GateDecision = decide_gate(
-                analysis,
-                scale=rung.scale,
-                config=self.config,
-                effect_type=self.effect.effect_type,
-                reference_scale=self.effect.reference_scale,
-                growth_exponent=self.effect.growth_exponent,
-                design_sd=evaluator.design_sd(rung),
-                has_next_rung=has_next_rung,
-                next_rung_affordable=next_rung_affordable,
-            )
-
-            if index == 0 and decision.action is GateAction.KILL:
-                survived_first_rung = False
-
-            if decision.action is not GateAction.EXTEND:
-                assert decision.verdict is not None
-                return StudyOutcome(
-                    verdict=decision.verdict,
-                    action=decision.action,
-                    rung_index=index,
-                    rung_label=rung.label,
-                    estimate=analysis.estimate,
-                    ci_low=analysis.ci_low,
-                    ci_high=analysis.ci_high,
-                    n_units=analysis.n_units,
-                    expected_effect=decision.expected_effect,
-                    futility_threshold=decision.futility_threshold,
-                    power=decision.power,
-                    survived_first_rung=survived_first_rung,
-                )
-
-        raise RuntimeError("study ladder ended without a terminal gate decision")

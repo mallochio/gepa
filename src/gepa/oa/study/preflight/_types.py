@@ -39,6 +39,23 @@ class HookAdapter:
         return function(*args, **kwargs)
 
 
+class FingerprintedCheck:
+    """Wrap a check callable with a frozen configuration fingerprint."""
+
+    def __init__(self, check: Callable[..., CheckResult], config: Mapping[str, Any]) -> None:
+        """Store the wrapped check and its configuration."""
+        self._check = check
+        self._config = dict(config)
+
+    def __call__(self, *args: Any, **kwargs: Any) -> CheckResult:
+        """Run the wrapped check."""
+        return self._check(*args, **kwargs)
+
+    def spec_fingerprint(self) -> dict[str, Any]:
+        """Return the frozen configuration used by this check."""
+        return dict(self._config)
+
+
 @dataclass(frozen=True)
 class CheckResult:
     """The outcome of one preflight check."""

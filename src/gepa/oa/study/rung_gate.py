@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-import random
 import statistics
 from typing import Any, Sequence
 
-from gepa.oa.study.gates import Verdict
+from gepa.oa.study.estimates import EffectEstimate
+from gepa.oa.study.gates import EffectType, GateConfig, Verdict, decide_gate
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.spec import Study
-from gepa.oa.study.stats import EffectEstimate, paired_bootstrap
+from gepa.oa.study.stats import required_sample_size
 from gepa.oa.study.synthetic import Rung
+from gepa.oa.study.t_test import paired_t_test
 from gepa.oa.study.verdict import StudyResult, record_verdict
 
 
@@ -39,7 +40,7 @@ def _pair_seeds(study: Study, rung: Rung, by_arm: dict[tuple[str, int], dict[str
     """Return seeds that have counted metrics for both arms."""
     return [
         seed
-        for seed in range(rung.n_clusters)
+        for seed in range(rung.seeds)
         if (study.baseline.name, seed) in by_arm and (study.treatment.name, seed) in by_arm
     ]
 
@@ -68,25 +69,20 @@ def guard_violations(study: Study, ledger: Ledger, rung: Rung) -> tuple[str, ...
         if not diffs:
             violations.append(f"{guard.name}: no complete pairs")
             continue
-        mean_drop = statistics.fmean(diffs)
-        if mean_drop < -guard.max_drop:
-            violations.append(f"{guard.name}: {mean_drop:.4g} < -{guard.max_drop:.4g}")
+        change = statistics.fmean(diffs)
+        worse = change if guard.direction == "lower" else -change
+        if worse > guard.max_drop:
+            violations.append(f"{guard.name}: {worse:.4g} worse than allowed {guard.max_drop:.4g}")
     return tuple(violations)
 
 
-def analysis(study: Study, baseline: Sequence[float], treatment: Sequence[float], rung: Rung) -> EffectEstimate:
-    """Bootstrap the claim's paired effect at one rung."""
+def analysis(study: Study, baseline: Sequence[float], treatment: Sequence[float]) -> EffectEstimate:
+    """Return the claim's paired t interval at one rung."""
     if study.claim.direction == "higher":
         left, right = list(baseline), list(treatment)
     else:
         left, right = list(treatment), list(baseline)
-    seed = int(study.spec_hash()[:16], 16) + sum(ord(character) for character in rung.label)
-    return paired_bootstrap(
-        left,
-        right,
-        n_resamples=study.claim.bootstrap_resamples,
-        rng=random.Random(seed),
-    )
+    return paired_t_test(left, right, confidence=1.0 - study.claim.alpha)
 
 
 def append_gate(
@@ -113,36 +109,51 @@ def append_gate(
                 "ci_low": estimate.ci_low,
                 "ci_high": estimate.ci_high,
                 "n_units": estimate.n_units,
+                "unit_sd": estimate.unit_sd,
             }
         )
     ledger.append("gate", payload)
 
 
-def _kill_for_guards(
-    study: Study, ledger: Ledger, rung: Rung, estimate: EffectEstimate, violations: tuple[str, ...]
-) -> StudyResult:
-    """Record a guard-violation kill."""
-    reason = "guard violated: " + "; ".join(violations)
-    append_gate(ledger, rung, "kill", reason, estimate=estimate, guard_violations=violations)
-    return record_verdict(study, ledger, Verdict.KILLED, reason)
+def _budget_after(study: Study, ledger: Ledger, rung: Rung) -> bool:
+    """Return whether the next rung fits the remaining budget."""
+    if study.ladder.budget is None:
+        return True
+    return ledger.spent_budget() + rung.cost <= study.ladder.budget
 
 
-def _first_screen_gate(study: Study, ledger: Ledger, rung: Rung, estimate: EffectEstimate) -> StudyResult | None:
-    """Apply the first screen's effect-size and point-estimate rules."""
-    if estimate.ci_high < study.claim.min_effect:
-        reason = f"first-screen upper bound {estimate.ci_high:.4g} is below min_effect {study.claim.min_effect:.4g}"
-        append_gate(ledger, rung, "kill", reason, estimate=estimate)
-        return record_verdict(study, ledger, Verdict.KILLED, reason)
-    if estimate.estimate <= 0:
-        reason = "first-screen point estimate is non-positive"
+def _next_rung(study: Study, rung_index: int) -> Rung | None:
+    """Return the rung after ``rung_index``, if any."""
+    rungs = study.ladder.rungs
+    return rungs[rung_index + 1] if rung_index + 1 < len(rungs) else None
+
+
+def _gate_config(study: Study, rung: Rung) -> GateConfig:
+    """Return the gate thresholds for one rung."""
+    return GateConfig(
+        smallest_effect=study.claim.smallest_effect,
+        alpha=study.claim.alpha,
+        target_power=study.claim.target_power,
+        sd_safety_margin=study.claim.sd_safety_margin,
+        max_seeds=rung.seeds,
+        effect_type=EffectType(study.ladder.effect_over_compute),
+        reference_scale=study.ladder.rungs[-1].scale,
+        growth_exponent=study.ladder.growth_exponent,
+    )
+
+
+def _confirm_result(study: Study, ledger: Ledger, rung: Rung, estimate: EffectEstimate) -> StudyResult:
+    """Apply the confirm rung's paired t-test."""
+    needed = required_sample_size(
+        study.claim.smallest_effect,
+        study.claim.expected_seed_sd * study.claim.sd_safety_margin,
+        alpha=study.claim.alpha,
+        target_power=study.claim.target_power,
+    )
+    if needed > rung.seeds:
+        reason = f"confirm power check needs {needed} seeds, cap is {rung.seeds}"
         append_gate(ledger, rung, "unaffordable", reason, estimate=estimate)
         return record_verdict(study, ledger, Verdict.UNAFFORDABLE, reason)
-    append_gate(ledger, rung, "promote", "first-screen bound reached min_effect", estimate=estimate)
-    return None
-
-
-def _confirm_gate(study: Study, ledger: Ledger, rung: Rung, estimate: EffectEstimate) -> StudyResult:
-    """Apply the confirm rung's claim test."""
     if estimate.ci_low > 0:
         append_gate(ledger, rung, "confirm", "confirm lower bound excludes zero", estimate=estimate)
         return record_verdict(study, ledger, Verdict.CONFIRMED, "confirm lower bound excludes zero")
@@ -153,14 +164,36 @@ def _confirm_gate(study: Study, ledger: Ledger, rung: Rung, estimate: EffectEsti
     return record_verdict(study, ledger, Verdict.INCONCLUSIVE, "confirm interval includes zero")
 
 
-def _later_rung_gate(study: Study, ledger: Ledger, rung: Rung, estimate: EffectEstimate) -> StudyResult | None:
-    """Promote a later screen, or stop when its point estimate is non-positive."""
-    if estimate.estimate <= 0:
-        reason = f"later rung point estimate {estimate.estimate:.4g} is non-positive"
-        append_gate(ledger, rung, "unaffordable", reason, estimate=estimate)
-        return record_verdict(study, ledger, Verdict.UNAFFORDABLE, reason)
-    append_gate(ledger, rung, "promote", "guards hold at the later rung", estimate=estimate)
+def _screen_result(
+    study: Study, ledger: Ledger, rung: Rung, rung_index: int, estimate: EffectEstimate, violations: tuple[str, ...]
+) -> StudyResult | None:
+    """Apply the shared gate to a screen or scale rung."""
+    next_rung = _next_rung(study, rung_index)
+    decision = decide_gate(
+        estimate,
+        scale=rung.scale,
+        config=_gate_config(study, rung),
+        design_sd=study.claim.expected_seed_sd,
+        has_next_rung=next_rung is not None,
+        next_rung_affordable=next_rung is not None and _budget_after(study, ledger, next_rung),
+        first_screen=rung_index == 0,
+        guard_violations=violations,
+    )
+    append_gate(ledger, rung, decision.action.value, decision.reason, estimate=estimate, guard_violations=violations)
+    if decision.verdict is not None:
+        return record_verdict(study, ledger, decision.verdict, decision.reason)
     return None
+
+
+def _confirm_with_guards(
+    study: Study, ledger: Ledger, rung: Rung, estimate: EffectEstimate, violations: tuple[str, ...]
+) -> StudyResult:
+    """Kill a confirm rung on a guard, otherwise run the paired t-test."""
+    if violations:
+        reason = "guard violated: " + "; ".join(violations)
+        append_gate(ledger, rung, "kill", reason, estimate=estimate, guard_violations=violations)
+        return record_verdict(study, ledger, Verdict.KILLED, reason)
+    return _confirm_result(study, ledger, rung, estimate)
 
 
 def apply_gate(study: Study, ledger: Ledger, rung: Rung, rung_index: int) -> StudyResult | None:
@@ -172,13 +205,8 @@ def apply_gate(study: Study, ledger: Ledger, rung: Rung, rung_index: int) -> Stu
     except ValueError as exc:
         append_gate(ledger, rung, "unaffordable", str(exc))
         return record_verdict(study, ledger, Verdict.UNAFFORDABLE, str(exc))
-
-    estimate = analysis(study, baseline, treatment, rung)
+    estimate = analysis(study, baseline, treatment)
     violations = guard_violations(study, ledger, rung)
-    if violations:
-        return _kill_for_guards(study, ledger, rung, estimate, violations)
-    if rung_index == 0:
-        return _first_screen_gate(study, ledger, rung, estimate)
     if rung.role == "confirm":
-        return _confirm_gate(study, ledger, rung, estimate)
-    return _later_rung_gate(study, ledger, rung, estimate)
+        return _confirm_with_guards(study, ledger, rung, estimate, violations)
+    return _screen_result(study, ledger, rung, rung_index, estimate, violations)

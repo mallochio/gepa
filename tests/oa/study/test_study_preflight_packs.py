@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
 from pathlib import Path
 
 from gepa.oa.study import (
@@ -80,16 +81,16 @@ def _make_study(*, preflight: tuple = ()) -> Study:
         treatment=Arm("treatment", "treatment"),
         evaluator=SyntheticArmEvaluator(effect),
         splits=Splits(
-            search=Split("search", SEARCH_ITEMS, cluster_key="id"),
-            confirm=Split("confirm", CONFIRM_ITEMS, cluster_key="id"),
+            dev=Split("search", SEARCH_ITEMS, cluster_key="id"),
+            held_out=Split("confirm", CONFIRM_ITEMS, cluster_key="id"),
         ),
         preflight=preflight,
         ladder=Ladder(rungs=default_ladder(), budget=102.0),
         claim=Claim(
             metric="score",
             direction="higher",
-            min_effect=0.1,
-            prior_sd=0.025,
+            smallest_effect=0.1,
+            expected_seed_sd=0.025,
             guards=(Guard("quality", 0.01),),
             bootstrap_resamples=100,
         ),
@@ -135,14 +136,14 @@ def test_replay_and_split_checks_reject_changes() -> None:
     assert not core.deterministic_replay(flaky).run("candidate", context).passed
     split_check = core.split_disjointness_check()
     assert split_check.run("candidate", context).passed
-    overlapping = replace(
-        study,
+    overlapping = SimpleNamespace(
         splits=Splits(
-            search=Split("search", SEARCH_ITEMS, cluster_key="id"),
-            confirm=Split("confirm", SEARCH_ITEMS, cluster_key="id"),
-        ),
+            dev=Split("search", SEARCH_ITEMS, cluster_key="id"),
+            held_out=Split("confirm", SEARCH_ITEMS, cluster_key="id"),
+        )
     )
-    assert not split_check.run("candidate", _context(overlapping)).passed
+    context = RunContext(rung=context.rung, arm=context.arm, seed=0, split=overlapping.splits.search, study=overlapping)
+    assert not split_check.run("candidate", context).passed
 
 
 def test_sft_pack_checks_six_training_properties() -> None:

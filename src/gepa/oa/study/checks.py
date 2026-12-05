@@ -106,11 +106,23 @@ def budget_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
     return record_verdict(study, ledger, Verdict.UNAFFORDABLE, reason)
 
 
-def _required_confirm_seeds(study: Study) -> int:
+def _measured_sd(study: Study, ledger: Ledger) -> float:
+    """Return the declared SD or the last measured SD, whichever is larger."""
+    sd = study.claim.expected_seed_sd
+    for record in reversed(ledger.events("gate")):
+        payload = record.get("payload", {})
+        measured = payload.get("unit_sd")
+        if isinstance(measured, (int, float)) and measured > 0:
+            sd = max(sd, float(measured) * study.claim.sd_safety_margin)
+            break
+    return sd
+
+
+def _required_confirm_seeds(study: Study, ledger: Ledger) -> int:
     """Return the seed count the claim's power check needs."""
     return required_sample_size(
-        study.claim.min_effect,
-        study.claim.prior_sd,
+        study.claim.smallest_effect,
+        _measured_sd(study, ledger),
         alpha=study.claim.alpha,
         target_power=study.claim.target_power,
     )
@@ -118,10 +130,10 @@ def _required_confirm_seeds(study: Study) -> int:
 
 def power_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
     """Stop as unaffordable when the power check exceeds the rung's seed cap."""
-    required = _required_confirm_seeds(study)
-    if required <= rung.n_clusters:
+    required = _required_confirm_seeds(study, ledger)
+    if required <= rung.seeds:
         return None
-    reason = f"power check needs {required} seeds, cap is {rung.n_clusters}"
+    reason = f"power check needs {required} seeds, cap is {rung.seeds}"
     ledger.append(
         "gate",
         {
@@ -129,7 +141,7 @@ def power_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
             "action": "unaffordable",
             "reason": reason,
             "required_seeds": required,
-            "max_seeds": rung.n_clusters,
+            "max_seeds": rung.seeds,
         },
     )
     return record_verdict(study, ledger, Verdict.UNAFFORDABLE, reason)

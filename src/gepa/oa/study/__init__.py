@@ -34,7 +34,8 @@ from gepa.oa.study.gates import (
 )
 from gepa.oa.study.ledger import Ledger, LedgerIntegrityError
 from gepa.oa.study.preflight import CheckResult, PreflightCheck, split_disjointness_check
-from gepa.oa.study.runner import StudyResult, open_confirm_split, run_study
+from gepa.oa.study.runner import StudyResult, run_study
+from gepa.oa.study.sealed import open_confirm_split
 from gepa.oa.study.search import Search
 from gepa.oa.study.simulated import SyntheticArmEvaluator
 from gepa.oa.study.spec import (
@@ -56,15 +57,10 @@ from gepa.oa.study.stats import (
     power_of_test,
     required_sample_size,
 )
-from gepa.oa.study.synthetic import (
-    PairedSample,
-    Rung,
-    SimulatedStudy,
-    StudyOutcome,
-    SyntheticEffect,
-    SyntheticEvaluator,
-    analyze_sample,
-)
+from gepa.oa.study.study_check import StudyCheck, check_study
+from gepa.oa.study.synthetic import PairedSample, Rung, SyntheticEffect, SyntheticEvaluator, analyze_sample
+from gepa.oa.study.synthetic_study import SimulatedStudy, StudyOutcome
+from gepa.oa.study.verdict import register_study
 
 __all__ = [
     "Arm",
@@ -83,6 +79,8 @@ __all__ = [
     "Splits",
     "Study",
     "StudyResult",
+    "StudyCheck",
+    "check_study",
     "SyntheticArmEvaluator",
     "EffectEstimate",
     "EffectType",
@@ -104,6 +102,7 @@ __all__ = [
     "power_of_test",
     "required_sample_size",
     "open_confirm_split",
+    "register_study",
     "run_study",
     "split_disjointness_check",
 ]

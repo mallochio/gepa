@@ -9,9 +9,9 @@ import statistics
 import pytest
 
 from gepa.oa.study.gates import EffectType, GateAction, GateConfig, Verdict
+from gepa.oa.study.synthetic_study import SimulatedStudy
 from gepa.oa.study.synthetic import (
     Rung,
-    SimulatedStudy,
     SyntheticEffect,
     SyntheticEvaluator,
     analyze_sample,
@@ -61,7 +61,7 @@ def test_noise_scale_slope_changes_noise_with_scale() -> None:
 
 
 def test_sampler_is_reproducible_and_clusters_are_balanced() -> None:
-    rung = Rung(label="r", scale=4.0, n_items=20, n_clusters=4, cost=1.0)
+    rung = Rung(label="r", scale=4.0, examples=20, seeds=4, cost=1.0)
     evaluator = SyntheticEvaluator(_effect())
 
     first = evaluator.sample(rung, random.Random(0))
@@ -75,11 +75,11 @@ def test_sampler_is_reproducible_and_clusters_are_balanced() -> None:
 
 def test_analyze_sample_uses_clusters_or_pairs_by_design() -> None:
     clustered = SyntheticEvaluator(_effect()).sample(
-        Rung(label="clustered", scale=1.0, n_items=20, n_clusters=4, cost=1.0),
+        Rung(label="clustered", scale=1.0, examples=20, seeds=4, cost=1.0),
         random.Random(3),
     )
     paired = SyntheticEvaluator(_effect()).sample(
-        Rung(label="paired", scale=1.0, n_items=20, n_clusters=20, cost=1.0),
+        Rung(label="paired", scale=1.0, examples=20, seeds=20, cost=1.0),
         random.Random(3),
     )
 
@@ -100,11 +100,11 @@ def test_sampler_recovers_known_effect_while_baseline_trends_with_scale() -> Non
     )
     evaluator = SyntheticEvaluator(effect)
     small = evaluator.sample(
-        Rung(label="small", scale=1.0, n_items=4000, n_clusters=400, cost=1.0),
+        Rung(label="small", scale=1.0, examples=4000, seeds=400, cost=1.0),
         random.Random(5),
     )
     large = evaluator.sample(
-        Rung(label="large", scale=16.0, n_items=4000, n_clusters=400, cost=1.0),
+        Rung(label="large", scale=16.0, examples=4000, seeds=400, cost=1.0),
         random.Random(6),
     )
 
@@ -119,11 +119,11 @@ def test_sampler_recovers_known_effect_while_baseline_trends_with_scale() -> Non
 
 
 def test_large_effect_confirms_at_the_first_rung() -> None:
-    rung = Rung(label="only", scale=1.0, n_items=100, n_clusters=20, cost=1.0)
+    rung = Rung(label="only", scale=1.0, examples=100, seeds=20, cost=1.0)
     study = SimulatedStudy(
         effect=_effect(magnitude=0.5, item_sd=0.1, seed_sd=0.0),
         rungs=(rung,),
-        config=GateConfig(min_effect=0.5),
+        config=GateConfig(smallest_effect=0.5),
     )
 
     outcome = study.run(random.Random(7), bootstrap_resamples=100)
@@ -134,21 +134,21 @@ def test_large_effect_confirms_at_the_first_rung() -> None:
     assert outcome.survived_first_rung is True
 
 
-def test_budget_can_stop_the_ladder_with_an_inconclusive_verdict() -> None:
+def test_budget_can_stop_the_ladder_with_an_unaffordable_verdict() -> None:
     study = SimulatedStudy(
         effect=_effect(magnitude=0.0, item_sd=1.0, seed_sd=0.0),
         rungs=(
-            Rung(label="first", scale=1.0, n_items=20, n_clusters=4, cost=1.0),
-            Rung(label="second", scale=2.0, n_items=20, n_clusters=4, cost=10.0),
+            Rung(label="first", scale=1.0, examples=20, seeds=4, cost=1.0),
+            Rung(label="second", scale=2.0, examples=20, seeds=4, cost=10.0),
         ),
-        config=GateConfig(min_effect=0.1, futility_fraction=0.0),
+        config=GateConfig(smallest_effect=0.1, futility_fraction=0.0),
         budget=5.0,
     )
 
     outcome = study.run(random.Random(8), bootstrap_resamples=50)
 
     assert outcome.action is GateAction.UNAFFORDABLE
-    assert outcome.verdict is Verdict.INCONCLUSIVE
+    assert outcome.verdict is Verdict.UNAFFORDABLE
     assert outcome.rung_index == 0
 
 
@@ -157,8 +157,8 @@ def test_ladder_scales_must_increase() -> None:
         SimulatedStudy(
             effect=_effect(),
             rungs=(
-                Rung(label="first", scale=2.0, n_items=10, n_clusters=2, cost=1.0),
-                Rung(label="second", scale=1.0, n_items=10, n_clusters=2, cost=1.0),
+                Rung(label="first", scale=2.0, examples=10, seeds=2, cost=1.0),
+                Rung(label="second", scale=1.0, examples=10, seeds=2, cost=1.0),
             ),
-            config=GateConfig(min_effect=0.1),
+            config=GateConfig(smallest_effect=0.1),
         )

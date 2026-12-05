@@ -29,7 +29,7 @@ def test_default_ladder_is_six_six_six() -> None:
     ladder = default_ladder()
 
     assert [rung.role for rung in ladder] == ["screen", "scale", "confirm"]
-    assert all(rung.n_clusters == 6 for rung in ladder)
+    assert all(rung.seeds == 6 for rung in ladder)
     assert [rung.cost for rung in ladder] == [6.0, 48.0, 48.0]
     assert sum(rung.cost for rung in ladder) == 102.0
 
@@ -145,4 +145,4 @@ def test_table_names_the_targets_and_the_power_check_boundary() -> None:
 
 def test_rung_role_is_validated() -> None:
     with pytest.raises(ValueError, match="role"):
-        Rung(label="bad", scale=1.0, n_items=10, n_clusters=2, cost=1.0, role="gate")
+        Rung(label="bad", scale=1.0, examples=10, seeds=2, cost=1.0, role="gate")

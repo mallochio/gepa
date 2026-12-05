@@ -56,7 +56,7 @@ class SyntheticArmEvaluator:
         """Score one arm, rung, and seed from its synthetic cluster mean."""
         del candidate
         sample = self._sample(context)
-        cluster = context.seed % context.rung.n_clusters
+        cluster = context.seed % context.rung.seeds
         if context.arm.name == self.baseline_name:
             score = self._cluster_mean(sample, sample.baseline, cluster)
         else:

@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from gepa.oa.study.preflight._types import CheckResult, PreflightCheck
+from gepa.oa.study.preflight._types import CheckResult, FingerprintedCheck, PreflightCheck
 
 if TYPE_CHECKING:
     from gepa.oa.study.spec import RunContext, Split, Study
@@ -36,7 +36,8 @@ def evaluation_harness_unchanged(path: str | Path, expected_hash: str) -> Prefli
             return CheckResult(False, f"evaluation harness hash changed: {actual} != {expected_hash}")
         return CheckResult(True, f"evaluation harness matches {expected_hash[:12]}")
 
-    return PreflightCheck("core: evaluation harness unchanged", check)
+    frozen = FingerprintedCheck(check, {"path": str(path), "expected_hash": expected_hash})
+    return PreflightCheck("core: evaluation harness unchanged", frozen)
 
 
 def deterministic_replay(evaluator: Any) -> PreflightCheck:

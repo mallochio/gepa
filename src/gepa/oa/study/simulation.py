@@ -4,20 +4,20 @@ The harness simulates complete studies on the approved six-seed ladder:
 
 * a 0.8B screen that can promote, kill, or stop as UNAFFORDABLE;
 * a 2B scale check that stops if the point estimate is non-positive but does
-  not re-test the same ``min_effect`` null at a second look;
+  not re-test the same ``smallest_effect`` null at a second look;
 * a 2B confirm rung, run on fresh seeds, that makes the claim.
 
 The first screen is the only effect-size kill gate. Repeating the 6-seed
-``min_effect`` screen at the 2B rung would compound its false-kill rate; the
+``smallest_effect`` screen at the 2B rung would compound its false-kill rate; the
 ``--all-screens-kill`` option simulates that alternative so the cost is
 visible. The default is the first-screen rule.
 
 The synthetic evaluator draws item-level paired scores with a seed-level shock
 and a score trend across scales. The effect model is known: ``constant`` holds
-the effect fixed, while ``grows`` reaches ``min_effect`` at the 2B scale and is
+the effect fixed, while ``grows`` reaches ``smallest_effect`` at the 2B scale and is
 smaller at the 0.8B screen. The power check uses the declared per-seed SD with
 a 5% finite-sample inflation. This is the margin that keeps six seeds at
-``SD = 0.80 * min_effect`` and makes ``SD = 0.85 * min_effect`` UNAFFORDABLE;
+``SD = 0.80 * smallest_effect`` and makes ``SD = 0.85 * smallest_effect`` UNAFFORDABLE;
 without it, the normal formula would allow a six-seed confirm whose simulated
 power is below 0.80.
 
@@ -45,10 +45,13 @@ from dataclasses import asdict, dataclass
 from enum import Enum
 from typing import Any
 
-from gepa.oa.study.gates import EffectType
+from gepa.oa.study.analytic import AnalyticConfig, AnalyticRates
+from gepa.oa.study.analytic import analytic_rates as _analytic_rates
+from gepa.oa.study.gates import EffectType, GateConfig, GateDecision, decide_gate
 from gepa.oa.study.harness import wilson_interval
 from gepa.oa.study.stats import EffectEstimate, required_sample_size
-from gepa.oa.study.synthetic import Rung, SyntheticEffect, SyntheticEvaluator, analyze_sample
+from gepa.oa.study.synthetic import Rung, SyntheticEffect, SyntheticEvaluator
+from gepa.oa.study.t_test import mean_t_test
 
 DEFAULT_MIN_EFFECT = 0.1
 DEFAULT_ALPHA = 0.05
@@ -89,6 +92,15 @@ SCREEN_KILL_TARGET = 0.10
 _NORMAL = statistics.NormalDist()
 
 
+def _confirm_verdict(analysis: EffectEstimate) -> SimulationVerdict:
+    """Return the t-test verdict for a confirm rung."""
+    if analysis.ci_low > 0:
+        return SimulationVerdict.CONFIRMED
+    if analysis.ci_high < 0:
+        return SimulationVerdict.REFUTED
+    return SimulationVerdict.INCONCLUSIVE
+
+
 class SimulationVerdict(str, Enum):
     """Terminal outcome of one simulated study."""
 
@@ -100,7 +112,7 @@ class SimulationVerdict(str, Enum):
 
 
 class ScreenKillScope(str, Enum):
-    """Which rung may kill a true effect for missing ``min_effect``."""
+    """Which rung may kill a true effect for missing ``smallest_effect``."""
 
     FIRST = "first"
     ALL = "all"
@@ -110,7 +122,7 @@ class ScreenKillScope(str, Enum):
 class SimulationConfig:
     """Claim-level settings for the simulation."""
 
-    min_effect: float = DEFAULT_MIN_EFFECT
+    smallest_effect: float = DEFAULT_MIN_EFFECT
     alpha: float = DEFAULT_ALPHA
     target_power: float = DEFAULT_TARGET_POWER
     max_seeds: int = DEFAULT_MAX_SEEDS
@@ -119,8 +131,8 @@ class SimulationConfig:
 
     def __post_init__(self) -> None:
         """Reject invalid statistical and seed settings."""
-        if self.min_effect <= 0:
-            raise ValueError(f"min_effect must be positive, got {self.min_effect}")
+        if self.smallest_effect <= 0:
+            raise ValueError(f"smallest_effect must be positive, got {self.smallest_effect}")
         if not 0.0 < self.alpha < 1.0:
             raise ValueError(f"alpha must be in (0, 1), got {self.alpha}")
         if not self.alpha < self.target_power < 1.0:
@@ -135,29 +147,29 @@ def default_ladder(*, items_per_seed: int = DEFAULT_ITEMS_PER_SEED) -> tuple[Run
     """The approved 6/6/6 ladder with one screen, one scale check, and one confirm."""
     if items_per_seed < 1:
         raise ValueError(f"items_per_seed must be positive, got {items_per_seed}")
-    n_items = DEFAULT_MAX_SEEDS * items_per_seed
+    examples = DEFAULT_MAX_SEEDS * items_per_seed
     return (
         Rung(
             label="screen-0.8B",
             scale=1.0,
-            n_items=n_items,
-            n_clusters=DEFAULT_MAX_SEEDS,
+            examples=examples,
+            seeds=DEFAULT_MAX_SEEDS,
             cost=1.0 * DEFAULT_MAX_SEEDS,
             role="screen",
         ),
         Rung(
             label="scale-2B",
             scale=DEFAULT_REFERENCE_SCALE,
-            n_items=n_items,
-            n_clusters=DEFAULT_MAX_SEEDS,
+            examples=examples,
+            seeds=DEFAULT_MAX_SEEDS,
             cost=8.0 * DEFAULT_MAX_SEEDS,
             role="scale",
         ),
         Rung(
             label="confirm-2B",
             scale=DEFAULT_REFERENCE_SCALE,
-            n_items=n_items,
-            n_clusters=DEFAULT_MAX_SEEDS,
+            examples=examples,
+            seeds=DEFAULT_MAX_SEEDS,
             cost=8.0 * DEFAULT_MAX_SEEDS,
             role="confirm",
         ),
@@ -169,18 +181,18 @@ def effect_for_sd_ratio(
     effect_type: EffectType,
     *,
     magnitude: float = DEFAULT_MIN_EFFECT,
-    min_effect: float = DEFAULT_MIN_EFFECT,
+    smallest_effect: float = DEFAULT_MIN_EFFECT,
     items_per_seed: int = DEFAULT_ITEMS_PER_SEED,
     item_sd: float = DEFAULT_ITEM_SD,
     reference_scale: float = DEFAULT_REFERENCE_SCALE,
     growth_exponent: float = DEFAULT_GROWTH_EXPONENT,
 ) -> SyntheticEffect:
-    """Build an effect whose per-seed SD is ``sd_ratio * min_effect`` at every rung."""
+    """Build an effect whose per-seed SD is ``sd_ratio * smallest_effect`` at every rung."""
     if sd_ratio <= 0:
         raise ValueError(f"sd_ratio must be positive, got {sd_ratio}")
     if item_sd <= 0:
         raise ValueError(f"item_sd must be positive, got {item_sd}")
-    target_sd = sd_ratio * min_effect
+    target_sd = sd_ratio * smallest_effect
     item_variance = item_sd * item_sd / items_per_seed
     if item_variance > target_sd * target_sd:
         raise ValueError(
@@ -241,9 +253,9 @@ class ScreenConfirmStudy:
             raise ValueError(f"a study supports at most one scale rung, got {len(scales)}")
         if len(confirms) != 1:
             raise ValueError(f"a study needs exactly one confirm rung, got {len(confirms)}")
-        if any(rung.n_clusters != self.config.max_seeds for rung in self.rungs):
+        if any(rung.seeds != self.config.max_seeds for rung in self.rungs):
             raise ValueError("all rungs must use max_seeds clusters in this harness")
-        if any(rung.n_clusters < 2 for rung in self.rungs):
+        if any(rung.seeds < 2 for rung in self.rungs):
             raise ValueError("all rungs need at least two seed clusters")
 
     @property
@@ -264,137 +276,193 @@ class ScreenConfirmStudy:
     def _analyze(
         self, evaluator: SyntheticEvaluator, rung: Rung, rng: random.Random, n_resamples: int
     ) -> EffectEstimate:
-        """Bootstrap one rung's paired sample."""
-        return analyze_sample(evaluator.sample(rung, rng), n_resamples=n_resamples, rng=rng)
+        """Return the cluster-level t interval for one rung's synthetic sample."""
+        del n_resamples
+        sample = evaluator.sample(rung, rng)
+        grouped: dict[int, list[float]] = {}
+        for cluster, delta in zip(sample.cluster_ids, sample.deltas, strict=True):
+            grouped.setdefault(cluster, []).append(delta)
+        means = [statistics.fmean(values) for values in grouped.values()]
+        return mean_t_test(means, confidence=1.0 - self.config.alpha)
 
-    def run(self, rng: random.Random, *, bootstrap_resamples: int = 200) -> SimulationOutcome:
-        """Walk the ladder once and return its verdict."""
-        if bootstrap_resamples < 2:
-            raise ValueError(f"bootstrap_resamples must be at least 2, got {bootstrap_resamples}")
+    def _decision(self, analysis: EffectEstimate, rung: Rung, first_screen: bool) -> GateDecision:
+        """Apply the shared gate to one synthetic rung."""
+        index = self.rungs.index(rung)
+        next_rung = self.rungs[index + 1] if index + 1 < len(self.rungs) else None
+        return decide_gate(
+            analysis,
+            scale=rung.scale,
+            config=GateConfig(
+                smallest_effect=self.config.smallest_effect,
+                alpha=self.config.alpha,
+                target_power=self.config.target_power,
+                sd_safety_margin=self.config.power_check_inflation,
+                max_seeds=self.config.max_seeds,
+                effect_type=self.effect.effect_type,
+                reference_scale=self.confirm_rung.scale,
+                growth_exponent=self.effect.growth_exponent,
+            ),
+            design_sd=SyntheticEvaluator(self.effect).design_sd(rung),
+            has_next_rung=next_rung is not None,
+            next_rung_affordable=True,
+            first_screen=first_screen,
+        )
 
-        evaluator = SyntheticEvaluator(self.effect)
-        survived_first_rung = True
-        first_screen_killed = False
-        total_screen_killed = False
+    def _outcome(
+        self,
+        verdict: SimulationVerdict,
+        stage: str,
+        rung: Rung,
+        analysis: EffectEstimate | None,
+        *,
+        survived: bool,
+        first_killed: bool,
+        total_killed: bool,
+        power_stopped: bool,
+    ) -> SimulationOutcome:
+        """Build one outcome record."""
+        return SimulationOutcome(
+            verdict=verdict,
+            stage=stage,
+            rung_label=rung.label,
+            estimate=None if analysis is None else analysis.estimate,
+            ci_low=None if analysis is None else analysis.ci_low,
+            ci_high=None if analysis is None else analysis.ci_high,
+            survived_first_rung=survived,
+            first_screen_killed=first_killed,
+            total_screen_killed=total_killed,
+            power_stopped=power_stopped,
+        )
 
-        first = self.screen_rung
-        first_analysis = self._analyze(evaluator, first, rng, bootstrap_resamples)
-        if self.effect.effect_type is EffectType.CONSTANT:
-            if first_analysis.ci_high < self.config.min_effect:
-                first_screen_killed = True
-                total_screen_killed = True
-                survived_first_rung = False
-                return SimulationOutcome(
-                    verdict=SimulationVerdict.KILLED,
-                    stage="screen",
-                    rung_label=first.label,
-                    estimate=first_analysis.estimate,
-                    ci_low=first_analysis.ci_low,
-                    ci_high=first_analysis.ci_high,
-                    survived_first_rung=survived_first_rung,
-                    first_screen_killed=first_screen_killed,
-                    total_screen_killed=total_screen_killed,
-                    power_stopped=False,
-                )
-            if first_analysis.estimate <= 0:
-                return SimulationOutcome(
-                    verdict=SimulationVerdict.UNAFFORDABLE,
-                    stage="screen",
-                    rung_label=first.label,
-                    estimate=first_analysis.estimate,
-                    ci_low=first_analysis.ci_low,
-                    ci_high=first_analysis.ci_high,
-                    survived_first_rung=survived_first_rung,
-                    first_screen_killed=first_screen_killed,
-                    total_screen_killed=total_screen_killed,
-                    power_stopped=False,
-                )
-
-        for scale in self.scale_rungs:
-            analysis = self._analyze(evaluator, scale, rng, bootstrap_resamples)
-            if self.config.screen_kill_scope is ScreenKillScope.ALL:
-                if analysis.ci_high < self.config.min_effect:
-                    total_screen_killed = True
-                    return SimulationOutcome(
-                        verdict=SimulationVerdict.KILLED,
-                        stage="scale",
-                        rung_label=scale.label,
-                        estimate=analysis.estimate,
-                        ci_low=analysis.ci_low,
-                        ci_high=analysis.ci_high,
-                        survived_first_rung=survived_first_rung,
-                        first_screen_killed=first_screen_killed,
-                        total_screen_killed=total_screen_killed,
-                        power_stopped=False,
-                    )
-                if analysis.estimate <= 0:
-                    return SimulationOutcome(
-                        verdict=SimulationVerdict.UNAFFORDABLE,
-                        stage="scale",
-                        rung_label=scale.label,
-                        estimate=analysis.estimate,
-                        ci_low=analysis.ci_low,
-                        ci_high=analysis.ci_high,
-                        survived_first_rung=survived_first_rung,
-                        first_screen_killed=first_screen_killed,
-                        total_screen_killed=total_screen_killed,
-                        power_stopped=False,
-                    )
-            elif analysis.estimate <= 0:
-                return SimulationOutcome(
-                    verdict=SimulationVerdict.UNAFFORDABLE,
-                    stage="scale",
-                    rung_label=scale.label,
-                    estimate=analysis.estimate,
-                    ci_low=analysis.ci_low,
-                    ci_high=analysis.ci_high,
-                    survived_first_rung=survived_first_rung,
-                    first_screen_killed=first_screen_killed,
-                    total_screen_killed=total_screen_killed,
-                    power_stopped=False,
-                )
-
-        confirm = self.confirm_rung
-        confirm_sd = evaluator.design_sd(confirm)
-        required = required_sample_size(
-            self.config.min_effect,
-            confirm_sd * self.config.power_check_inflation,
+    def _confirm_power(self, analysis: EffectEstimate, rung: Rung, evaluator: SyntheticEvaluator) -> tuple[bool, int]:
+        """Return whether the confirm rung is unaffordable and the required seeds."""
+        needed = required_sample_size(
+            self.config.smallest_effect,
+            max(analysis.unit_sd, evaluator.design_sd(rung)) * self.config.power_check_inflation,
             alpha=self.config.alpha,
             target_power=self.config.target_power,
         )
-        if required > self.config.max_seeds:
-            return SimulationOutcome(
-                verdict=SimulationVerdict.UNAFFORDABLE,
-                stage="power",
-                rung_label=confirm.label,
-                estimate=None,
-                ci_low=None,
-                ci_high=None,
-                survived_first_rung=survived_first_rung,
-                first_screen_killed=first_screen_killed,
-                total_screen_killed=total_screen_killed,
-                power_stopped=True,
-            )
+        return needed > self.config.max_seeds, needed
 
-        confirm_analysis = self._analyze(evaluator, confirm, rng, bootstrap_resamples)
-        if confirm_analysis.ci_low > 0:
-            verdict = SimulationVerdict.CONFIRMED
-        elif confirm_analysis.ci_high < 0:
-            verdict = SimulationVerdict.REFUTED
-        else:
-            verdict = SimulationVerdict.INCONCLUSIVE
-        return SimulationOutcome(
-            verdict=verdict,
-            stage="confirm",
-            rung_label=confirm.label,
-            estimate=confirm_analysis.estimate,
-            ci_low=confirm_analysis.ci_low,
-            ci_high=confirm_analysis.ci_high,
-            survived_first_rung=survived_first_rung,
-            first_screen_killed=first_screen_killed,
-            total_screen_killed=total_screen_killed,
+    def _confirm_unaffordable(
+        self, rung: Rung, survived: bool, first_killed: bool, total_killed: bool
+    ) -> SimulationOutcome:
+        """Build the confirm power-stop outcome."""
+        return self._outcome(
+            SimulationVerdict.UNAFFORDABLE,
+            "power",
+            rung,
+            None,
+            survived=survived,
+            first_killed=first_killed,
+            total_killed=total_killed,
+            power_stopped=True,
+        )
+
+    def _confirm_outcome(
+        self,
+        analysis: EffectEstimate,
+        rung: Rung,
+        evaluator: SyntheticEvaluator,
+        survived: bool,
+        first_killed: bool,
+        total_killed: bool,
+    ) -> SimulationOutcome:
+        """Apply the confirm power check and paired t-test."""
+        unaffordable, _ = self._confirm_power(analysis, rung, evaluator)
+        if unaffordable:
+            return self._confirm_unaffordable(rung, survived, first_killed, total_killed)
+        return self._outcome(
+            _confirm_verdict(analysis),
+            "confirm",
+            rung,
+            analysis,
+            survived=survived,
+            first_killed=first_killed,
+            total_killed=total_killed,
             power_stopped=False,
         )
+
+    def _kill_outcome(
+        self,
+        analysis: EffectEstimate,
+        rung: Rung,
+        index: int,
+        survived: bool,
+        first_killed: bool,
+    ) -> SimulationOutcome:
+        """Build a screen-kill outcome."""
+        return self._outcome(
+            SimulationVerdict.KILLED,
+            rung.role,
+            rung,
+            analysis,
+            survived=survived if index else False,
+            first_killed=first_killed or index == 0,
+            total_killed=True,
+            power_stopped=False,
+        )
+
+    def _unaffordable_outcome(
+        self,
+        analysis: EffectEstimate,
+        rung: Rung,
+        reason: str,
+        survived: bool,
+        first_killed: bool,
+        total_killed: bool,
+    ) -> SimulationOutcome:
+        """Build an unaffordable outcome from the shared gate."""
+        stopped = "power check" in reason
+        return self._outcome(
+            SimulationVerdict.UNAFFORDABLE,
+            "power" if stopped else rung.role,
+            rung,
+            analysis,
+            survived=survived,
+            first_killed=first_killed,
+            total_killed=total_killed,
+            power_stopped=stopped,
+        )
+
+    def _screen_outcome(
+        self,
+        analysis: EffectEstimate,
+        rung: Rung,
+        index: int,
+        survived: bool,
+        first_killed: bool,
+        total_killed: bool,
+    ) -> SimulationOutcome | None:
+        """Apply the screen or scale gate, returning a terminal outcome when it stops."""
+        first_screen = index == 0 or (self.config.screen_kill_scope is ScreenKillScope.ALL and rung.role == "screen")
+        decision = self._decision(analysis, rung, first_screen)
+        if decision.action.value == "kill":
+            return self._kill_outcome(analysis, rung, index, survived, first_killed)
+        if decision.action.value == "unaffordable":
+            return self._unaffordable_outcome(analysis, rung, decision.reason, survived, first_killed, total_killed)
+        if decision.action.value == "extend" and index + 1 >= len(self.rungs):
+            return self._unaffordable_outcome(analysis, rung, "ladder exhausted", survived, first_killed, total_killed)
+        return None
+
+    def run(self, rng: random.Random, *, bootstrap_resamples: int = 200) -> SimulationOutcome:
+        """Walk the ladder once through the shared gate and return its verdict."""
+        if bootstrap_resamples < 2:
+            raise ValueError(f"bootstrap_resamples must be at least 2, got {bootstrap_resamples}")
+        evaluator = SyntheticEvaluator(self.effect)
+        survived = True
+        first_killed = False
+        total_killed = False
+        for index, rung in enumerate(self.rungs):
+            analysis = self._analyze(evaluator, rung, rng, bootstrap_resamples)
+            if rung.role == "confirm":
+                return self._confirm_outcome(analysis, rung, evaluator, survived, first_killed, total_killed)
+            outcome = self._screen_outcome(analysis, rung, index, survived, first_killed, total_killed)
+            if outcome is not None:
+                return outcome
+            if index == 0 and self.config.screen_kill_scope is ScreenKillScope.FIRST:
+                survived = True
+        raise RuntimeError("simulation ladder ended without a verdict")
 
 
 @dataclass(frozen=True)
@@ -446,116 +514,19 @@ class SdRow:
         }
 
 
-@dataclass(frozen=True)
-class AnalyticRates:
-    """Expected rates from a normal approximation that does not call the code under test."""
-
-    false_confirmed: float
-    power: float
-    screen_kill: float
-    grows_survival: float
-    unaffordable: float
-
-
-def _clamp(value: float) -> float:
-    """Clamp a probability into [0, 1]."""
-    return min(1.0, max(0.0, value))
-
-
-def _screen_rates(effect: float, se: float, min_effect: float, z: float) -> tuple[float, float, float]:
-    """Return (kill, promote, ambiguous) probabilities for one screen."""
-    kill = _clamp(_NORMAL.cdf((min_effect - effect) / se - z))
-    threshold = max(0.0, min_effect - z * se)
-    promote = _clamp(1.0 - _NORMAL.cdf((threshold - effect) / se))
-    ambiguous = max(0.0, 1.0 - kill - promote)
-    return kill, promote, ambiguous
-
-
-def _normal_sample_size(
-    effect: float,
-    sd: float,
-    *,
-    alpha: float,
-    target_power: float,
-    max_n: int = 10_000,
-) -> int:
-    """Independent normal-approximation sample size for the analytic column."""
-    z_alpha = _NORMAL.inv_cdf(1.0 - alpha / 2.0)
-    z_power = _NORMAL.inv_cdf(target_power)
-    n = max(2, math.ceil(((z_alpha + z_power) * sd / effect) ** 2))
-    if n > max_n:
-        return max_n + 1
-    return n
-
-
-def analytic_rates(
-    effect: SyntheticEffect,
-    rungs: tuple[Rung, ...],
-    config: SimulationConfig,
-) -> AnalyticRates:
-    """Expected constant-effect rates under a normal approximation.
-
-    This deliberately re-derives the screen, scale-check, power, and confirm
-    probabilities instead of calling the bootstrap, gate, or sample-size code
-    under test. It ignores bootstrap quantile noise and finite-sample skew, so
-    the simulation should land near it, not exactly on it.
-    """
-    screen = next(rung for rung in rungs if rung.role == "screen")
-    scales = [rung for rung in rungs if rung.role == "scale"]
-    confirm = next(rung for rung in rungs if rung.role == "confirm")
-    evaluator = SyntheticEvaluator(effect)
-    z = _NORMAL.inv_cdf(1.0 - config.alpha / 2.0)
-
-    screen_sd = evaluator.design_sd(screen)
-    screen_se = screen_sd / math.sqrt(screen.n_clusters)
-    screen_effect = effect.effect_at(screen.scale)
-    kill_first, promote_first, ambiguous_first = _screen_rates(screen_effect, screen_se, config.min_effect, z)
-    _, promote_first_null, _ = _screen_rates(0.0, screen_se, config.min_effect, z)
-
-    kill_second = 0.0
-    promote_second = 1.0
-    ambiguous_second = 0.0
-    promote_second_null = 1.0
-    if scales:
-        scale = scales[0]
-        scale_sd = evaluator.design_sd(scale)
-        scale_se = scale_sd / math.sqrt(scale.n_clusters)
-        scale_effect = effect.effect_at(scale.scale)
-        if config.screen_kill_scope is ScreenKillScope.ALL:
-            kill_second, promote_second, ambiguous_second = _screen_rates(scale_effect, scale_se, config.min_effect, z)
-            _, promote_second_null, _ = _screen_rates(0.0, scale_se, config.min_effect, z)
-        else:
-            promote_second = _clamp(_NORMAL.cdf(scale_effect / scale_se))
-            ambiguous_second = 1.0 - promote_second
-            promote_second_null = 0.5
-
-    confirm_sd = evaluator.design_sd(confirm)
-    confirm_se = confirm_sd / math.sqrt(confirm.n_clusters)
-    confirm_effect = effect.effect_at(confirm.scale)
-    required = _normal_sample_size(
-        config.min_effect,
-        confirm_sd * config.power_check_inflation,
-        alpha=config.alpha,
-        target_power=config.target_power,
-    )
-    affordable = required <= config.max_seeds
-    confirm_power = _clamp(_NORMAL.cdf(confirm_effect / confirm_se - z)) if affordable else 0.0
-    confirm_false = 0.025 if affordable else 0.0
-
-    power = promote_first * promote_second * confirm_power
-    false_confirmed = promote_first_null * promote_second_null * confirm_false
-    unaffordable = (
-        ambiguous_first
-        + promote_first * ambiguous_second
-        + promote_first * promote_second * (1.0 if not affordable else 0.0)
-    )
-    screen_kill = kill_first + (1.0 - kill_first) * kill_second
-    return AnalyticRates(
-        false_confirmed=_clamp(false_confirmed),
-        power=_clamp(power),
-        screen_kill=_clamp(screen_kill),
-        grows_survival=1.0,
-        unaffordable=_clamp(unaffordable),
+def analytic_rates(effect: SyntheticEffect, rungs: tuple[Rung, ...], config: SimulationConfig) -> AnalyticRates:
+    """Expected constant-effect rates under the normal approximation."""
+    return _analytic_rates(
+        effect,
+        rungs,
+        AnalyticConfig(
+            smallest_effect=config.smallest_effect,
+            alpha=config.alpha,
+            target_power=config.target_power,
+            max_seeds=config.max_seeds,
+            power_check_inflation=config.power_check_inflation,
+            screen_kill_all=config.screen_kill_scope is ScreenKillScope.ALL,
+        ),
     )
 
 
@@ -622,7 +593,7 @@ def run_grid(
     config: SimulationConfig | None = None,
     ladder: tuple[Rung, ...] | None = None,
 ) -> list[SdRow]:
-    """Simulate the null, constant-at-min_effect, and grows-at-min_effect studies."""
+    """Simulate the null, constant-at-smallest_effect, and grows-at-smallest_effect studies."""
     if reps <= 0:
         raise ValueError(f"reps must be positive, got {reps}")
     if bootstrap_resamples < 2:
@@ -632,19 +603,19 @@ def run_grid(
     rows: list[SdRow] = []
     for index, sd_ratio in enumerate(sd_ratios):
         null_effect = effect_for_sd_ratio(
-            sd_ratio, EffectType.CONSTANT, magnitude=0.0, min_effect=active_config.min_effect
+            sd_ratio, EffectType.CONSTANT, magnitude=0.0, smallest_effect=active_config.smallest_effect
         )
         constant_effect = effect_for_sd_ratio(
             sd_ratio,
             EffectType.CONSTANT,
-            magnitude=active_config.min_effect,
-            min_effect=active_config.min_effect,
+            magnitude=active_config.smallest_effect,
+            smallest_effect=active_config.smallest_effect,
         )
         grows_effect = effect_for_sd_ratio(
             sd_ratio,
             EffectType.GROWS,
-            magnitude=active_config.min_effect,
-            min_effect=active_config.min_effect,
+            magnitude=active_config.smallest_effect,
+            smallest_effect=active_config.smallest_effect,
         )
         base_seed = seed + index * 100_000
         null_outcomes = _run_batch(
@@ -740,7 +711,7 @@ def _format_rate(rate: Rate) -> str:
 def format_table(rows: Sequence[SdRow]) -> str:
     """Render the rates table with percentages, MC intervals, and pass/fail."""
     header = (
-        f"{'SD/min_effect':>13}  {'false CONFIRMED':>21}  {'power':>21}  "
+        f"{'SD/smallest_effect':>13}  {'false CONFIRMED':>21}  {'power':>21}  "
         f"{'screen KILL':>21}  {'survives rung 1':>21}  {'UNAFFORDABLE':>21}  {'status':>7}"
     )
     lines = [
@@ -760,7 +731,9 @@ def format_table(rows: Sequence[SdRow]) -> str:
 
 def format_analytic(rows: Sequence[SdRow]) -> str:
     """Render the independent normal-approximation comparison."""
-    header = f"{'SD/min_effect':>13}  {'false CONFIRMED':>16}  {'power':>8}  {'screen KILL':>11}  {'UNAFFORDABLE':>12}"
+    header = (
+        f"{'SD/smallest_effect':>13}  {'false CONFIRMED':>16}  {'power':>8}  {'screen KILL':>11}  {'UNAFFORDABLE':>12}"
+    )
     lines = [header, "-" * len(header)]
     for row in rows:
         lines.append(
@@ -802,7 +775,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--all-screens-kill",
         action="store_true",
-        help="apply the min_effect screen rule at the 2B scale rung too; default is first-screen kill only",
+        help="apply the smallest_effect screen rule at the 2B scale rung too; default is first-screen kill only",
     )
     parser.add_argument("--json", action="store_true", help="emit machine-readable rows")
     args = parser.parse_args(argv)

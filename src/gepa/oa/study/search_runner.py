@@ -10,7 +10,7 @@ from gepa.oa.study.checks import run_preflight
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.search import Search
-from gepa.oa.study.spec import Arm, RunContext, Study
+from gepa.oa.study.spec import Arm, RunContext, Study, as_evaluation_result
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.verdict import StudyResult, record_verdict
 
@@ -29,7 +29,7 @@ def _search_evaluator(study: Study, search: Search, rung: Rung) -> Callable[...,
             example=example,
             study=study,
         )
-        result = study.evaluator(candidate, context)
+        result = as_evaluation_result(study.evaluator(candidate, context))
         score = float(result.metrics[study.claim.metric])
         if study.claim.direction == "lower":
             score = -score

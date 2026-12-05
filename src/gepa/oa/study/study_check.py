@@ -1,0 +1,139 @@
+"""Dry-run report for a study plan."""
+
+from __future__ import annotations
+
+import statistics
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from gepa.oa.study.entities import RunContext, as_evaluation_result
+from gepa.oa.study.search import Search
+from gepa.oa.study.stats import required_sample_size
+from gepa.oa.study.t_test import one_sided_null_rate
+
+if TYPE_CHECKING:
+    from gepa.oa.study.spec import Study
+
+
+@dataclass(frozen=True)
+class StudyCheck:
+    """The lines and pilot measurements from a dry run."""
+
+    study_name: str
+    lines: tuple[str, ...]
+    metrics: dict[str, dict[str, float]] = field(default_factory=dict)
+    observed_sd: float | None = None
+
+    def __str__(self) -> str:
+        """Return the report as one block of text."""
+        return "\n".join(self.lines)
+
+
+def _rung_lines(study: Study) -> list[str]:
+    """Return one line per rung and the best and worst case cost."""
+    lines = ["  ladder"]
+    evaluations = 0
+    cost = 0.0
+    for rung in study.ladder.rungs:
+        per_rung = 2 * rung.seeds
+        evaluations += per_rung
+        cost += rung.cost
+        lines.append(f"    {rung.label:<16} {rung.seeds} seeds  cost {rung.cost:g}  {per_rung} evaluations")
+    first = study.ladder.rungs[0]
+    lines.append(f"  worst case   {evaluations} evaluations, cost {cost:g}")
+    lines.append(f"  best case    {2 * first.seeds} evaluations, cost {first.cost:g} (killed at the screen)")
+    budget = "none" if study.ladder.budget is None else f"{study.ladder.budget:g}"
+    lines.append(f"  budget       {budget}")
+    return lines
+
+
+def _power_lines(study: Study) -> list[str]:
+    """Return the power arithmetic and the confirm test's null rate."""
+    max_seeds = study.ladder.rungs[0].seeds
+    needed = required_sample_size(
+        study.claim.smallest_effect,
+        study.claim.expected_seed_sd,
+        alpha=study.claim.alpha,
+        target_power=study.claim.target_power,
+    )
+    lines = [
+        "  power",
+        (
+            f"    smallest_effect {study.claim.smallest_effect:g}, expected_seed_sd {study.claim.expected_seed_sd:g}, "
+            f"alpha {study.claim.alpha:g}, target {study.claim.target_power:g}"
+        ),
+        f"    needs {needed} seeds; cap {max_seeds}; {'ok' if needed <= max_seeds else 'NOT REACHABLE'}",
+        (
+            f"  confirm test paired t, {max_seeds} seeds: one-sided null rate "
+            f"{one_sided_null_rate(study.claim.alpha):.3f}"
+        ),
+    ]
+    return lines
+
+
+def _split_lines(study: Study) -> list[str]:
+    """Return split sizes and the declared disjointness result."""
+    return [
+        "  splits",
+        f"    dev {len(study.splits.dev.items)}, held-out {len(study.splits.held_out.items)}",
+    ]
+
+
+def _pilot(study: Study, seeds: int = 2) -> tuple[dict[str, dict[str, float]], float | None, list[str]]:
+    """Evaluate a few paired seeds on the first rung and return metrics and SD."""
+    rung = study.ladder.rungs[0]
+    arms = (study.baseline,) if isinstance(study.treatment, Search) else (study.baseline, study.treatment)
+    metrics: dict[str, dict[str, float]] = {arm.name: {} for arm in arms}
+    deltas: list[float] = []
+    lines: list[str] = []
+    for seed in range(seeds):
+        values: dict[str, float] = {}
+        for arm in arms:
+            context = RunContext(rung=rung, arm=arm, seed=900 + seed, split=study.splits.search, study=study)
+            try:
+                result = study.evaluator(arm.candidate, context)
+            except Exception as exc:
+                lines.append(f"  pilot        {arm.name} raised {type(exc).__name__}: {exc}")
+                return metrics, None, lines
+            returned = as_evaluation_result(result).metrics
+            metrics[arm.name] = {str(key): float(value) for key, value in returned.items()}
+            values[arm.name] = metrics[arm.name].get(study.claim.metric, 0.0)
+        if len(arms) == 2:
+            deltas.append(values[study.treatment.name] - values[study.baseline.name])
+    observed = statistics.stdev(deltas) if len(deltas) > 1 else None
+    if len(arms) == 2:
+        lines.append(f"  pilot        {seeds} paired seeds on {rung.label}; observed paired SD {observed or 0:.4g}")
+    else:
+        lines.append("  pilot        search treatment is resolved when the study runs")
+    lines.append(f"  pilot        {seeds} seeds on {rung.label}")
+    return metrics, observed, lines
+
+
+def _metric_lines(study: Study, metrics: dict[str, dict[str, float]]) -> list[str]:
+    """Return the metrics returned by each arm in the pilot."""
+    if not metrics:
+        return []
+    keys = sorted(set().union(*(values.keys() for values in metrics.values())))
+    lines = ["  metrics"]
+    for arm, values in metrics.items():
+        missing = sorted({study.claim.metric, *(guard.name for guard in study.claim.guards)} - set(values))
+        detail = "missing " + ", ".join(missing) if missing else "required metrics present"
+        rendered = ", ".join(f"{key}={values.get(key, float('nan')):.4g}" for key in keys)
+        lines.append(f"    {arm}: {rendered} ({detail})")
+    return lines
+
+
+def check_study(study: Study, *, pilot: bool = True) -> StudyCheck:
+    """Return a human-readable dry run, optionally with one pilot evaluation."""
+    lines = [f"Study {study.name}"]
+    lines.extend(_rung_lines(study))
+    lines.extend(_power_lines(study))
+    lines.extend(_split_lines(study))
+    metrics: dict[str, dict[str, float]] = {}
+    observed = None
+    if pilot:
+        metrics, observed, pilot_lines = _pilot(study)
+        lines.extend(pilot_lines)
+        lines.extend(_metric_lines(study, metrics))
+    lines.append("  reachable    CONFIRMED, REFUTED, INCONCLUSIVE, KILLED, UNAFFORDABLE, INADMISSIBLE")
+    return StudyCheck(study.name, tuple(lines), metrics, observed)

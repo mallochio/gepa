@@ -36,8 +36,8 @@ def make_study(
     active_claim = claim or Claim(
         metric="score",
         direction="higher",
-        min_effect=0.1,
-        prior_sd=0.025,
+        smallest_effect=0.1,
+        expected_seed_sd=0.025,
         guards=(Guard("quality", 0.01),),
         bootstrap_resamples=100,
     )
@@ -48,8 +48,8 @@ def make_study(
         treatment=Arm("treatment", "treatment"),
         evaluator=evaluator or SyntheticArmEvaluator(make_effect()),
         splits=Splits(
-            search=Split("search", tuple(range(100))),
-            confirm=Split("confirm", tuple(range(100, 200))),
+            dev=Split("search", tuple(range(100))),
+            held_out=Split("confirm", tuple(range(100, 200))),
         ),
         preflight=preflight if preflight is not None else (split_disjointness_check(),),
         ladder=Ladder(rungs=default_ladder(), budget=102.0),

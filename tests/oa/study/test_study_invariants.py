@@ -1,0 +1,102 @@
+"""Crash-injection and exhaustive small-ladder invariants."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from gepa.oa.study import (
+    Arm,
+    Claim,
+    Guard,
+    Ladder,
+    Ledger,
+    Rung,
+    Split,
+    Splits,
+    Study,
+    SyntheticArmEvaluator,
+    Verdict,
+    open_confirm_split,
+    run_study,
+)
+from gepa.oa.study.gates import EffectType
+from gepa.oa.study.simulation import effect_for_sd_ratio
+
+
+def _study() -> Study:
+    return Study(
+        name="invariants",
+        hypothesis="The treatment improves the score.",
+        baseline=Arm("baseline", "baseline"),
+        treatment=Arm("treatment", "treatment"),
+        evaluator=SyntheticArmEvaluator(effect_for_sd_ratio(0.25, EffectType.CONSTANT, magnitude=0.2)),
+        splits=Splits(Split("search", tuple(range(10))), Split("confirm", tuple(range(10, 20)))),
+        claim=Claim(metric="score", smallest_effect=0.1, expected_seed_sd=0.02, guards=(Guard("quality", 0.01),)),
+        ladder=Ladder(
+            rungs=(
+                Rung("screen", 1.0, 8, 4, 1.0, "screen"),
+                Rung("confirm", 2.0, 8, 4, 2.0, "confirm"),
+            ),
+            budget=3.0,
+        ),
+    )
+
+
+def test_clean_run_accounts_for_every_run_and_opens_the_split_once(tmp_path: Path) -> None:
+    result = run_study(_study(), tmp_path)
+    ledger = Ledger.open(tmp_path / "ledger.jsonl")
+
+    assert result.verdict is Verdict.CONFIRMED
+    assert ledger.sealed_open_count() == 1
+    records = ledger.run_records()
+    assert len(records) == 16
+    assert len(set(records)) == 16
+    assert ledger.spent_budget() <= 3.0
+    assert all(record["status"] in {"counted", "excluded", "crashed"} for record in records.values())
+
+
+def test_a_second_open_is_inadmissible_and_keeps_one_open_record(tmp_path: Path) -> None:
+    study = _study()
+    assert open_confirm_split(study, tmp_path) is None
+    second = open_confirm_split(study, tmp_path)
+
+    assert second is not None
+    assert second.verdict is Verdict.INADMISSIBLE
+    assert Ledger.open(tmp_path / "ledger.jsonl").sealed_open_count() == 1
+
+
+def test_budget_shortfall_stops_before_any_run(tmp_path: Path) -> None:
+    study = _study()
+    short = study
+    object.__setattr__(short, "ladder", Ladder(rungs=study.ladder.rungs, budget=0.0))
+    result = run_study(short, tmp_path)
+
+    assert result.verdict is Verdict.UNAFFORDABLE
+    assert Ledger.open(tmp_path / "ledger.jsonl").events("run") == []
+
+
+def test_crash_at_every_append_resumes_to_the_clean_verdict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clean = run_study(_study(), tmp_path / "clean")
+    total = len(Ledger.open(tmp_path / "clean" / "ledger.jsonl").entries)
+    original = Ledger.append
+
+    for crash_at in range(1, total + 1):
+        run_dir = tmp_path / f"crash-{crash_at}"
+        calls = 0
+
+        def crashing(self, event, payload=None, *, _limit=crash_at):
+            nonlocal calls
+            calls += 1
+            if calls == _limit:
+                raise RuntimeError("injected crash")
+            return original(self, event, payload)
+
+        monkeypatch.setattr(Ledger, "append", crashing)
+        with pytest.raises(RuntimeError, match="injected crash"):
+            run_study(_study(), run_dir)
+        monkeypatch.setattr(Ledger, "append", original)
+        resumed = run_study(_study(), run_dir)
+        assert resumed.verdict is clean.verdict, crash_at
+        assert Ledger.open(run_dir / "ledger.jsonl").spent_budget() <= 3.0

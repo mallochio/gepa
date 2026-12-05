@@ -7,14 +7,14 @@ Run it with::
 The harness simulates three ground truths through the same gate stack:
 
 1. a null claim (true effect 0),
-2. a constant effect exactly at ``min_effect``,
-3. a grows effect that reaches ``min_effect`` at the final rung.
+2. a constant effect exactly at ``smallest_effect``,
+3. a grows effect that reaches ``smallest_effect`` at the final rung.
 
 From those runs it estimates four rates, each with a Wilson 95% Monte Carlo
 interval:
 
 * false CONFIRMED under the null should be at most ``alpha``;
-* CONFIRMED at ``min_effect`` should be at least the target power;
+* CONFIRMED at ``smallest_effect`` should be at least the target power;
 * screening should kill a true effect less than 10% of the time;
 * grows-type effects should survive the first rung (target 90%; the design
   brief fixes the 10% false-kill budget but not a separate survival number).
@@ -40,7 +40,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 
 from gepa.oa.study.gates import EffectType, GateConfig, Verdict
-from gepa.oa.study.synthetic import Rung, SimulatedStudy, StudyOutcome, SyntheticEffect
+from gepa.oa.study.synthetic import Rung, SyntheticEffect
+from gepa.oa.study.synthetic_study import SimulatedStudy, StudyOutcome
 
 DEFAULT_MIN_EFFECT = 0.1
 DEFAULT_ALPHA = 0.05
@@ -54,9 +55,9 @@ GROWS_SURVIVAL_TARGET = 0.90
 SCREENING_KILL_TARGET = 0.10
 
 DEFAULT_RUNGS = (
-    Rung(label="screen", scale=1.0, n_items=75, n_clusters=15, cost=1.0),
-    Rung(label="middle", scale=4.0, n_items=175, n_clusters=35, cost=4.0),
-    Rung(label="full", scale=16.0, n_items=400, n_clusters=80, cost=16.0),
+    Rung(label="screen", scale=1.0, examples=75, seeds=15, cost=1.0),
+    Rung(label="middle", scale=4.0, examples=175, seeds=35, cost=4.0),
+    Rung(label="full", scale=16.0, examples=400, seeds=80, cost=16.0),
 )
 
 _NORMAL = statistics.NormalDist()
@@ -67,8 +68,8 @@ class StudySet:
     """The three ground truths the calibration run needs."""
 
     null: SimulatedStudy
-    constant_at_min_effect: SimulatedStudy
-    grows_at_min_effect: SimulatedStudy
+    constant_at_smallest_effect: SimulatedStudy
+    grows_at_smallest_effect: SimulatedStudy
 
 
 @dataclass(frozen=True)
@@ -120,7 +121,7 @@ class RateResult:
 def default_study_set(
     *,
     rungs: tuple[Rung, ...] = DEFAULT_RUNGS,
-    min_effect: float = DEFAULT_MIN_EFFECT,
+    smallest_effect: float = DEFAULT_MIN_EFFECT,
     alpha: float = DEFAULT_ALPHA,
     target_power: float = DEFAULT_TARGET_POWER,
     futility_fraction: float = DEFAULT_FUTILITY_FRACTION,
@@ -131,7 +132,7 @@ def default_study_set(
 ) -> StudySet:
     """Build the null, constant, and grows scenarios used for calibration."""
     config = GateConfig(
-        min_effect=min_effect,
+        smallest_effect=smallest_effect,
         alpha=alpha,
         target_power=target_power,
         futility_fraction=futility_fraction,
@@ -143,12 +144,12 @@ def default_study_set(
         "seed_sd": seed_sd,
     }
     null_effect = SyntheticEffect(effect_type=EffectType.CONSTANT, magnitude=0.0, **common)
-    constant_effect = SyntheticEffect(effect_type=EffectType.CONSTANT, magnitude=min_effect, **common)
-    grows_effect = SyntheticEffect(effect_type=EffectType.GROWS, magnitude=min_effect, **common)
+    constant_effect = SyntheticEffect(effect_type=EffectType.CONSTANT, magnitude=smallest_effect, **common)
+    grows_effect = SyntheticEffect(effect_type=EffectType.GROWS, magnitude=smallest_effect, **common)
     return StudySet(
         null=SimulatedStudy(effect=null_effect, rungs=rungs, config=config),
-        constant_at_min_effect=SimulatedStudy(effect=constant_effect, rungs=rungs, config=config),
-        grows_at_min_effect=SimulatedStudy(effect=grows_effect, rungs=rungs, config=config),
+        constant_at_smallest_effect=SimulatedStudy(effect=constant_effect, rungs=rungs, config=config),
+        grows_at_smallest_effect=SimulatedStudy(effect=grows_effect, rungs=rungs, config=config),
     )
 
 
@@ -165,15 +166,15 @@ def default_rate_specs(studies: StudySet) -> tuple[RateSpec, ...]:
         ),
         RateSpec(
             study_key="constant",
-            name="CONFIRMED (true effect = min_effect)",
+            name="CONFIRMED (true effect = smallest_effect)",
             direction="at_least",
-            target=studies.constant_at_min_effect.config.target_power,
+            target=studies.constant_at_smallest_effect.config.target_power,
             predicate=lambda outcome: outcome.verdict is Verdict.CONFIRMED,
             analytic_key="confirmed",
         ),
         RateSpec(
             study_key="constant",
-            name="screening KILLED (true effect = min_effect)",
+            name="screening KILLED (true effect = smallest_effect)",
             direction="at_most",
             target=SCREENING_KILL_TARGET,
             predicate=lambda outcome: outcome.verdict is Verdict.FAILED,
@@ -181,7 +182,7 @@ def default_rate_specs(studies: StudySet) -> tuple[RateSpec, ...]:
         ),
         RateSpec(
             study_key="grows",
-            name="survived first rung (grows, effect = min_effect)",
+            name="survived first rung (grows, effect = smallest_effect)",
             direction="at_least",
             target=GROWS_SURVIVAL_TARGET,
             predicate=lambda outcome: outcome.survived_first_rung,
@@ -214,19 +215,19 @@ def _claim_effect_at(study: SimulatedStudy, scale: float) -> float:
     """Return the effect the claim expects at a compute scale."""
     effect = study.effect
     if effect.effect_type is EffectType.CONSTANT:
-        return study.config.min_effect
-    return study.config.min_effect * (scale / effect.reference_scale) ** effect.growth_exponent
+        return study.config.smallest_effect
+    return study.config.smallest_effect * (scale / effect.reference_scale) ** effect.growth_exponent
 
 
 def _design_sd(effect: SyntheticEffect, rung: Rung) -> float:
     """Return the cluster-mean standard deviation for a rung."""
-    cluster_size = rung.n_items // rung.n_clusters
+    cluster_size = rung.examples // rung.seeds
     return math.sqrt(effect.seed_sd**2 + (effect.item_sd * rung.scale**effect.noise_scale_slope) ** 2 / cluster_size)
 
 
 def _n_units(rung: Rung) -> int:
     """Return the number of independent resampling units in a rung."""
-    return rung.n_clusters if rung.n_clusters < rung.n_items else rung.n_items
+    return rung.seeds if rung.seeds < rung.examples else rung.examples
 
 
 def _analytic_power(effect: float, sd: float, n: int, alpha: float) -> float:
@@ -352,7 +353,7 @@ def run_all(
             verbose=verbose,
         ),
         "constant": _run_batch(
-            study_set.constant_at_min_effect,
+            study_set.constant_at_smallest_effect,
             reps=reps,
             bootstrap_resamples=bootstrap_resamples,
             rng=random.Random(seed + 2),
@@ -360,7 +361,7 @@ def run_all(
             verbose=verbose,
         ),
         "grows": _run_batch(
-            study_set.grows_at_min_effect,
+            study_set.grows_at_smallest_effect,
             reps=reps,
             bootstrap_resamples=bootstrap_resamples,
             rng=random.Random(seed + 3),
@@ -370,8 +371,8 @@ def run_all(
     }
     analytic = {
         "null": analytic_rates(study_set.null),
-        "constant": analytic_rates(study_set.constant_at_min_effect),
-        "grows": analytic_rates(study_set.grows_at_min_effect),
+        "constant": analytic_rates(study_set.constant_at_smallest_effect),
+        "grows": analytic_rates(study_set.grows_at_smallest_effect),
     }
     return [_rate_result(spec, batches[spec.study_key], analytic[spec.study_key][spec.analytic_key]) for spec in specs]
 
@@ -389,12 +390,10 @@ def format_setup(
         f"reps={reps}  bootstrap_resamples={bootstrap_resamples}  seed={seed}",
         (
             f"alpha={config.alpha}  target_power={config.target_power}  "
-            f"min_effect={config.min_effect}  futility_fraction={config.futility_fraction}"
+            f"smallest_effect={config.smallest_effect}  futility_fraction={config.futility_fraction}"
         ),
         "rungs: "
-        + ", ".join(
-            f"{r.label}(scale={r.scale:g}, n={r.n_items}, clusters={r.n_clusters})" for r in studies.null.rungs
-        ),
+        + ", ".join(f"{r.label}(scale={r.scale:g}, n={r.examples}, clusters={r.seeds})" for r in studies.null.rungs),
     ]
     return "\n".join(lines)
 

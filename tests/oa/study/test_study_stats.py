@@ -33,7 +33,7 @@ def test_paired_bootstrap_keeps_pairs_together() -> None:
     assert estimate.unit_sd == pytest.approx(0.0)
 
 
-def test_cluster_bootstrap_is_wider_than_paired_when_clusters_dominate() -> None:
+def test_cluster_bootstrap_is_wider_than_paired_wheseeds_dominate() -> None:
     """Treating 100 correlated observations as independent shrinks the interval.
 
     The interval shrinks by roughly sqrt(10); the cluster interval must

@@ -19,15 +19,16 @@ from typing import Any
 
 from gepa.oa.study.checks import budget_stop, power_stop, previous_run, run_preflight
 from gepa.oa.study.gates import Verdict
-from gepa.oa.study.ledger import Ledger, LedgerIntegrityError
+from gepa.oa.study.ledger import Ledger
+from gepa.oa.study.registration import ensure_registration, open_ledger
 from gepa.oa.study.rung_gate import apply_gate
 from gepa.oa.study.search_runner import resolve_treatment
-from gepa.oa.study.spec import Arm, EvaluationResult, RunContext, RunExcludedError, Study
+from gepa.oa.study.spec import Arm, EvaluationResult, RunContext, RunExcludedError, Study, as_evaluation_result
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.verdict import StudyResult, record_verdict, result_from_ledger
 from gepa.optimize_anything import optimize_anything
 
-__all__ = ["StudyResult", "open_confirm_split", "run_study"]
+__all__ = ["StudyResult", "run_study"]
 
 
 def _run_key(arm: str, rung: str, seed: int) -> str:
@@ -38,28 +39,6 @@ def _run_key(arm: str, rung: str, seed: int) -> str:
 def _split_for_rung(study: Study, rung: Rung):
     """Return the split a rung is allowed to evaluate."""
     return study.splits.for_role(rung.role)
-
-
-def _ensure_registration(study: Study, ledger: Ledger) -> StudyResult | None:
-    """Register the spec, or reject a ledger whose registration does not match."""
-    current_hash = study.spec_hash()
-    registration = ledger.last("registration")
-    if registration is None:
-        if ledger.entries:
-            return record_verdict(study, ledger, Verdict.INADMISSIBLE, "ledger has events but no registration")
-        ledger.append("registration", {"spec_hash": current_hash, "name": study.name})
-        return None
-    if registration["payload"].get("spec_hash") != current_hash:
-        return record_verdict(study, ledger, Verdict.INADMISSIBLE, "spec hash changed after registration")
-    return None
-
-
-def _open_ledger(ledger_path: Path) -> tuple[Ledger | None, StudyResult | None]:
-    """Open the ledger, or return an inadmissible result on an integrity failure."""
-    try:
-        return Ledger.open(ledger_path), None
-    except LedgerIntegrityError as exc:
-        return None, StudyResult(Verdict.INADMISSIBLE, f"ledger integrity failure: {exc}", ledger_path)
 
 
 def _previous_crash(study: Study, ledger: Ledger, existing_runs: dict[str, dict[str, Any]]) -> StudyResult | None:
@@ -119,13 +98,14 @@ def _run_payload(
 
 
 def _evaluate_arm(study: Study, arm: Arm, context: RunContext) -> tuple[Any, tuple[str, str] | None]:
-    """Evaluate one arm, returning an error status instead of raising."""
+    """Evaluate one arm, accepting a metrics mapping or an EvaluationResult."""
     try:
-        return study.evaluator(arm.candidate, context), None
+        result = study.evaluator(arm.candidate, context)
     except RunExcludedError as exc:
         return None, ("excluded", exc.reason)
     except Exception as exc:
         return None, ("crashed", f"{type(exc).__name__}: {exc}")
+    return as_evaluation_result(result), None
 
 
 def _result_problem(study: Study, result: Any) -> str | None:
@@ -211,6 +191,31 @@ def _run_one(
     return None
 
 
+def _rung_gated(ledger: Ledger, rung: Rung) -> bool:
+    """Return whether a rung already has a gate record."""
+    return any(record.get("payload", {}).get("rung") == rung.label for record in ledger.events("gate"))
+
+
+def _gated_result(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
+    """Re-record a terminal gate's verdict after a crash before the verdict append."""
+    for record in reversed(ledger.events("gate")):
+        payload = record.get("payload", {})
+        if payload.get("rung") != rung.label:
+            continue
+        verdicts = {
+            "confirm": Verdict.CONFIRMED,
+            "refute": Verdict.REFUTED,
+            "inconclusive": Verdict.INCONCLUSIVE,
+            "kill": Verdict.KILLED,
+            "unaffordable": Verdict.UNAFFORDABLE,
+        }
+        verdict = verdicts.get(str(payload.get("action")))
+        if verdict is None:
+            return None
+        return record_verdict(study, ledger, verdict, str(payload.get("reason", "")))
+    return None
+
+
 def _run_rung(
     study: Study,
     ledger: Ledger,
@@ -220,6 +225,8 @@ def _run_rung(
     existing_runs: dict[str, dict[str, Any]],
 ) -> StudyResult | None:
     """Run one rung's preflights, stops, seeds, and gate."""
+    if _rung_gated(ledger, rung):
+        return _gated_result(study, ledger, rung)
     for arm in arms:
         preflight = run_preflight(study, ledger, rung, arm)
         if preflight is not None:
@@ -231,7 +238,7 @@ def _run_rung(
     sealed = _sealed_split(study, ledger, rung)
     if sealed is not None:
         return sealed
-    for seed in range(rung.n_clusters):
+    for seed in range(rung.seeds):
         for arm in arms:
             outcome = _run_one(study, ledger, rung, arm, seed, existing_runs)
             if outcome is not None:
@@ -243,11 +250,11 @@ def run_study(study: Study, run_dir: str | Path) -> StudyResult:
     """Run or resume a confirm or search-then-confirm study and return its ledger verdict."""
     path = Path(run_dir)
     path.mkdir(parents=True, exist_ok=True)
-    ledger, error = _open_ledger(path / "ledger.jsonl")
+    ledger, error = open_ledger(path / "ledger.jsonl")
     if ledger is None:
         assert error is not None
         return error
-    registration = _ensure_registration(study, ledger)
+    registration = ensure_registration(study, ledger)
     if registration is not None:
         return registration
     if ledger.last("verdict") is not None:
@@ -267,23 +274,3 @@ def run_study(study: Study, run_dir: str | Path) -> StudyResult:
         if outcome is not None:
             return outcome
     return record_verdict(study, ledger, Verdict.INCONCLUSIVE, "ladder ended without a terminal rung")
-
-
-def open_confirm_split(study: Study, run_dir: str | Path) -> StudyResult | None:
-    """Open the confirm split once; a second call makes the study inadmissible."""
-    path = Path(run_dir)
-    path.mkdir(parents=True, exist_ok=True)
-    ledger, error = _open_ledger(path / "ledger.jsonl")
-    if ledger is None:
-        assert error is not None
-        return error
-    registration = _ensure_registration(study, ledger)
-    if registration is not None:
-        return registration
-    if ledger.sealed_open_count() > 0:
-        return record_verdict(study, ledger, Verdict.INADMISSIBLE, "confirm split opened twice")
-    ledger.append(
-        "sealed_open",
-        {"split": "confirm", "fingerprint": study.splits.confirm.fingerprint, "rung": study.ladder.rungs[-1].label},
-    )
-    return None

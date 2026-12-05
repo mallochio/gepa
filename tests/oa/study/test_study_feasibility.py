@@ -26,14 +26,14 @@ def test_grid_is_complete_and_reproducible() -> None:
     assert all(cell.reps == 20 for cell in first)
 
 
-def test_two_seed_screen_overkills_a_true_effect() -> None:
+def test_two_seed_screen_is_unaffordable_under_the_power_check() -> None:
     cells = run_grid(reps=500, n_resamples=50, seed=0, sd_ratios=(0.50,), seed_counts=(2,))
 
     assert len(cells) == 1
     cell = cells[0]
-    assert cell.screen_kill > 0.10
+    assert cell.unaffordable > 0.90
     assert cell.status == "fails"
-    assert "screen_kill" in cell.failing_checks
+    assert "power" in cell.failing_checks
 
 
 def test_six_seed_low_noise_cell_passes_the_targets() -> None:
@@ -81,7 +81,7 @@ def test_grid_formatting_and_summary_name_the_constraints() -> None:
     table = format_cells(cells)
     summary = summarize(cells)
 
-    assert "SD/min_effect" in grid
+    assert "SD/smallest_effect" in grid
     assert "screen" in grid
     assert "screen" in table
     assert "90 cells" in summary

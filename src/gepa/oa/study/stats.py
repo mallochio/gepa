@@ -21,31 +21,10 @@ import math
 import random
 import statistics
 from collections.abc import Hashable, Sequence
-from dataclasses import dataclass
+
+from gepa.oa.study.estimates import EffectEstimate
 
 _NORMAL = statistics.NormalDist()
-
-
-@dataclass(frozen=True)
-class EffectEstimate:
-    """A point estimate and percentile bootstrap interval.
-
-    Attributes:
-        estimate: Mean paired difference (treatment minus baseline).
-        ci_low: Lower percentile of the bootstrap distribution.
-        ci_high: Upper percentile of the bootstrap distribution.
-        n_units: Number of independent resampling units — observations for a
-            paired bootstrap, clusters for a cluster bootstrap.
-        unit_sd: Sample standard deviation of the resampling units. For a
-            cluster bootstrap this is the spread of cluster means, which is
-            the right scale for a cluster-level power calculation.
-    """
-
-    estimate: float
-    ci_low: float
-    ci_high: float
-    n_units: int
-    unit_sd: float
 
 
 def _delta(baseline: Sequence[float], treatment: Sequence[float]) -> list[float]:
@@ -179,7 +158,7 @@ def cluster_bootstrap(
 
     cluster_means = [math.fsum(values) / len(values) for values in grouped.values()]
     cluster_sizes = [len(values) for values in grouped.values()]
-    n_clusters = len(cluster_means)
+    seeds = len(cluster_means)
     total_size = sum(cluster_sizes)
     estimate = math.fsum(mean * size for mean, size in zip(cluster_means, cluster_sizes, strict=True)) / total_size
 
@@ -188,22 +167,22 @@ def cluster_bootstrap(
     bootstrap_means: list[float] = []
     if equal_sizes:
         for _ in range(n_resamples):
-            picked = generator.choices(cluster_means, k=n_clusters)
-            bootstrap_means.append(sum(picked) / n_clusters)
+            picked = generator.choices(cluster_means, k=seeds)
+            bootstrap_means.append(sum(picked) / seeds)
     else:
         for _ in range(n_resamples):
-            picks = [generator.randrange(n_clusters) for _ in range(n_clusters)]
+            picks = [generator.randrange(seeds) for _ in range(seeds)]
             numerator = sum(cluster_means[i] * cluster_sizes[i] for i in picks)
             denominator = sum(cluster_sizes[i] for i in picks)
             bootstrap_means.append(numerator / denominator)
 
     ci_low, ci_high = _interval(bootstrap_means, confidence)
-    unit_sd = statistics.stdev(cluster_means) if n_clusters > 1 else 0.0
+    unit_sd = statistics.stdev(cluster_means) if seeds > 1 else 0.0
     return EffectEstimate(
         estimate=estimate,
         ci_low=ci_low,
         ci_high=ci_high,
-        n_units=n_clusters,
+        n_units=seeds,
         unit_sd=unit_sd,
     )
 
