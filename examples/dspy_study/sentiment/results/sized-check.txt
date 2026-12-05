@@ -1,0 +1,34 @@
+SST-2 properly sized plan: study.check() output
+Command: .venv-dspy-study/bin/python -m examples.dspy_study.sentiment.study --check
+
+  dspy
+    program   Predict with 1 predictors
+    arms      uncompiled: uncompiled; fewshot: BootstrapFewShot
+    rung       scale = training examples; examples = evaluation items
+    cost       model calls for compile plus evaluation; the ledger charges measured calls
+    items      every run records one score per evaluation item; CONFIRMED and REFUTED are decided by the interval that counts both seeds and the choice of held-out items
+Study sst2-bootstrap-fewshot-sized
+  ladder
+    screen           10 seeds 2000-2009  cost 408  20 evaluations
+    confirm          10 seeds 2000-2009  cost 1348  20 evaluations
+  worst case   40 evaluations, cost 1756
+  best case    20 evaluations, cost 408 (killed at the screen)
+  budget       none
+  effect       constant; every rung tests the same smallest_effect
+  power
+    smallest_effect 0.1, expected_seed_sd 0.06, alpha 0.05, target 0.8
+    the confirm test counts seeds and the choice of its 670 held-out items; expected_item_sd 0.65
+    whole ladder at 10 seeds: about 83% power (600 simulated studies); needs 9 seeds for 80%
+    ok: the declared seeds reach the target on this ladder
+  confirm test seed-and-item interval, 10 seeds x 670 items: one-sided null rate 0.025
+  skew check   block: CONFIRMED or REFUTED is withheld when a few seeds differ sharply from the rest
+    the run measures this over every seed pair; Claim(skew_check='warn') reports it without withholding
+  splits
+    dev 670, held-out 670
+    screen           uses 200 of 670
+    confirm          uses 670 of 670
+  pilot        2 paired seeds 2010-2011 on screen; observed paired SD 0.04243
+  metrics
+    uncompiled: score=0.535 (required metrics present)
+    fewshot: score=0.68 (required metrics present)
+  reachable    CONFIRMED, REFUTED, INCONCLUSIVE, KILLED, UNPROMISING, UNAFFORDABLE, INADMISSIBLE

@@ -27,15 +27,21 @@ from urllib.request import urlopen
 import datasets
 import dspy
 
-from gepa.adapters.dspy_study import Claim, Split, Splits, Study, run_study
+from gepa.adapters.dspy_study import Claim, Ladder, Split, Splits, Study, run_study
+from gepa.oa.study import Rung
 
-STUDY_NAME = "sst2-bootstrap-fewshot"
+STUDY_NAME = "sst2-bootstrap-fewshot-sized"
 HYPOTHESIS = (
     "Compiling sentence -> sentiment with BootstrapFewShot raises exact-match accuracy "
     "by at least 10 points over the uncompiled program on SST-2."
 )
 TRAIN_SIZE = 60
-EVAL_SIZE = 24
+DEV_SIZE = 670
+HELD_OUT_SIZE = 670
+SCREEN_SIZE = 200
+SEEDS = 10
+FIRST_SEED = 2000
+DATA_SEED = 11
 
 
 class Sentiment(dspy.Signature):
@@ -68,16 +74,43 @@ def _example(row: dict[str, Any]) -> dspy.Example:
 
 
 def _data() -> tuple[list[dspy.Example], list[dspy.Example], list[dspy.Example]]:
-    """Return disjoint SST-2 training, development, and held-out examples."""
-    rows = list(datasets.load_dataset("stanfordnlp/sst2", split="validation"))
-    random.Random(7).shuffle(rows)
-    items = [_example(row) for row in rows[: TRAIN_SIZE + 2 * EVAL_SIZE]]
-    return items[:TRAIN_SIZE], items[TRAIN_SIZE : TRAIN_SIZE + EVAL_SIZE], items[TRAIN_SIZE + EVAL_SIZE :]
+    """Return the same SST-2 training examples and a larger, disjoint evaluation set.
+
+    Training keeps the 60 validation examples shuffled with seed 7, so this study
+    changes only the evaluation sample. The 670 development and 670 held-out
+    sentences come from the SST-2 train split, shuffled with seed 11, after
+    dropping every sentence an earlier run used and every training sentence.
+    """
+    validation_rows = list(datasets.load_dataset("stanfordnlp/sst2", split="validation"))
+    random.Random(7).shuffle(validation_rows)
+    training_rows = validation_rows[:TRAIN_SIZE]
+    seen = {row["sentence"] for row in validation_rows[: TRAIN_SIZE + 2 * 24]}
+    pool = [row for row in datasets.load_dataset("stanfordnlp/sst2", split="train") if row["sentence"] not in seen]
+    random.Random(DATA_SEED).shuffle(pool)
+    rows = pool[: DEV_SIZE + HELD_OUT_SIZE]
+    items = [_example(row) for row in rows]
+    return (
+        [_example(row) for row in training_rows],
+        items[:DEV_SIZE],
+        items[DEV_SIZE:],
+    )
 
 
 def build_study() -> Study:
-    """Return the frozen SST-2 study."""
+    """Return the frozen SST-2 study sized for 80% power at an item SD of 0.65.
+
+    The scale rung was dropped and the screen scores a 200-item development
+    subset, which ``study.check()`` counts, to keep the run near six hours on
+    the two-core machine. The confirm rung scores all 670 held-out sentences.
+    """
     train, dev, held_out = _data()
+    ladder = Ladder(
+        rungs=(
+            Rung("screen", 30.0, SCREEN_SIZE, SEEDS, 2 * SCREEN_SIZE + 8, "screen"),
+            Rung("confirm", 60.0, HELD_OUT_SIZE, SEEDS, 2 * HELD_OUT_SIZE + 8, "confirm"),
+        ),
+        first_seed=FIRST_SEED,
+    )
     return Study(
         name=STUDY_NAME,
         hypothesis=HYPOTHESIS,
@@ -88,7 +121,14 @@ def build_study() -> Study:
         treatment=dspy.BootstrapFewShot(
             metric=sentiment_match, max_bootstrapped_demos=4, max_labeled_demos=4, max_rounds=1
         ),
-        claim=Claim(metric="score", direction="higher", smallest_effect=0.1, expected_seed_sd=0.06),
+        claim=Claim(
+            metric="score",
+            direction="higher",
+            smallest_effect=0.1,
+            expected_seed_sd=0.06,
+            expected_item_sd=0.65,
+        ),
+        ladder=ladder,
     )
 
 
