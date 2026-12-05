@@ -6,10 +6,47 @@ baseline is the uncompiled program. The treatment compiles it with
 `dspy.BootstrapFewShot` on the training split. The metric is exact match after
 normalizing the model's label.
 
-Data is the public SST-2 validation split (`stanfordnlp/sst2`): 60 training
-examples, 24 development examples, and 24 held-out examples, shuffled with seed
-7. The development split is used by the screen and scale rungs. The held-out
-split is opened once by the confirm rung.
+`study.py` registers the sized plan, `sst2-bootstrap-fewshot-sized`. It is sized
+for 80% power under the rule that counts both seeds and the choice of held-out
+items. An earlier plan with 24 held-out sentences was recorded first; it is
+described [below](#the-recorded-24-sentence-run), and it is why the plan was
+resized.
+
+## The sized plan
+
+- **Training data:** the same 60 examples as the recorded run: the public SST-2
+  validation split (`stanfordnlp/sst2`), shuffled with seed 7.
+- **Evaluation data:** 670 development and 670 held-out sentences from the SST-2
+  train split, shuffled with seed 11, after dropping every training sentence and
+  every sentence the recorded run used. The development split is used by the
+  screen. The held-out split is opened once, by the confirm rung.
+- **Claim:** exact-match accuracy, higher is better; `smallest_effect=0.1`,
+  `expected_seed_sd=0.06`, `expected_item_sd=0.65` (measured on the 24-sentence
+  rerun); alpha 0.05; power 0.8.
+- **Ladder:** two rungs, ten seeds (2000-2009) at each.
+
+| Rung | Training examples | Evaluation items | Split |
+| --- | ---: | ---: | --- |
+| screen | 30 | 200 of 670 | development |
+| confirm | 60 | 670 of 670 | held-out |
+
+A seed picks a fresh permutation of the 60 training examples, and each rung
+compiles on the first N of that permutation, so the subsets are nested. Each
+seed runs one uncompiled and one compiled evaluation per rung. The scale rung was
+dropped, and the screen scores a 200-item subset, to keep the run near six hours
+on two CPU cores.
+
+The cost is measured model calls for compile plus evaluation. The ledger charges
+the measured calls; the declared `Rung.cost` is only the dry run's estimate.
+
+The dry run, saved before the run in
+[`results/sized-check.txt`](results/sized-check.txt), reports about 83%
+whole-ladder power at ten seeds and says the plan reaches the target. Its pilot
+found the baseline right on 54% of 200 development items, inside the 35% to 65%
+range where the item interval holds its error rate.
+
+No sized run is recorded yet. When one finishes, its ledger and summary belong
+in `results/` and `RESULTS.md`.
 
 ## Run it with a free local model
 
@@ -23,23 +60,28 @@ uv pip install --python .venv-dspy-study/bin/python -r examples/dspy_study/senti
 uv pip install --python .venv-dspy-study/bin/python --no-deps -e .
 ```
 
+Print the plan first. `--check` shows the ladder, the power arithmetic, the
+split sizes, and a two-seed pilot on the screen's 200 items. The pilot alone is
+about 800 evaluation calls; `--no-pilot` skips it:
+
+```bash
+.venv-dspy-study/bin/python -m examples.dspy_study.sentiment.study --check
+.venv-dspy-study/bin/python -m examples.dspy_study.sentiment.study --check --no-pilot
+```
+
 Then run the study. The script starts the bundled local model server, runs or
-resumes the ladder, stops the server, and prints the ledger verdict:
+resumes the ladder in `examples/dspy_study/sentiment/runs/sized`, stops the
+server, and prints the ledger verdict:
 
 ```bash
 .venv-dspy-study/bin/python -m examples.dspy_study.sentiment.study
 ```
 
-The first run downloads about 1 GB of model weights and the SST-2 data. A full
-three-rung run takes roughly 30 minutes on two CPU cores; a screen that kills
-takes about 10 minutes. Re-running the same directory resumes from the ledger.
-
-`--check` prints the plan, the ladder, the power arithmetic, the split sizes,
-and a two-seed pilot:
-
-```bash
-.venv-dspy-study/bin/python -m examples.dspy_study.sentiment.study --check
-```
+The first run downloads about 1 GB of model weights and the SST-2 data. The plan
+is estimated at about six hours on two CPU cores. The screen is roughly a quarter
+of the model calls, so a study killed at the screen stops much sooner.
+Re-running the same directory resumes from the ledger, so an interrupted run
+loses only the evaluation in flight. Pass `--run-dir` to use another directory.
 
 ## Use a hosted model instead
 
@@ -53,34 +95,29 @@ export DSPY_STUDY_API_KEY=...
 .venv-dspy-study/bin/python -m examples.dspy_study.sentiment.study
 ```
 
-This spends money at the provider. The local model is the default because it is
-free.
+This spends money at the provider, and the sized plan makes about 18,000 calls.
+The local model is the default because it is free. A different model changes the
+registered spec, so it is a new study with its own run directory.
 
-## What the rungs mean
+## The recorded 24-sentence run
 
-Each rung compiles on 20, 40, or 60 training examples. A seed picks a fresh
-permutation of the 60 training examples, and every rung takes the first N of
-that permutation, so the subsets are nested. Six seeds at each rung give twelve
-runs per rung: one uncompiled evaluation and one compiled evaluation per seed.
+The first recorded run used 60 training, 24 development, and 24 held-out
+examples, all from the SST-2 validation split, on the default 6/6/6 ladder over
+20, 40, and 60 training examples. `study.py` no longer builds that plan; to rerun
+it, check out commit `52590a4`, where it was the default.
 
-The cost is measured model calls. The screen cost 316 calls: 6 × 24 evaluation
-calls for the baseline, plus 6 × (4 to 6 bootstrapped compile calls + 24
-evaluation calls) for the treatment.
-
-## Result
-
-The recorded run returned **CONFIRMED**. The uncompiled program scored 0.5000
-on the 24 held-out examples and BootstrapFewShot scored 0.8403, a gain of
-0.3403 with a 95% interval from 0.3074 to 0.3732. The screen and scale rungs
-promoted, the held-out split was opened once, and the ledger has 36 counted
-runs and 943 measured model calls. See `RESULTS.md` for the per-rung and
-per-seed numbers and the recorded ledger.
+It returned **CONFIRMED**. The uncompiled program scored 0.5000 on the 24
+held-out examples and BootstrapFewShot scored 0.8403, a gain of 0.3403 with a 95%
+interval from 0.3074 to 0.3732. The screen and scale rungs promoted, the
+held-out split was opened once, and the ledger has 36 counted runs and 943
+measured model calls. See `RESULTS.md` for the per-rung and per-seed numbers and
+`results/final-ledger.jsonl` for the ledger.
 
 That interval covers seed-to-seed variation on the same 24 held-out sentences.
 It does not cover the choice of those 24 sentences, and the recorded ledger has
 per-seed scores only.
 
-## The same run under the rule that counts seeds and items
+### The same run under the rule that counts seeds and items
 
 A DSPy study now decides `CONFIRMED` and `REFUTED` with an interval that counts
 both seed variation and the choice of held-out items. To replay the recorded
@@ -121,8 +158,10 @@ Read it with three cautions.
   earlier rungs: -0.0639 to 0.4805 at the screen and -0.1078 to 0.4690 at the
   scale rung.
 
-`study.check()` now says this plan is too small to plan on. It assumes an item
-SD of 0.5; the rerun measured about 0.65:
+### Why the plan was resized
+
+`study.check()` says the 24-sentence plan is too small to plan on. With an item
+SD of 0.5 it prints:
 
 ```text
     whole ladder at 6 seeds: about 10% power (600 simulated studies); no seed count up to 64 reaches the target
@@ -130,7 +169,9 @@ SD of 0.5; the rerun measured about 0.65:
     this claim needs about 394 held-out items and as many development items; with 394 of each it needs 10 seeds per rung for 80%
 ```
 
-That advice is for a true gain of exactly 0.1. This run confirmed on 24
-sentences because the measured gain was more than three times that. The
-recorded dry run's 83% power line predates both this rule and an earlier
-correction to the power check.
+The rerun measured an item SD of about 0.65, which raises the advice to about
+664 items. The sized plan uses 670 held-out items and ten seeds. That advice is
+for a true gain of exactly 0.1; the 24-sentence run confirmed because its
+measured gain was more than three times that. The recorded dry run's 83% power
+line for the 24-sentence plan predates both the seed-and-item rule and an
+earlier correction to the power check.

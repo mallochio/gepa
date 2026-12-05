@@ -619,13 +619,19 @@ items and says when the evaluation sets are too small for any number of seeds.
 ### The recorded example
 
 [`examples/dspy_study/sentiment/study.py`](../../examples/dspy_study/sentiment/study.py) compares
-the uncompiled program with `BootstrapFewShot` on SST-2, using a local Qwen2.5-0.5B-Instruct on CPU,
-with 60 training, 24 development, and 24 held-out examples.
+the uncompiled program with `BootstrapFewShot` on SST-2, using a local Qwen2.5-0.5B-Instruct on CPU.
 
-The recorded verdict is `CONFIRMED`. On the held-out split, the uncompiled program scored 0.5000 and
-BootstrapFewShot scored 0.8403, a gain of +0.3403 with a 95% interval from +0.3074 to +0.3732. The
-ledger has 36 counted runs, 943 measured model calls, and one held-out opening. The per-rung and
-per-seed numbers are in
+It now registers a sized plan: 60 training examples, 670 development and 670 held-out sentences,
+and two rungs with ten seeds each. The screen compiles on 30 examples and scores 200 development
+items; the confirm rung compiles on all 60 and scores all 670 held-out items. Its saved dry run,
+[`results/sized-check.txt`](../../examples/dspy_study/sentiment/results/sized-check.txt), reports
+about 83% power. No sized run is recorded yet.
+
+The recorded run used an earlier plan with 24 development and 24 held-out examples on the default
+6/6/6 ladder; check out commit `52590a4` to rerun it. Its verdict is `CONFIRMED`. On the held-out
+split, the uncompiled program scored 0.5000 and BootstrapFewShot scored 0.8403, a gain of +0.3403
+with a 95% interval from +0.3074 to +0.3732. The ledger has 36 counted runs, 943 measured model
+calls, and one held-out opening. The per-rung and per-seed numbers are in
 [`RESULTS.md`](../../examples/dspy_study/sentiment/RESULTS.md). This is a demonstration on a weak
 local model and a 24-example held-out sample, not a benchmark.
 
@@ -634,9 +640,10 @@ that also counts the choice of held-out items. Replayed under that rule from a r
 reproduced every recorded score, the run is still `CONFIRMED`, with a 95% interval from +0.0566 to
 +0.6240. The margin is thin and depends on how the interval is built; the
 [example's README](../../examples/dspy_study/sentiment/README.md#the-same-run-under-the-rule-that-counts-seeds-and-items)
-gives the details.
+gives the details. Under that rule `study.check()` says 24 items cannot reach 80% power for this
+claim and asks for several hundred, which is why the plan was resized.
 
-Setup and rerun:
+Setup and run:
 
 ```bash
 uv venv .venv-dspy-study --python 3.11
@@ -646,10 +653,11 @@ uv pip install --python .venv-dspy-study/bin/python --no-deps -e .
 .venv-dspy-study/bin/python -m examples.dspy_study.sentiment.study
 ```
 
-The first run downloads about 1 GB of model weights and the SST-2 data. A full run took 25 minutes
-on two CPU cores in this checkout; allow about 30. A screen that kills takes about 10. Re-running
-the same directory resumes from the ledger. Add `--check` to print the plan and a two-seed pilot
-without running the ladder.
+The first run downloads about 1 GB of model weights and the SST-2 data. The sized plan is estimated
+at about six hours on two CPU cores, and a screen that kills stops after roughly a quarter of the
+model calls. Re-running the same directory resumes from the ledger. Add `--check` to print the plan
+and a two-seed pilot on the screen's 200 items without running the ladder, and `--no-pilot` to skip
+the pilot.
 
 The layer scores one metric, so a claim with guards is rejected; a multi-metric study needs a custom
 core Study. It also compares exactly one baseline with one treatment. The program is deep-copied for
