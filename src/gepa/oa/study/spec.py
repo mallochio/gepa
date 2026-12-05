@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from gepa.oa.study.entities import (
     Arm,
@@ -32,6 +32,9 @@ from gepa.oa.study.search import Search
 from gepa.oa.study.study_check import check_study
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.validation import validate_study
+
+if TYPE_CHECKING:
+    from gepa.oa.study.study_check import StudyCheck
 
 __all__ = [
     "Arm",
@@ -128,8 +131,8 @@ class Study:
                 raise ValueError(f"search rung {self.treatment.rung!r} must have role 'screen'")
         validate_study(self)
 
-    def check(self, *, pilot: bool = True) -> Any:
-        """Return a dry-run report, optionally evaluating one pilot pair per arm."""
+    def check(self, *, pilot: bool = True) -> StudyCheck:
+        """Return a dry-run report, optionally evaluating two pilot pairs per arm."""
         return check_study(self, pilot=pilot)
 
     def spec_payload(self) -> dict[str, Any]:

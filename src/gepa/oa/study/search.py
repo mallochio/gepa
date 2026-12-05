@@ -19,7 +19,7 @@ class Search:
 
     seed: str
     engine: str = "gepa"
-    rung: str = "screen-0.8B"
+    rung: str = "screen"
     max_evals: int = 8
     seed_number: int = 1000
     cost_per_eval: float = 1.0

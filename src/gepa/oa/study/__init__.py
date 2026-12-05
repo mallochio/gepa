@@ -1,5 +1,11 @@
 """Experimental study specs: gates, statistics, and simulation.
 
+.. warning::
+
+   This module is experimental. Its API may change without a deprecation
+   period, and its verdicts are decisions under the assumptions stated in the
+   study, not proof of a scientific claim.
+
 This package is the first, stdlib-only step toward executable research studies:
 a claim with a known effect model, a frozen evaluation design, a compute ladder
 whose rungs are gated by paired bootstrap intervals and a power check, and a

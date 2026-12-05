@@ -19,7 +19,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from gepa.oa.study.preflight._types import CheckResult, HookAdapter, PreflightAdapter, PreflightCheck
+from gepa.oa.study.preflight._types import (
+    CheckResult,
+    FingerprintedCheck,
+    HookAdapter,
+    PreflightAdapter,
+    PreflightCheck,
+)
 from gepa.oa.study.preflight.core import split_disjointness, split_disjointness_check
 
 if TYPE_CHECKING:
@@ -28,6 +34,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CheckResult",
+    "FingerprintedCheck",
     "HookAdapter",
     "PreflightAdapter",
     "PreflightCheck",

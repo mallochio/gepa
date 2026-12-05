@@ -148,8 +148,8 @@ def test_search_uses_only_the_search_split(tmp_path: Path, monkeypatch: pytest.M
     assert captured["valset"] == list(SEARCH_ITEMS)
     assert captured.get("test_set") is None
     config = captured["config"]
-    assert getattr(config, "engine") == "gepa"
-    assert getattr(config, "max_evals") == 16
+    assert config.engine == "gepa"
+    assert config.max_evals == 16
 
     optimizer_contexts = [context for context in contexts if context.seed == 1000]
     confirm_contexts = [context for context in contexts if context.split.name == "confirm"]
@@ -232,3 +232,17 @@ def test_search_budget_is_charged_before_the_ladder(tmp_path: Path) -> None:
     gate = ledger.last("gate")
     assert gate is not None
     assert gate["payload"]["action"] == "unaffordable"
+
+
+def test_search_defaults_to_the_default_ladders_screen_rung() -> None:
+    study = Study(
+        name="default-search",
+        hypothesis="The search improves the score.",
+        baseline=Arm("baseline", SEED_CODE),
+        treatment=Search(seed=SEED_CODE),
+        evaluator=evaluate,
+        splits=Splits(Split("dev", SEARCH_ITEMS), Split("held-out", CONFIRM_ITEMS)),
+    )
+
+    assert isinstance(study.treatment, Search)
+    assert study.treatment.rung == study.ladder.rungs[0].label == "screen"
