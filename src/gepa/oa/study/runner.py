@@ -242,14 +242,11 @@ def _run_rung(
     ready = _prepare_rung(study, ledger, rung, arms)
     if ready is not None:
         return ready
+
+    run_one = lambda arm, seed: _run_one(study, ledger, rung, arm, seed, existing_runs)
     target = rung.seeds
     while True:
-        outcome = run_seeds(
-            arms,
-            target,
-            lambda arm, seed: _run_one(study, ledger, rung, arm, seed, existing_runs),
-            first_seed=study.ladder.first_seed,
-        )
+        outcome = run_seeds(arms, target, run_one, first_seed=study.ladder.first_seed)
         if outcome is not None:
             return outcome
         outcome = apply_gate(study, ledger, rung, rung_index, seeds_run=target)

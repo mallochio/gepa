@@ -22,9 +22,7 @@ def last_gate_payload(ledger: Ledger, rung: Rung) -> dict[str, Any] | None:
     return None
 
 
-def run_seeds(
-    arms: tuple[Arm, ...], target: int, run_one: RunOne, *, first_seed: int = 0
-) -> StudyResult | None:
+def run_seeds(arms: tuple[Arm, ...], target: int, run_one: RunOne, *, first_seed: int = 0) -> StudyResult | None:
     """Run every seed from ``first_seed`` up to ``target`` seeds, stopping on a terminal outcome."""
     for seed in range(first_seed, first_seed + target):
         for arm in arms:
