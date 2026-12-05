@@ -349,7 +349,15 @@ parts a reader should not have to trust.
 
 ## DSPy layer
 
-DSPy layer: in progress.
+[`gepa.adapters.dspy_study`](../../src/gepa/adapters/dspy_study/README.md) writes a core Study about a
+fixed DSPy program and metric, with each arm a DSPy optimizer or the uncompiled baseline.
+
+- The smallest study is eight lines; `study.check()` prints the ladder, power, splits, pilot, and verdicts.
+- A rung's `scale` is the number of training examples. The default ladder uses 1/3, 2/3, and all of `train`, with six seeds that each choose a nested training subset.
+- A rung's `cost` is measured model calls for compile plus evaluation, and the ledger charges the measured total. The core accepts measured run cost in `info["cost"]`.
+- The real example is [`examples/dspy_study/sentiment/study.py`](../../examples/dspy_study/sentiment/study.py) (SST-2, BootstrapFewShot vs uncompiled, local Qwen2.5-0.5B); its verdict is being recorded in [`RESULTS.md`](../../examples/dspy_study/sentiment/RESULTS.md).
+
+The package README is the API reference; this page only points to it.
 
 ## Where to go next
 
