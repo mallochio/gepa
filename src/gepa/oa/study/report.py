@@ -6,7 +6,9 @@ import statistics
 from typing import Any
 
 from gepa.oa.study.gates import Verdict
+from gepa.oa.study.item_baseline import ItemBaseline, item_baseline
 from gepa.oa.study.item_interval import SEEDS_AND_ITEMS, ItemInterval, rung_item_interval
+from gepa.oa.study.item_scores import item_table, unmatched_reason
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.skew import observed_skew, skew_line
 from gepa.oa.study.spec import Study
@@ -50,13 +52,15 @@ def _gate_line(study: Study, ledger: Ledger, gate: dict[str, Any]) -> str:
     )
 
 
-def _item_line(study: Study, rung: Rung, interval: ItemInterval) -> str:
-    """Return the seed-and-item interval of one rung and whether it decided the verdict."""
+def _item_line(study: Study, rung: Rung, interval: ItemInterval, baseline: ItemBaseline | None) -> str:
+    """Return the seed-and-item interval of one rung, how the baseline did on its items, and what the interval decided."""
     confidence = f"{(1.0 - study.claim.alpha):.0%}"
     line = (
         f"  {rung.label}, also counting the choice of its {interval.items} items: effect {interval.estimate:+.4f} "
         f"({confidence} CI {interval.ci_low:+.4f} to {interval.ci_high:+.4f}); "
     )
+    if baseline is not None:
+        line += f"{baseline.describe()}; "
     if study.claim.covers != SEEDS_AND_ITEMS:
         return line + "the verdict uses the seed-only interval above"
     if rung.role != "confirm":
@@ -66,17 +70,27 @@ def _item_line(study: Study, rung: Rung, interval: ItemInterval) -> str:
     )
 
 
+def _item_lines(study: Study, ledger: Ledger, rung: Rung) -> list[str]:
+    """Return the seed-and-item interval of one rung with any warning, or why recorded item scores gave none."""
+    interval = rung_item_interval(study, ledger, rung)
+    table = item_table(study, ledger, rung)
+    if interval is None or table is None:
+        reason = unmatched_reason(study, ledger, rung)
+        return [] if reason is None else [f"  {rung.label}: no interval that counts the choice of items; {reason}"]
+    baseline = item_baseline(*table, study.claim.direction)
+    lines = [_item_line(study, rung, interval, baseline)]
+    caution = None if baseline is None else baseline.caution()
+    if caution is not None:
+        lines.append(f"Item warning: {caution}.")
+    return lines
+
+
 def _coverage_lines(study: Study, ledger: Ledger) -> list[str]:
     """Say what the rung intervals cover, and add a seed-and-item interval when item scores were recorded."""
     lines = [SEED_ONLY if study.claim.covers != SEEDS_AND_ITEMS else RUNG_LINES_SEED_ONLY]
     gated = {str(record["payload"].get("rung")) for record in ledger.events("gate") if "estimate" in record["payload"]}
     rungs = [rung for rung in study.ladder.rungs if rung.label in gated]
-    if not rungs:
-        return lines
-    interval = rung_item_interval(study, ledger, rungs[-1])
-    if interval is not None:
-        lines.append(_item_line(study, rungs[-1], interval))
-    return lines
+    return lines + _item_lines(study, ledger, rungs[-1]) if rungs else lines
 
 
 def format_summary(study: Study, ledger: Ledger, verdict: Verdict, reason: str) -> str:

@@ -23,7 +23,7 @@ from gepa.oa.study import (
     run_study,
 )
 from gepa.oa.study.item_interval import seed_item_interval
-from gepa.oa.study.item_simulation import ItemConfig, run_row
+from gepa.oa.study.item_simulation import ItemConfig, format_table, run_row
 from gepa.oa.study.t_test import mean_t_test
 from gepa.oa.study.tdist import t_quantile
 
@@ -82,7 +82,7 @@ def _evaluate(candidate: str, context: RunContext) -> EvaluationResult:
         gains[0] = 0.0
     if candidate != "baseline" and context.seed == 1:
         gains[3] = 1.0
-    return EvaluationResult(metrics={"score": statistics.fmean(gains)}, info={"item_scores": gains})
+    return EvaluationResult(metrics={"score": statistics.fmean(gains)}, info={"item_scores": dict(enumerate(gains))})
 
 
 def test_summary_states_the_coverage_and_adds_the_item_interval_when_scores_are_recorded(tmp_path: Path) -> None:
@@ -140,7 +140,7 @@ def _mixed(candidate: str, context: RunContext) -> EvaluationResult:
     baseline = [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0]
     treated = [1.0 - 0.04 * context.seed, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
     scores = baseline if candidate == "baseline" else treated
-    return EvaluationResult(metrics={"score": statistics.fmean(scores)}, info={"item_scores": scores})
+    return EvaluationResult(metrics={"score": statistics.fmean(scores)}, info={"item_scores": dict(enumerate(scores))})
 
 
 def test_a_claim_that_covers_items_is_confirmed_by_the_seed_and_item_interval(tmp_path: Path) -> None:
@@ -183,7 +183,7 @@ def test_a_claim_that_covers_items_needs_item_scores_and_says_how_to_record_them
     result = run_study(study, tmp_path)
 
     assert result.verdict is Verdict.INADMISSIBLE
-    assert "info={'item_scores': [...]}" in result.reason
+    assert "info={'item_scores': {item_id: score, ...}}" in result.reason
     assert "Claim(covers='seeds')" in result.reason
     assert "recorded no per-item scores" in str(study.check())
 
@@ -208,6 +208,15 @@ def test_through_the_runner_the_item_rule_holds_false_confirmed_where_the_seed_r
     assert row.seed_coverage.estimate <= 0.6
     assert row.false_confirmed_items.estimate <= 0.06
     assert row.false_confirmed_seeds.estimate >= 0.1
+
+
+def test_the_simulation_reports_no_power_when_the_baseline_leaves_no_room_to_gain() -> None:
+    """A baseline that is right 90% of the time cannot also gain 0.1 in the binary model."""
+    row = run_row("binary", ItemConfig(seeds=4, items=8, baseline_accuracy=0.9), reps=5, rng_seed=1)
+
+    assert row.power_items is None and row.power_seeds is None
+    assert row.false_refuted_items.trials == 5
+    assert format_table([row]).splitlines()[-1].endswith("n/a")
 
 
 def test_the_interval_is_never_narrower_than_the_seed_only_interval() -> None:

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from gepa.oa.study.gates import EffectType, expected_effect
+from gepa.oa.study.item_baseline import CHECK_NOTE
 from gepa.oa.study.item_power import assumption_line, items_floor, planning_item_sd, too_few_items_lines
 from gepa.oa.study.ladder_power import PowerPlan, ladder_power, required_seeds
 from gepa.oa.study.pilot import metric_lines, pilot_run
@@ -174,7 +175,7 @@ def _power_lines(study: Study) -> list[str]:
     lines[2:2] = assumption_line(study, plan)
     lines.extend(_power_advice(study, plan, needed))
     lines.append(_confirm_test_line(study, plan))
-    return lines
+    return lines if plan.item_sd is None else [*lines, CHECK_NOTE]
 
 
 def _growth_estimate(study: Study) -> GrowthPower | None:

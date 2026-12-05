@@ -3,6 +3,10 @@
 The committed ledger of the recorded run has per-seed scores only. A rerun of the same registered plan on the
 same local model reproduced every one of its 36 per-run scores and also recorded one score per sentence. These
 tests replay that rerun through the real runner with ``Claim(covers="seeds_and_items")``.
+
+The rerun's ledger holds each run's item scores as a list in split order, which is how the DSPy layer recorded
+them then: it scored the split in order on one thread. The replay keys each score by that position, which is the
+item id the DSPy layer records now.
 """
 
 from __future__ import annotations
@@ -36,7 +40,7 @@ def _replay(covers: str, tmp_path: Path) -> Any:
     def recorded(candidate: str, context: RunContext) -> EvaluationResult:
         """Return the score and per-sentence scores the rerun recorded for this arm, rung, and seed."""
         run = runs[f"{candidate}|{context.rung.label}|{context.seed}"]
-        return EvaluationResult(metrics=run["metrics"], info={"item_scores": run["info"]["item_scores"]})
+        return EvaluationResult(metrics=run["metrics"], info={"item_scores": dict(enumerate(run["info"]["item_scores"]))})
 
     study = Study(
         name="sst2-replay",
@@ -69,6 +73,8 @@ def test_sst2_is_still_confirmed_when_the_verdict_counts_seeds_and_items(tmp_pat
     assert "counting seeds and the choice of 24 items (+0.0566 to +0.6240)" in result.reason
     assert "effect +0.3403 (95% CI +0.3074 to +0.3732); confirm" in result.summary
     assert "this interval decided the verdict" in result.summary
+    assert "the baseline got 50% of these items right" in result.summary
+    assert "Item warning" not in result.summary
 
 
 def test_the_seed_only_replay_matches_the_recorded_verdict(tmp_path: Path) -> None:

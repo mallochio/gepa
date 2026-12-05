@@ -182,11 +182,23 @@ def _seeded(seed: int) -> Iterator[None]:
         random.setstate(state)
 
 
-def evaluate_items(program: Any, metric: Metric, devset: Sequence[Any]) -> tuple[float, list[float]]:
-    """Score a program with ``dspy.Evaluate`` and return a 0 to 1 fraction and each item's score, in devset order."""
-    evaluator = Evaluate(devset=list(devset), metric=metric, num_threads=1, display_progress=False, display_table=False)
+def evaluate_items(program: Any, metric: Metric, devset: Sequence[Any]) -> tuple[float, dict[str, float]]:
+    """Score a program with ``dspy.Evaluate`` and return a 0 to 1 fraction and each item's score by item id.
+
+    An item's id is its position in ``devset``, taken from the example DSPy returns beside each score, so a score
+    stays with its item whatever order the results come back in.
+    """
+    items = list(devset)
+    position = {id(example): index for index, example in enumerate(items)}
+    evaluator = Evaluate(devset=items, metric=metric, num_threads=1, display_progress=False, display_table=False)
     result = evaluator(program)
-    return float(result.score) / 100.0, [float(score) for _, _, score in result.results]
+    scores = {str(position.get(id(example), -1)): float(score) for example, _, score in result.results}
+    if len(scores) != len(items) or "-1" in scores:
+        raise ValueError(
+            "dspy.Evaluate did not return one score for each evaluation item; "
+            "the items of a split must be distinct dspy.Example objects"
+        )
+    return float(result.score) / 100.0, scores
 
 
 def evaluate_program(program: Any, metric: Metric, devset: Sequence[Any]) -> float:

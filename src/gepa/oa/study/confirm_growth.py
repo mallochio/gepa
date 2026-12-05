@@ -23,8 +23,8 @@ from gepa.oa.study.estimates import EffectEstimate
 from gepa.oa.study.gate_ledger import append_gate, trend_points
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.item_interval import SEEDS_AND_ITEMS, rung_item_interval
+from gepa.oa.study.item_scores import ITEM_SCORES_MISSING, unmatched_reason
 from gepa.oa.study.ledger import Ledger
-from gepa.oa.study.pairs import ITEM_SCORES_MISSING
 from gepa.oa.study.skew import observed_skew
 from gepa.oa.study.spec import Study
 from gepa.oa.study.stats import required_sample_size
@@ -100,7 +100,7 @@ def _test_verdict(study: Study, ledger: Ledger, rung: Rung, estimate: EffectEsti
     """Return the confirm test's verdict from the interval the claim covers, with the growth test for a growing claim."""
     decided = _decided_by(study, ledger, rung, estimate)
     if decided is None:
-        return Verdict.INCONCLUSIVE, f"{ITEM_SCORES_MISSING}; every seed must score the same items in the same order"
+        return Verdict.INCONCLUSIVE, unmatched_reason(study, ledger, rung) or ITEM_SCORES_MISSING
     low, high, counted = decided
     if low > 0:
         return _growth_verdict(study, ledger) or (Verdict.CONFIRMED, f"confirm lower bound excludes zero{counted}")

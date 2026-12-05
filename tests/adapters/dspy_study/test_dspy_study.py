@@ -90,10 +90,11 @@ def test_every_run_records_item_scores_and_the_summary_says_what_each_interval_c
 
     for record in counted:
         scores = record["info"]["item_scores"]
-        assert len(scores) == 6
-        assert statistics.fmean(scores) == pytest.approx(record["metrics"]["score"], abs=1e-4)
+        assert list(scores) == ["0", "1", "2", "3", "4", "5"]
+        assert statistics.fmean(scores.values()) == pytest.approx(record["metrics"]["score"], abs=1e-4)
     assert "seed-to-seed variation on the evaluation items that" in result.summary
     assert "also counting the choice of its 6 items" in result.summary
+    assert "the baseline got " in result.summary and " of these items right" in result.summary
     assert "a first screen kills only when this interval's upper bound is below smallest_effect" in result.summary
 
 

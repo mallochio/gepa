@@ -16,8 +16,8 @@ from typing import Any
 from gepa.oa.study.checks import budget_stop, power_stop, previous_run, run_preflight
 from gepa.oa.study.extension import extend_target, last_gate_payload, run_seeds
 from gepa.oa.study.gates import Verdict
+from gepa.oa.study.item_scores import run_problem
 from gepa.oa.study.ledger import Ledger
-from gepa.oa.study.pairs import ITEM_SCORES_MISSING, recorded_item_scores
 from gepa.oa.study.registration import ensure_registration, open_ledger
 from gepa.oa.study.rung_gate import apply_gate
 from gepa.oa.study.search_runner import resolve_treatment
@@ -106,7 +106,7 @@ def _evaluate_arm(study: Study, arm: Arm, context: RunContext) -> tuple[Any, tup
     return as_evaluation_result(result), None
 
 
-def _result_problem(study: Study, result: Any) -> str | None:
+def _result_problem(study: Study, result: Any, rung: Rung, runs: dict[str, dict[str, Any]]) -> str | None:
     """Return why an evaluator result is unusable, if it is."""
     if not isinstance(result, EvaluationResult):
         return f"evaluator returned {type(result).__name__}, expected EvaluationResult"
@@ -114,8 +114,8 @@ def _result_problem(study: Study, result: Any) -> str | None:
     missing = sorted(required.difference(result.metrics))
     if missing:
         return f"evaluator did not return metrics {missing}"
-    if study.claim.covers == "seeds_and_items" and not recorded_item_scores(result.info):
-        return ITEM_SCORES_MISSING
+    if study.claim.covers == "seeds_and_items":
+        return run_problem(result.info, rung.label, runs)
     return None
 
 
@@ -183,7 +183,7 @@ def _run_one(
     result, error = _evaluate_arm(study, arm, context)
     if error is not None:
         return _handle_run_error(study, ledger, existing, key, arm, rung, seed, context, error)
-    problem = _result_problem(study, result)
+    problem = _result_problem(study, result, rung, existing)
     if problem is not None:
         payload = _run_payload(key, arm, rung, seed, context, "crashed", reason=problem)
         return _record_run_error(study, ledger, existing, payload, problem)

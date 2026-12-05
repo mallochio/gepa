@@ -10,12 +10,6 @@ from gepa.oa.study.synthetic import Rung
 if TYPE_CHECKING:
     from gepa.oa.study.spec import Study
 
-ITEM_SCORES_MISSING = (
-    "the claim covers seeds and items, but the evaluator recorded no per-item scores; return "
-    "EvaluationResult(metrics=..., info={'item_scores': [...]}) with one score per evaluation item, "
-    "or set Claim(covers='seeds')"
-)
-
 
 def counted_payloads(ledger: Ledger, rung: Rung) -> list[dict[str, Any]]:
     """Return counted run records for one rung."""
@@ -66,44 +60,3 @@ def improvements(study: Study, ledger: Ledger, rung: Rung) -> list[float]:
         return []
     sign = 1.0 if study.claim.direction == "higher" else -1.0
     return [sign * (treat - base) for base, treat in zip(baseline, treatment, strict=True)]
-
-
-def recorded_item_scores(info: Any) -> list[float]:
-    """Return the per-item scores a run recorded in its ``info``, or nothing when it recorded none."""
-    values = info.get("item_scores") if isinstance(info, dict) else None
-    if isinstance(values, (list, tuple)) and values and all(isinstance(value, (int, float)) for value in values):
-        return [float(value) for value in values]
-    return []
-
-
-def _item_scores(ledger: Ledger, rung: Rung) -> dict[tuple[str, int], list[float]]:
-    """Index each counted run's recorded per-item scores by arm name and seed."""
-    scores: dict[tuple[str, int], list[float]] = {}
-    for payload in counted_payloads(ledger, rung):
-        values = recorded_item_scores(payload.get("info"))
-        if values:
-            scores[(str(payload.get("arm")), int(payload.get("seed", -1)))] = values
-    return scores
-
-
-def item_improvements(study: Study, ledger: Ledger, rung: Rung) -> list[list[float]]:
-    """Return per-seed rows of per-item improvements, or nothing unless every seed pair scored the same items.
-
-    An evaluator opts in by returning ``info={"item_scores": [...]}`` with one score per evaluation item, in the
-    same order for both arms and every seed.
-    """
-    scores = _item_scores(ledger, rung)
-    seeds = pair_seeds(study, rung, scores)
-    lengths = {len(scores[(arm.name, seed)]) for arm in (study.baseline, study.treatment) for seed in seeds}
-    if len(seeds) < 2 or len(lengths) != 1:
-        return []
-    sign = 1.0 if study.claim.direction == "higher" else -1.0
-    return [
-        [
-            sign * (treat - base)
-            for base, treat in zip(
-                scores[(study.baseline.name, seed)], scores[(study.treatment.name, seed)], strict=True
-            )
-        ]
-        for seed in seeds
-    ]

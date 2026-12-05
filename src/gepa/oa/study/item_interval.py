@@ -30,8 +30,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from gepa.oa.study.item_scores import item_improvements
 from gepa.oa.study.ledger import Ledger
-from gepa.oa.study.pairs import item_improvements
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.tdist import t_quantile
 
