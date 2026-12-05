@@ -473,8 +473,8 @@ every simulated study draws its own evaluation items from a population and runs 
 them. The treatment helps by three times `smallest_effect` on the development items and does
 nothing on the held-out population, so the right answer is never `CONFIRMED`. "Graded scores" give
 each item its own true improvement with a standard deviation of three times `smallest_effect`.
-"Right-or-wrong scores" are 0 or 1, and the treatment changes about 40% of the answers, fixing as
-many as it breaks. 2,000 studies per cell, 600 in the last row.
+"Right-or-wrong scores" are 0 or 1, the baseline is right half the time, and the treatment changes
+about 40% of the answers, fixing as many as it breaks. 2,000 studies per cell, 600 in the last row.
 
 | Scores | Seeds × items | Seed-only interval contains the effect | Seed-and-item interval contains it | False CONFIRMED, seed-only rule | False CONFIRMED, seed-and-item rule | Power, seed-and-item rule |
 | --- | ---: | --- | --- | --- | --- | ---: |
@@ -491,7 +491,8 @@ Read it three ways.
   Study and is right when the claim is about the items that were run.
 - With `Claim(covers="seeds_and_items")`, which the DSPy layer always sets, the interval contains
   the population effect 95.0% to 96.1% of the time and false `CONFIRMED` is 1.9% to 3.2%; every
-  range includes 2.5% or sits below it.
+  range includes 2.5% or sits below it. The right-or-wrong rows use a baseline that is right half
+  the time; [far from 50% the rule exceeds 2.5%](#right-or-wrong-scores-the-item-rule-holds-25-near-a-50-baseline-and-exceeds-it-far-from-50).
 - Power, for a treatment that helps by exactly `smallest_effect` on both splits, now depends on the
   number of items. Twenty-four items give 10% to 31%; 400 graded items give 96.8%. `study.check()`
   says how many items a claim needs.
@@ -505,6 +506,48 @@ development items and it killed 2.0% to 3.8%.
 uv run python -m gepa.oa.study.item_simulation --reps 2000 --seeds 6 --items 24
 uv run python -m gepa.oa.study.item_simulation --reps 2000 --seeds 10 --items 100
 ```
+
+### Right-or-wrong scores: the item rule holds 2.5% near a 50% baseline and exceeds it far from 50%
+
+The right-or-wrong rows above use a baseline that is right half the time. The interval that counts
+items is a Student t interval on each item's mean improvement, so it assumes those improvements are
+roughly symmetric. With 0-or-1 scores and a baseline far from 50% they are lopsided: a baseline
+that is right on few items can gain on many and lose on few, and each loss is a whole item. Here
+the treatment does nothing on the held-out items and the baseline's accuracy varies. Each cell is
+false `CONFIRMED` / false `REFUTED` / how often the seed-and-item interval contained zero. 4,000
+studies per cell at 6 × 24 and 2,000 at the other sizes (6,000 at 10 × 400 with a 50% baseline).
+
+| Baseline is right | 6 seeds × 24 items | 10 × 100 | 10 × 400 |
+| ---: | --- | --- | --- |
+| 10% | 9.4% / 0.1% / 90.2% | 7.1% / 1.0% / 91.9% | 4.2% / 1.6% / 94.3% |
+| 20% | 7.9% / 0.5% / 91.4% | 4.8% / 1.5% / 93.7% | 3.8% / 1.8% / 94.5% |
+| 30% | 5.0% / 0.9% / 93.9% | 3.3% / 1.8% / 95.0% | 3.0% / 1.7% / 95.4% |
+| 40% | 3.0% / 1.5% / 95.4% | 2.7% / 2.2% / 95.2% | not run |
+| 50% | 2.6% / 2.5% / 94.8% | 2.1% / 2.4% / 95.6% | 2.6% / 2.9% / 94.5% |
+| 60% | 1.9% / 3.3% / 94.7% | not run | not run |
+| 70% | 1.3% / 5.4% / 93.1% | 1.5% / 3.3% / 95.3% | not run |
+| 80% | 0.6% / 9.4% / 89.7% | not run | 1.8% / 3.3% / 95.0% |
+| 90% | 0.2% / 9.5% / 90.0% | 1.0% / 6.9% / 92.2% | not run |
+
+- From a 40% to a 60% baseline, false `CONFIRMED` and false `REFUTED` are 1.5% to 3.3%, within
+  about a point of the 2.5% design level.
+- Below about 35%, the rule confirms a treatment that does nothing 5.0% to 9.4% of the time with
+  24 items and 3.3% to 7.1% with 100. Above about 65% it refutes one 5.4% to 9.5% of the time with
+  24 items and 3.3% to 6.9% with 100.
+- More items help slowly: at a 10% baseline, 400 items still give 4.2%.
+
+The rule is unchanged. The summary prints the baseline's share beside the interval and adds a line
+starting `Item warning:` when every score is 0 or 1 and the share is below 35% or above 65%;
+`study.check()` prints the share from its pilot. The size of the excess depends on how the
+treatment changes answers: here the baseline's answer on an item is fixed and the treated answer
+varies by seed, and an independent review with its own model measured 3.4% to 7.0%.
+
+```bash
+uv run python -m gepa.oa.study.item_simulation --reps 2000 --seeds 6 --items 24 --models binary --baseline-accuracy 0.2
+```
+
+Above about a 74% baseline the power columns print `n/a`, because the simulated population cannot
+also gain `smallest_effect` there.
 
 ## What Gauntlet does not do
 

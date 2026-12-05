@@ -82,19 +82,29 @@ A DSPy evaluation set is a sample of examples, and a small one is usually the la
 An interval across seeds alone covers seed-to-seed variation on the examples that were run. It does
 not cover how the result would change with a different sample of examples.
 
-So each run's `info` stores `item_scores`: the metric's score for every evaluation item, in split
-order. A DSPy study always sets `Claim(covers="seeds_and_items")`, whatever claim you pass.
+So each run's `info` stores `item_scores`: the metric's score for every evaluation item, keyed by
+the item's position in the rung's evaluation set. Scores are matched across seeds and arms by that
+id, not by the order DSPy returns them in. A DSPy study always sets
+`Claim(covers="seeds_and_items")`, whatever claim you pass.
 `CONFIRMED` and `REFUTED` are decided, at the claim's `alpha`, by the interval that counts both
 seed variation and the choice of held-out items. The summary says so:
 
 ```text
 What the intervals cover: each rung line above covers seed-to-seed variation on the evaluation items that were run. The first screen's kill and the confirm verdict use an interval that also counts the choice of items.
-  confirm, also counting the choice of its <n> items: effect <e> (95% CI <low> to <high>); this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
+  confirm, also counting the choice of its <n> items: effect <e> (95% CI <low> to <high>); the baseline got <p> of these items right; this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
 ```
 
 When the seeds agree and the items do not, the verdict is `INCONCLUSIVE`, and the reason says the
 effect is clear on the items that were run and that more held-out items would narrow it. The first
 screen's kill uses the same kind of interval on the development items.
+
+The line also says how the uncompiled program did on those items. With a right-or-wrong metric such
+as exact match, the interval is reliable when the baseline is right on roughly 35% to 65% of the
+items. Outside that range a line starting `Item warning:` follows: an optimizer that does nothing
+is then confirmed (low baseline) or refuted (high baseline) 3% to 10% of the time in simulation,
+not 2.5%. Treat a bound near zero as unsettled. `study.check()` prints the pilot's baseline share,
+so you see this before the run. The core guide has
+[the measured rates](https://github.com/mallochio/gepa/blob/study/docs/docs/guides/study.md#right-or-wrong-scores-and-a-baseline-far-from-50).
 
 `study.check()` plans with the number of evaluation items. More seeds cannot make up for too few
 items, and the check says so and says how many items the claim needs:

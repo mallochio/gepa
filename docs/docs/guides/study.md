@@ -222,10 +222,25 @@ metric records a crashed run and makes the study `INADMISSIBLE`, before a gate d
 exception in the evaluator does the same. Raise `RunExcludedError("reason")` to record a declared
 exclusion instead; an excluded run is recorded and ignored by the gate.
 
-If every counted run at a rung returns `info["item_scores"]`, a list with one score per evaluation
-item in the same order for both arms and every seed, the summary adds an interval that also counts
-the choice of items. With `Claim(covers="seeds_and_items")` that interval decides the verdict, and a
-run without `item_scores` is recorded as crashed with a message that says how to record them. See
+If every counted run at a rung returns `info["item_scores"]`, a mapping from each evaluation item's
+id to its score, the summary adds an interval that also counts the choice of items:
+
+```python
+return EvaluationResult(
+    metrics={"score": mean_score},
+    info={"item_scores": {"q17": 1.0, "q18": 0.0, "q19": 1.0}},
+)
+```
+
+Scores are matched across seeds and arms by item id, so the order does not matter. Use whatever id
+your data already has, such as a question id or the row's index in the split; ids are compared as
+strings. A plain list is not accepted, because matching by position silently mixes up items when
+one run scores them in a different order. Every counted run at a rung must score the same ids.
+
+With `Claim(covers="seeds_and_items")` that interval decides the verdict. A run with no
+`item_scores`, with a list, or with ids that differ from the rung's first run is recorded as crashed
+and the study ends `INADMISSIBLE`; the message names the run, shows example ids, and says what to
+return. With the default `covers="seeds"`, the summary says why it printed no item interval. See
 [What the intervals cover](#what-the-intervals-cover).
 
 If every counted run at a rung returns a numeric `info["cost"]`, the gate charges their sum as the
@@ -322,7 +337,7 @@ hash. Running the same Study in the same directory later resumes from that regis
 | `KILLED` | A constant effect's first-screen upper bound stayed below `smallest_effect` (with `covers="seeds_and_items"` that bound also counts the development items); a guard got worse than allowed at any rung; or a growing claim's slope upper bound was at or below zero at a later development rung. | The cheapest question was answered negatively. Keep the ledger. The held-out split is unopened if the study never reached confirm. |
 | `UNPROMISING` | A screen or scale rung measured no gain: its point estimate was zero or negative. The study stops before the larger rungs. | This is an early stop, not a refutation: the interval may still include `smallest_effect`. Report the rung's interval. The held-out split is unopened. |
 | `UNAFFORDABLE` | The next rung's cost exceeds the remaining budget; the power check needs more seeds than the rung's cap; a later screen's power is short and there is no affordable next rung; the confirm power check needs more seeds than the confirm rung has; a rung has fewer than two complete seed pairs; or a search plus the ladder exceeds the budget. | The plan cannot answer the question at this budget. Report the stop. A larger study is a new registration. |
-| `INADMISSIBLE` | The ledger chain is broken; the ledger has events but no registration; the spec hash changed after registration; a preflight check failed; an evaluator run crashed; a previous run crashed; the held-out split was opened twice or the wrong split was opened; a required metric was missing; a claim with `covers="seeds_and_items"` got a run without `item_scores`; the evaluator returned the wrong type; or a search failed or produced no candidate. | Fix the defect and start a new registration in a new run directory. Do not edit the old ledger. |
+| `INADMISSIBLE` | The ledger chain is broken; the ledger has events but no registration; the spec hash changed after registration; a preflight check failed; an evaluator run crashed; a previous run crashed; the held-out split was opened twice or the wrong split was opened; a required metric was missing; a claim with `covers="seeds_and_items"` got a run without `item_scores`, with a list in place of a mapping by item id, or with item ids that differ from the other runs at that rung; the evaluator returned the wrong type; or a search failed or produced no candidate. | Fix the defect and start a new registration in a new run directory. Do not edit the old ledger. |
 | `FAILED` | Nothing. No code path returns it; the name is kept so older code that mentions it still imports. | Not applicable. |
 
 ### What the intervals cover
@@ -334,22 +349,27 @@ What the intervals cover: seed-to-seed variation on the evaluation items that we
 ```
 
 Each rung's interval treats one seed as one number. If every seed scores the same 24 items, the
-interval describes those 24 items. To also count the choice of items, return one score per item in
-`info["item_scores"]`. The summary then adds a second interval for the last rung that ran. This is
-the output of a toy study with four seeds on eight items, where the treatment gains on six items:
+interval describes those 24 items. To also count the choice of items, return one score per item,
+keyed by item id, in `info["item_scores"]`. The summary then adds a second interval for the last
+rung that ran. This is the output of a toy study with four seeds on eight right-or-wrong items,
+where the baseline gets three right and the treatment gets nearly all of them right:
 
 ```text
-  confirm: baseline 0.0000 -> treatment 0.7500; effect +0.7500 (95% CI +0.5876 to +0.9124); confirm
+  confirm: baseline 0.3750 -> treatment 0.9375; effect +0.5625 (95% CI +0.4477 to +0.6773); confirm
 What the intervals cover: seed-to-seed variation on the evaluation items that were run. They do not cover how the result would change with a different sample of items.
-  confirm, also counting the choice of its 8 items: effect +0.7500 (95% CI +0.4087 to +1.0913); the verdict uses the seed-only interval above
+  confirm, also counting the choice of its 8 items: effect +0.5625 (95% CI +0.0941 to +1.0309); the baseline got 38% of these items right; the verdict uses the seed-only interval above
 ```
 
-The second interval is about twice as wide, because eight items say little about other items. It
-treats seeds and items as two crossed sources of variation: variance of the seed means over the
-seed count, plus variance of the item means over the item count, minus the residual variance they
-share. It is a Student t interval, not clipped to the metric's range, whose degrees of freedom come
-from Satterthwaite's formula: they weigh how much data stands behind each of the three terms. It is
-never narrower than the seed-only interval.
+The second interval is about four times as wide, because eight items say little about other items.
+The line also says how the baseline did on those items: its share right when every score is 0 or 1,
+and its mean score otherwise. [That share matters](#right-or-wrong-scores-and-a-baseline-far-from-50)
+for a right-or-wrong metric.
+
+The interval treats seeds and items as two crossed sources of variation: variance of the seed means
+over the seed count, plus variance of the item means over the item count, minus the residual
+variance they share. It is a Student t interval, not clipped to the metric's range, whose degrees of
+freedom come from Satterthwaite's formula: they weigh how much data stands behind each of the three
+terms. It is never narrower than the seed-only interval.
 
 #### Let the items decide the verdict
 
@@ -360,17 +380,17 @@ zero and `REFUTED` only when it lies below. The summary says which interval deci
 
 ```text
 What the intervals cover: each rung line above covers seed-to-seed variation on the evaluation items that were run. The first screen's kill and the confirm verdict use an interval that also counts the choice of items.
-  confirm, also counting the choice of its 8 items: effect +0.7500 (95% CI +0.4087 to +1.0913); this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
+  confirm, also counting the choice of its 8 items: effect +0.5625 (95% CI +0.0941 to +1.0309); the baseline got 38% of these items right; this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
 Verdict: CONFIRMED
-Why: confirm lower bound excludes zero, counting seeds and the choice of 8 items (+0.4087 to +1.0913)
+Why: confirm lower bound excludes zero, counting seeds and the choice of 8 items (+0.0941 to +1.0309)
 ```
 
 When the seeds agree and the items do not, the verdict is `INCONCLUSIVE` and the reason says why.
-Here the treatment fixes three answers and breaks two on every seed:
+Here the scores are graded, and the treatment fixes three answers and breaks two on every seed:
 
 ```text
   confirm: baseline 0.3750 -> treatment 0.4925; effect +0.1175 (95% CI +0.1072 to +0.1278); inconclusive
-  confirm, also counting the choice of its 8 items: effect +0.1175 (95% CI -0.5969 to +0.8319); this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
+  confirm, also counting the choice of its 8 items: effect +0.1175 (95% CI -0.5969 to +0.8319); the baseline's mean score on these items is 0.3750; this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
 Verdict: INCONCLUSIVE
 Why: the effect is clear on the items that were run (seed-only interval +0.1072 to +0.1278), but the confirm interval includes zero, counting seeds and the choice of 8 items (-0.5969 to +0.8319); a different sample of items could give a different answer, and more held-out items would narrow it
 ```
@@ -400,6 +420,63 @@ Three more things change with `covers="seeds_and_items"`:
 The item count in that advice is for a true effect of exactly `smallest_effect`. A larger effect
 needs fewer items; the measured rates are in
 [the quickstart](https://github.com/mallochio/gepa/blob/study/examples/study/README.md#a-claim-about-new-items-the-seed-and-item-interval-holds-25-the-seed-only-one-does-not).
+
+#### Right-or-wrong scores and a baseline far from 50%
+
+The interval that counts items is a Student t interval on each item's mean improvement, so it
+assumes those improvements are roughly symmetric around their mean. With 0-or-1 scores they are not
+when the baseline is far from 50% right. A baseline that is right on few items has many items it
+can gain on and few it can lose, and each loss is a whole item. When the treatment does nothing,
+many items gain a little and a few lose a lot, and the interval is too narrow on the side that
+confirms. A baseline that is right on most items is the mirror image and refutes too often.
+
+Measured through the real runner with a treatment that does nothing on the held-out items. Each
+cell is false `CONFIRMED` / false `REFUTED` / how often the interval contained the true effect of
+zero; the design levels are 2.5% / 2.5% / 95%. 4,000 studies per cell at 6 × 24 and 2,000 at the
+other sizes (6,000 at 10 × 400 with a 50% baseline), so a rate near 5% is known to within about one
+point.
+
+| Baseline is right | 6 seeds × 24 items | 10 × 100 | 10 × 400 |
+| ---: | --- | --- | --- |
+| 10% | 9.4% / 0.1% / 90.2% | 7.1% / 1.0% / 91.9% | 4.2% / 1.6% / 94.3% |
+| 20% | 7.9% / 0.5% / 91.4% | 4.8% / 1.5% / 93.7% | 3.8% / 1.8% / 94.5% |
+| 30% | 5.0% / 0.9% / 93.9% | 3.3% / 1.8% / 95.0% | 3.0% / 1.7% / 95.4% |
+| 40% | 3.0% / 1.5% / 95.4% | 2.7% / 2.2% / 95.2% | not run |
+| 50% | 2.6% / 2.5% / 94.8% | 2.1% / 2.4% / 95.6% | 2.6% / 2.9% / 94.5% |
+| 60% | 1.9% / 3.3% / 94.7% | not run | not run |
+| 70% | 1.3% / 5.4% / 93.1% | 1.5% / 3.3% / 95.3% | not run |
+| 80% | 0.6% / 9.4% / 89.7% | not run | 1.8% / 3.3% / 95.0% |
+| 90% | 0.2% / 9.5% / 90.0% | 1.0% / 6.9% / 92.2% | not run |
+
+Read it three ways.
+
+- From a 40% to a 60% baseline both error rates stay between 1.5% and 3.3%, within about a point
+  of the 2.5% design level.
+- Below about 35% it confirms a treatment that does nothing 5% to 9% of the time with 24 items and
+  3% to 7% with 100. Above about 65% it refutes one about as often: 5% to 10% and 3% to 7%.
+- More items help slowly: at a 10% baseline, 400 items still give 4.2%.
+
+The rule is unchanged, because no test repaired this at 24 items: the independent review tried a
+skew check on the item improvements and it did not help. The summary instead prints the baseline's share beside the interval and
+warns when every score is 0 or 1 and the share is below 35% or above 65%:
+
+```text
+  confirm, also counting the choice of its 8 items: effect +0.5000 (95% CI +0.0921 to +0.9079); the baseline got 12% of these items right; this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
+Item warning: with right-or-wrong scores and a baseline this far below 50%, a treatment that does nothing gains a little on many items and loses a few outright, and the interval that counts items confirms too often: 5% to 9% of the time in simulation with 24 items and 3% to 7% with 100, not 2.5%. Treat a lower bound near zero as unsettled; more held-out items narrow the gap.
+Verdict: CONFIRMED
+```
+
+The warning does not change the verdict. When you see it, report the interval and the baseline's
+share, and treat a bound near zero as unsettled. `study.check()` prints the same share from its
+pilot, so a far-from-50% baseline shows before the run. A graded metric never triggers the warning.
+
+The size of the excess depends on how the treatment changes answers. In this simulation the
+baseline's answer on an item is fixed and the treated answer varies by seed; an independent review
+with its own model measured 3.4% to 7.0%. Reproduce a cell with:
+
+```bash
+uv run python -m gepa.oa.study.item_simulation --reps 2000 --seeds 6 --items 24 --models binary --baseline-accuracy 0.2
+```
 
 ### Skewed differences
 
@@ -472,6 +549,7 @@ split, starting at `first_seed + seed_cap`, so it cannot collide with the regist
 | `    this claim needs about <n> held-out items and as many development items; with <n> of each it needs <m> seeds per rung for <p>` | The item count and seed count that reach the target for a true effect of `smallest_effect`. Add evaluation items or raise `smallest_effect`. |
 | `  confirm test paired t, <n> seeds: one-sided null rate <r>` | The confirm test and its one-sided false-positive rate, normally `alpha / 2`. |
 | `  confirm test seed-and-item interval, <n> seeds x <i> items: one-sided null rate <r>` | The same line for `covers="seeds_and_items"`. |
+| `    with right-or-wrong scores and a baseline far from 50% right, this test confirms or refutes too often ...` | Always shown under the line above. The null rate holds for graded scores and for a right-or-wrong metric with a baseline near 50%. See [Right-or-wrong scores and a baseline far from 50%](#right-or-wrong-scores-and-a-baseline-far-from-50). |
 | `  growth test  <k> development rungs, <n> seeds: expected slope <s>, standard error <e>, power about <p>` | Only for a growing claim. The slope is the change in effect per unit of log compute, fitted on the rungs before the confirm rung. |
 | `  growth test  could not estimate power from these rungs` | The rungs do not provide a usable slope, for example because the scales do not differ. Add a rung at a different scale. |
 | `    needs <n> seeds per rung for <p> power on the growth test alone; confirm has <c>.` | The growth test alone is underpowered. The whole-ladder power line above is the plan-level answer. |
@@ -484,6 +562,9 @@ split, starting at `first_seed + seed_cap`, so it cannot collide with the regist
 | `    dev <n>, held-out <m>` | The two split sizes. |
 | `    <label>  uses <x> of <y>  SHORT: split has <y>` | The rung asks for more items than its split has. Fix the rung or the split before running; the check only flags it. |
 | `  pilot  <n> paired seeds <a>-<b> on <rung>; observed paired SD <s>` | The pilot ran. The SD is the sample SD of the paired differences across the pilot seeds. Compare it with `expected_seed_sd`. |
+| `  pilot items  the baseline got <p> of the <n> development items right` | The pilot's runs returned `item_scores` and every score was 0 or 1. For graded scores the line gives the baseline's mean score. |
+| `    warning: with right-or-wrong scores and a baseline this far below 50%, ...` | The pilot's baseline was right on fewer than 35% or more than 65% of the items. The interval that counts items then confirms (low baseline) or refutes (high baseline) more often than `alpha / 2`. |
+| `  pilot items  in a <arm> run, ...` | A pilot run scored item ids that differ from the first baseline run. Fix the evaluator before running: with `covers="seeds_and_items"` the run would end `INADMISSIBLE`. |
 | `  pilot  <arm> raised <Error>: <message>` | The evaluator raised during the pilot. The check stops the pilot and reports it. |
 | `  pilot  search treatment resolved at run` | A `Search` treatment is not evaluated in the pilot. |
 | `  metrics` | The pilot's returned metrics. |
@@ -708,6 +789,10 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
   the DSPy layer always sets, decides the verdict with the interval that also counts the choice of
   items. That interval assumes the items are a random sample of the items you care about and that
   seeds and items simply add. It says nothing about items of a different kind.
+- **Right-or-wrong scores bend the item interval.** With a 0-or-1 metric and a baseline far from
+  50% right, the interval that counts items confirms or refutes a treatment that does nothing 3% to
+  10% of the time, not 2.5%. The summary and the pilot warn; the rule itself is unchanged. See
+  [Right-or-wrong scores and a baseline far from 50%](#right-or-wrong-scores-and-a-baseline-far-from-50).
 - **The noise prior matters.** The constructor sizes the plan from `expected_seed_sd`. Before each
   rung, the power check recomputes the seeds needed from the previous rung's measured SD times the
   safety margin, and a study that needs more than the rung's cap stops as `UNAFFORDABLE`. At a

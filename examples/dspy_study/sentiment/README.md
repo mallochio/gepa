@@ -97,10 +97,14 @@ split the gain is 0.3403 with a 95% interval from 0.0566 to 0.6240, against
 
 ```text
   confirm: uncompiled 0.5000 -> fewshot 0.8403; effect +0.3403 (95% CI +0.3074 to +0.3732); confirm
-  confirm, also counting the choice of its 24 items: effect +0.3403 (95% CI +0.0566 to +0.6240); this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
+  confirm, also counting the choice of its 24 items: effect +0.3403 (95% CI +0.0566 to +0.6240); the baseline got 50% of these items right; this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
 Verdict: CONFIRMED
 Why: confirm lower bound excludes zero, counting seeds and the choice of 24 items (+0.0566 to +0.6240)
 ```
+
+The uncompiled program was right on 50% of the held-out sentences, so the
+summary adds no `Item warning`: the interval is least reliable for a
+right-or-wrong metric when the baseline is far from 50%.
 
 Read it with three cautions.
 
