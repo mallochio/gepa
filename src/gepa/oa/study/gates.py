@@ -60,8 +60,12 @@ class Verdict(str, Enum):
     """Terminal study verdict."""
 
     CONFIRMED = "confirmed"
-    FAILED = "failed"
+    REFUTED = "refuted"
+    KILLED = "killed"
+    UNAFFORDABLE = "unaffordable"
     INCONCLUSIVE = "inconclusive"
+    INADMISSIBLE = "inadmissible"
+    FAILED = "failed"
 
 
 @dataclass(frozen=True)

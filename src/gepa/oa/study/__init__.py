@@ -3,16 +3,22 @@
 This package is the first, stdlib-only step toward executable research studies:
 a claim with a known effect model, a frozen evaluation design, a compute ladder
 whose rungs are gated by paired bootstrap intervals and a power check, and a
-terminal pass/fail/inconclusive verdict.
+terminal confirmed, refuted, killed, unaffordable, inadmissible, or inconclusive
+verdict.
 
 The public pieces are:
 
 * :mod:`gepa.oa.study.stats` — paired and cluster bootstrap, power, sample size.
 * :mod:`gepa.oa.study.gates` — promote, kill, extend, and unaffordable gates for
   constant and grows effects.
+* :mod:`gepa.oa.study.spec` — frozen confirm-mode study specs and hashing.
+* :mod:`gepa.oa.study.ledger` — the hash-chained execution ledger.
+* :mod:`gepa.oa.study.runner` — preflight, rung, gate, resume, and verdict flow.
 * :mod:`gepa.oa.study.synthetic` — a synthetic evaluator with seed noise and
   scale trends, plus a one-study simulator.
 * :mod:`gepa.oa.study.harness` — the Monte Carlo calibration harness and CLI.
+* :mod:`gepa.oa.study.simulation` — the full screen/scale/confirm simulation.
+* :mod:`gepa.oa.study.simulated` — a synthetic fixed-arm evaluator for confirm mode.
 
 Nothing here depends on an LLM, NumPy, or an optional extra.
 """
@@ -25,6 +31,22 @@ from gepa.oa.study.gates import (
     Verdict,
     decide_gate,
     expected_effect,
+)
+from gepa.oa.study.ledger import Ledger, LedgerIntegrityError
+from gepa.oa.study.preflight import CheckResult, PreflightCheck, split_disjointness_check
+from gepa.oa.study.runner import StudyResult, open_confirm_split, run_study
+from gepa.oa.study.simulated import SyntheticArmEvaluator
+from gepa.oa.study.spec import (
+    Arm,
+    Claim,
+    EvaluationResult,
+    Guard,
+    Ladder,
+    RunContext,
+    RunExcludedError,
+    Split,
+    Splits,
+    Study,
 )
 from gepa.oa.study.stats import (
     EffectEstimate,
@@ -44,6 +66,22 @@ from gepa.oa.study.synthetic import (
 )
 
 __all__ = [
+    "Arm",
+    "CheckResult",
+    "Claim",
+    "EvaluationResult",
+    "Guard",
+    "Ladder",
+    "Ledger",
+    "LedgerIntegrityError",
+    "PreflightCheck",
+    "RunContext",
+    "RunExcludedError",
+    "Split",
+    "Splits",
+    "Study",
+    "StudyResult",
+    "SyntheticArmEvaluator",
     "EffectEstimate",
     "EffectType",
     "GateAction",
@@ -63,4 +101,7 @@ __all__ = [
     "paired_bootstrap",
     "power_of_test",
     "required_sample_size",
+    "open_confirm_split",
+    "run_study",
+    "split_disjointness_check",
 ]
