@@ -49,6 +49,7 @@ class EffectEstimate:
 
 
 def _delta(baseline: Sequence[float], treatment: Sequence[float]) -> list[float]:
+    """Return paired treatment-minus-baseline differences."""
     if len(baseline) != len(treatment):
         raise ValueError(f"baseline and treatment must have equal length, got {len(baseline)} and {len(treatment)}")
     if not baseline:
@@ -74,6 +75,7 @@ def _percentile(sorted_values: Sequence[float], q: float) -> float:
 
 
 def _interval(bootstrap_means: list[float], confidence: float) -> tuple[float, float]:
+    """Return the two-sided percentile interval for bootstrap means."""
     if not 0.0 < confidence < 1.0:
         raise ValueError(f"confidence must be in (0, 1), got {confidence}")
     ordered = sorted(bootstrap_means)
@@ -82,11 +84,13 @@ def _interval(bootstrap_means: list[float], confidence: float) -> tuple[float, f
 
 
 def _check_resamples(n_resamples: int) -> None:
+    """Reject a bootstrap with fewer than two resamples."""
     if n_resamples < 2:
         raise ValueError(f"n_resamples must be at least 2, got {n_resamples}")
 
 
 def _rng(rng: random.Random | None) -> random.Random:
+    """Return the given generator, or a fresh unseeded one."""
     return random.Random() if rng is None else rng
 
 

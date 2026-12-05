@@ -87,10 +87,11 @@ def test_kills_when_upper_bound_is_below_futility_threshold() -> None:
 
 
 def test_grows_effect_uses_a_scale_adjusted_futility_threshold() -> None:
-    # At scale 1 with a reference scale of 16 and exponent 0.5, the expected
-    # effect is 0.025 and the threshold is 0.0125. The upper bound 0.02 would
-    # be below the constant-effect threshold (0.05) and would kill the claim;
-    # the grows-aware gate must extend instead.
+    """At scale 1 the expected effect is 0.025 and the threshold is 0.0125.
+
+    The upper bound 0.02 would be below the constant-effect threshold (0.05)
+    and would kill the claim; the grows-aware gate must extend instead.
+    """
     decision = _decide(
         _estimate(estimate=0.0, ci_low=-0.01, ci_high=0.02, n_units=10),
         scale=1.0,

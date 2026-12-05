@@ -15,6 +15,7 @@ hashed at registration and again before the verdict.
 from __future__ import annotations
 
 import random
+import statistics
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
@@ -39,6 +40,7 @@ class StudyResult:
 
 
 def _result_from_ledger(ledger: Ledger) -> StudyResult:
+    """Return the verdict recorded in the ledger."""
     record = ledger.last("verdict")
     if record is None:
         raise RuntimeError("ledger has no verdict")
@@ -63,6 +65,7 @@ def _spent_budget(ledger: Ledger) -> float:
 
 
 def _record_verdict(study: Study, ledger: Ledger, verdict: Verdict, reason: str) -> StudyResult:
+    """Append a verdict, downgrading it when the spec hash changed."""
     current_hash = study.spec_hash()
     registration = ledger.last("registration")
     registered_hash = registration["payload"].get("spec_hash") if registration else None
@@ -82,6 +85,7 @@ def _record_verdict(study: Study, ledger: Ledger, verdict: Verdict, reason: str)
 
 
 def _ensure_registration(study: Study, ledger: Ledger) -> StudyResult | None:
+    """Register the spec, or reject a ledger whose registration does not match."""
     current_hash = study.spec_hash()
     registration = ledger.last("registration")
     if registration is None:
@@ -95,14 +99,17 @@ def _ensure_registration(study: Study, ledger: Ledger) -> StudyResult | None:
 
 
 def _run_key(arm: str, rung: str, seed: int) -> str:
+    """Return the stable ledger key for one arm, rung, and seed."""
     return f"{arm}|{rung}|{seed}"
 
 
 def _split_for_rung(study: Study, rung: Rung):
+    """Return the split a rung is allowed to evaluate."""
     return study.splits.for_role(rung.role)
 
 
 def _run_preflight(study: Study, ledger: Ledger, rung: Rung, arm: Arm) -> StudyResult | None:
+    """Run and record the preflight checks for one arm and rung."""
     existing: dict[str, dict[str, Any]] = {}
     for record in ledger.events("preflight"):
         payload = record.get("payload")
@@ -323,6 +330,7 @@ def _resolve_treatment(
 
 
 def _required_confirm_seeds(study: Study) -> int:
+    """Return the seed count the claim's power check needs."""
     return required_sample_size(
         study.claim.min_effect,
         study.claim.prior_sd,
@@ -332,6 +340,7 @@ def _required_confirm_seeds(study: Study) -> int:
 
 
 def _power_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
+    """Stop as unaffordable when the power check exceeds the rung's seed cap."""
     required = _required_confirm_seeds(study)
     if required <= rung.n_clusters:
         return None
@@ -354,6 +363,7 @@ def _power_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
 
 
 def _counted_metrics(study: Study, ledger: Ledger, rung: Rung) -> tuple[list[float], list[float]]:
+    """Return the paired metric vectors from counted runs at a rung."""
     runs = [
         payload
         for payload in ledger.run_records().values()
@@ -379,6 +389,7 @@ def _counted_metrics(study: Study, ledger: Ledger, rung: Rung) -> tuple[list[flo
 
 
 def _guard_violations(study: Study, ledger: Ledger, rung: Rung) -> tuple[str, ...]:
+    """Return guard failures for the counted seed pairs at a rung."""
     runs = [
         payload
         for payload in ledger.run_records().values()
@@ -405,13 +416,14 @@ def _guard_violations(study: Study, ledger: Ledger, rung: Rung) -> tuple[str, ..
         if not diffs:
             violations.append(f"{guard.name}: no complete pairs")
             continue
-        mean_drop = sum(diffs) / len(diffs)
+        mean_drop = statistics.fmean(diffs)
         if mean_drop < -guard.max_drop:
             violations.append(f"{guard.name}: {mean_drop:.4g} < -{guard.max_drop:.4g}")
     return tuple(violations)
 
 
 def _analysis(study: Study, baseline: Sequence[float], treatment: Sequence[float], rung: Rung) -> EffectEstimate:
+    """Bootstrap the claim's paired effect at one rung."""
     if study.claim.direction == "higher":
         left, right = list(baseline), list(treatment)
     else:
@@ -434,6 +446,7 @@ def _append_gate(
     analysis: EffectEstimate | None = None,
     guard_violations: tuple[str, ...] = (),
 ) -> None:
+    """Append a gate decision to the ledger."""
     payload: dict[str, Any] = {
         "rung": rung.label,
         "action": action,
@@ -454,6 +467,7 @@ def _append_gate(
 
 
 def _apply_gate(study: Study, ledger: Ledger, rung: Rung, rung_index: int) -> StudyResult | None:
+    """Apply the rung's gate and return a terminal result, if any."""
     try:
         baseline, treatment = _counted_metrics(study, ledger, rung)
     except KeyError:
@@ -507,6 +521,7 @@ def _run_one(
     seed: int,
     existing: dict[str, dict[str, Any]],
 ) -> StudyResult | None:
+    """Evaluate one arm, rung, and seed, recording its outcome in the ledger."""
     key = _run_key(arm.name, rung.label, seed)
     previous = existing.get(key)
     if previous is not None:

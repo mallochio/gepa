@@ -17,9 +17,11 @@ from gepa.oa.study.stats import (
 
 
 def test_paired_bootstrap_keeps_pairs_together() -> None:
-    # Every pair has exactly the same difference. A paired bootstrap has zero
-    # spread; a bootstrap that resamples the two arms independently would be
-    # wide because the baseline values span a large range.
+    """Every pair has the same difference, so a paired bootstrap has zero spread.
+
+    A bootstrap that resampled the two arms independently would be wide
+    because the baseline values span a large range.
+    """
     baseline = [float(value) for value in range(50)]
     treatment = [value + 0.25 for value in baseline]
     estimate = paired_bootstrap(baseline, treatment, n_resamples=200, rng=random.Random(0))
@@ -32,6 +34,11 @@ def test_paired_bootstrap_keeps_pairs_together() -> None:
 
 
 def test_cluster_bootstrap_is_wider_than_paired_when_clusters_dominate() -> None:
+    """Treating 100 correlated observations as independent shrinks the interval.
+
+    The interval shrinks by roughly sqrt(10); the cluster interval must
+    reflect that it has 10 units.
+    """
     cluster_means = [float(value) for value in range(10)]
     baseline: list[float] = []
     treatment: list[float] = []
@@ -55,21 +62,19 @@ def test_cluster_bootstrap_is_wider_than_paired_when_clusters_dominate() -> None
     assert clustered.estimate == pytest.approx(4.5)
     assert clustered.n_units == 10
     assert clustered.unit_sd == pytest.approx(statistics.stdev(cluster_means))
-    # Treating the 100 observations as independent shrinks the interval by
-    # roughly sqrt(10); the cluster interval must reflect that it has 10 units.
     paired_width = paired.ci_high - paired.ci_low
     clustered_width = clustered.ci_high - clustered.ci_low
     assert clustered_width > 2.5 * paired_width
 
 
 def test_cluster_bootstrap_weights_unequal_clusters_by_size() -> None:
+    """Pool unequal clusters by size: means 1 (size 2) and 3 (size 1) give 5/3."""
     baseline = [0.0, 0.0, 0.0]
     treatment = [1.0, 1.0, 3.0]
     cluster_ids = [0, 0, 1]
 
     estimate = cluster_bootstrap(baseline, treatment, cluster_ids, n_resamples=200, rng=random.Random(2))
 
-    # Cluster means are 1 (size 2) and 3 (size 1), so the pooled mean is 5/3.
     assert estimate.estimate == pytest.approx(5.0 / 3.0)
     assert estimate.n_units == 2
 

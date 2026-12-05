@@ -64,6 +64,7 @@ class Rung:
     role: str = "screen"
 
     def __post_init__(self) -> None:
+        """Reject invalid labels, roles, sizes, scales, and costs."""
         if not self.label:
             raise ValueError("rung label must not be empty")
         if self.role not in {"screen", "scale", "confirm"}:
@@ -116,6 +117,7 @@ class SyntheticEffect:
     noise_scale_slope: float = 0.0
 
     def __post_init__(self) -> None:
+        """Reject invalid effect magnitudes and noise scales."""
         if self.magnitude < 0:
             raise ValueError(f"magnitude must be non-negative, got {self.magnitude}")
         if self.reference_scale <= 0:
@@ -132,6 +134,7 @@ class SyntheticEffect:
             raise ValueError(f"item_difficulty_sd must be non-negative, got {self.item_difficulty_sd}")
 
     def effect_at(self, scale: float) -> float:
+        """Return the true effect at a compute scale."""
         if scale <= 0:
             raise ValueError(f"scale must be positive, got {scale}")
         if self.effect_type is EffectType.CONSTANT:
@@ -139,6 +142,7 @@ class SyntheticEffect:
         return self.magnitude * (scale / self.reference_scale) ** self.growth_exponent
 
     def noise_at(self, scale: float) -> float:
+        """Return the item-noise standard deviation at a compute scale."""
         if scale <= 0:
             raise ValueError(f"scale must be positive, got {scale}")
         return self.item_sd * scale**self.noise_scale_slope
@@ -161,6 +165,7 @@ class PairedSample:
 
     @property
     def deltas(self) -> list[float]:
+        """Return treatment-minus-baseline differences per item."""
         return [treatment - baseline for baseline, treatment in zip(self.baseline, self.treatment, strict=True)]
 
 
@@ -168,6 +173,7 @@ class SyntheticEvaluator:
     """Draw paired baseline/treatment scores from a known effect model."""
 
     def __init__(self, effect: SyntheticEffect) -> None:
+        """Bind the known effect model used to draw samples."""
         self.effect = effect
 
     def design_sd(self, rung: Rung) -> float:
@@ -248,6 +254,7 @@ class StudyOutcome:
     survived_first_rung: bool
 
     def as_dict(self) -> dict[str, object]:
+        """Return the outcome as a JSON-serializable mapping."""
         return {
             "verdict": self.verdict.value,
             "action": self.action.value,
@@ -274,6 +281,7 @@ class SimulatedStudy:
     budget: float | None = None
 
     def __post_init__(self) -> None:
+        """Reject an empty, unordered, or negative-budget ladder."""
         if not self.rungs:
             raise ValueError("a study needs at least one rung")
         scales = [rung.scale for rung in self.rungs]

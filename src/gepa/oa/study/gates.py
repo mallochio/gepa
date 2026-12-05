@@ -90,6 +90,7 @@ class GateConfig:
     futility_fraction: float = 0.5
 
     def __post_init__(self) -> None:
+        """Reject thresholds outside their statistical ranges."""
         if self.min_effect <= 0:
             raise ValueError(f"min_effect must be positive, got {self.min_effect}")
         if not 0.0 < self.alpha < 1.0:
@@ -226,6 +227,7 @@ def _continue_or_stop(
     has_next_rung: bool,
     next_rung_affordable: bool,
 ) -> GateDecision:
+    """Extend to the next rung, or stop as inconclusive when none is affordable."""
     if has_next_rung and next_rung_affordable:
         return GateDecision(
             action=GateAction.EXTEND,

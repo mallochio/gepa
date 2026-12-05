@@ -20,6 +20,7 @@ from gepa.oa.study.synthetic import Rung
 
 
 def _stable_value(value: Any) -> Any:
+    """Recursively convert a value into a stable JSON-ready form."""
     if is_dataclass(value):
         return _stable_value(asdict(cast(Any, value)))
     if isinstance(value, Enum):
@@ -36,10 +37,12 @@ def _stable_value(value: Any) -> Any:
 
 
 def _canonical_json(value: Any) -> str:
+    """Serialize a value to canonical JSON for hashing."""
     return json.dumps(_stable_value(value), sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
 
 
 def _callable_fingerprint(value: Any) -> dict[str, Any]:
+    """Fingerprint a callable by source and optional spec configuration."""
     target = value if inspect.isfunction(value) or inspect.isbuiltin(value) else type(value)
     try:
         source = inspect.getsource(target)
@@ -58,10 +61,12 @@ class Arm:
     candidate: Any
 
     def __post_init__(self) -> None:
+        """Reject an unnamed arm."""
         if not self.name:
             raise ValueError("arm name must not be empty")
 
     def payload(self) -> dict[str, Any]:
+        """Return the arm name and stable candidate payload."""
         return {"name": self.name, "candidate": _stable_value(self.candidate)}
 
 
@@ -123,6 +128,7 @@ class Split:
     cluster_key: str | None = None
 
     def __post_init__(self) -> None:
+        """Reject an unnamed or empty split."""
         if not self.name:
             raise ValueError("split name must not be empty")
         if not self.items:
@@ -132,6 +138,7 @@ class Split:
 
     @property
     def fingerprint(self) -> str:
+        """Return the SHA-256 fingerprint of the split's name, items, and cluster key."""
         encoded = _canonical_json({"name": self.name, "items": self.items, "cluster_key": self.cluster_key}).encode()
         return hashlib.sha256(encoded).hexdigest()
 
@@ -144,10 +151,12 @@ class Splits:
     confirm: Split
 
     def __post_init__(self) -> None:
+        """Reject search and confirm splits that reuse the same name."""
         if self.search.name == self.confirm.name:
             raise ValueError("search and confirm split names must differ")
 
     def for_role(self, role: str) -> Split:
+        """Return the sealed split for a confirm rung, else the search split."""
         return self.confirm if role == "confirm" else self.search
 
 
@@ -159,6 +168,7 @@ class Guard:
     max_drop: float
 
     def __post_init__(self) -> None:
+        """Reject an unnamed guard or a negative allowed drop."""
         if not self.name:
             raise ValueError("guard name must not be empty")
         if self.max_drop < 0:
@@ -180,6 +190,7 @@ class Claim:
     bootstrap_resamples: int = 200
 
     def __post_init__(self) -> None:
+        """Reject claim fields outside their statistical ranges."""
         if not self.metric:
             raise ValueError("claim metric must not be empty")
         if self.direction not in {"higher", "lower"}:
@@ -207,6 +218,7 @@ class Ladder:
     budget: float | None = None
 
     def __post_init__(self) -> None:
+        """Validate rung roles and order, label uniqueness, seed counts, and budget."""
         if self.scale_hypothesis not in {"constant", "grows"}:
             raise ValueError(f"scale_hypothesis must be constant or grows, got {self.scale_hypothesis!r}")
         if len(self.rungs) < 2:
@@ -241,6 +253,7 @@ class RunContext:
 
     @property
     def candidate(self) -> Any:
+        """Return the candidate for the selected arm."""
         return self.arm.candidate
 
 
@@ -252,6 +265,7 @@ class EvaluationResult:
     info: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        """Reject an empty metric mapping."""
         if not self.metrics:
             raise ValueError("evaluation metrics must not be empty")
 
@@ -260,6 +274,7 @@ class RunExcludedError(Exception):
     """A declared exclusion of one arm, rung, and seed run."""
 
     def __init__(self, reason: str) -> None:
+        """Record the declared reason for excluding a run."""
         super().__init__(reason)
         self.reason = reason
 
@@ -279,6 +294,7 @@ class Study:
     preflight: tuple[PreflightCheck, ...] = ()
 
     def __post_init__(self) -> None:
+        """Reject an unnamed study, an empty hypothesis, or duplicate arms."""
         if not self.name:
             raise ValueError("study name must not be empty")
         if not self.hypothesis:
@@ -293,6 +309,7 @@ class Study:
                 raise ValueError(f"search rung {self.treatment.rung!r} must have role 'screen'")
 
     def spec_payload(self) -> dict[str, Any]:
+        """Return the complete, hashable payload of the frozen spec."""
         return {
             "name": self.name,
             "hypothesis": self.hypothesis,
@@ -335,4 +352,5 @@ class Study:
         }
 
     def spec_hash(self) -> str:
+        """Return the SHA-256 hash of the canonical spec payload."""
         return hashlib.sha256(_canonical_json(self.spec_payload()).encode()).hexdigest()

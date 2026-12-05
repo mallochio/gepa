@@ -96,17 +96,21 @@ class SeedCell:
     borderline_checks: tuple[str, ...]
 
     def as_dict(self) -> dict[str, object]:
+        """Return the cell as a JSON-serializable mapping."""
         return asdict(self)
 
 
 def _screen_decision(sigma: float, screen_seeds: int, true_effect: float, rng: random.Random, n_resamples: int) -> str:
+    """Return the screen outcome for one simulated study.
+
+    The upper bound can reach ``min_effect`` with a negative point estimate
+    only with a very wide interval. The screen cannot promote it.
+    """
     deltas = [rng.gauss(true_effect, sigma) for _ in range(screen_seeds)]
     analysis = paired_bootstrap([0.0] * screen_seeds, deltas, n_resamples=n_resamples, rng=rng)
     if analysis.ci_high < MIN_EFFECT:
         return "killed"
     if analysis.estimate <= 0.0:
-        # The upper bound can reach min_effect with a negative point estimate
-        # only with a very wide interval. The screen cannot promote it.
         return "unaffordable"
     return "promoted"
 
@@ -118,6 +122,7 @@ def _confirm_decision(
     rng: random.Random,
     n_resamples: int,
 ) -> str:
+    """Return the confirm outcome for one simulated study."""
     deltas = [rng.gauss(true_effect, sigma) for _ in range(confirm_seeds)]
     analysis = paired_bootstrap([0.0] * confirm_seeds, deltas, n_resamples=n_resamples, rng=rng)
     if analysis.ci_low > 0.0:
@@ -136,6 +141,7 @@ def _trial(
     rng: random.Random,
     n_resamples: int,
 ) -> str:
+    """Run the screen and, when it promotes, the confirm rung."""
     screen = _screen_decision(sigma, screen_seeds, true_effect, rng, n_resamples)
     if screen != "promoted":
         return screen
@@ -156,6 +162,7 @@ def _batch(
     n_resamples: int,
     rng: random.Random,
 ) -> list[str]:
+    """Run a batch of independent trials."""
     return [
         _trial(
             sigma=sigma,
@@ -170,6 +177,7 @@ def _batch(
 
 
 def _rate(successes: int, trials: int) -> tuple[float, float, float]:
+    """Return a rate and its Wilson interval."""
     return successes / trials, *wilson_interval(successes, trials)
 
 
@@ -181,6 +189,7 @@ def _status(
     screen_estimate: float,
     screen_high: float,
 ) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+    """Classify a cell and name its failing and borderline checks."""
     checks = {
         "alpha": false_estimate <= ALPHA,
         "power": power_estimate >= TARGET_POWER,
@@ -209,6 +218,7 @@ def _cell(
     n_resamples: int,
     seed: int,
 ) -> SeedCell:
+    """Simulate the null and effect scenarios for one grid cell."""
     null_rng = random.Random(seed + 1)
     effect_rng = random.Random(seed + 2)
     null = _batch(
@@ -325,6 +335,7 @@ def run_reference_grid(
 
 
 def _symbol(cell: SeedCell) -> str:
+    """Return the one-character status symbol for a cell."""
     if cell.status == "feasible":
         return "P"
     if cell.status == "borderline":
@@ -333,6 +344,7 @@ def _symbol(cell: SeedCell) -> str:
 
 
 def format_grid(cells: Sequence[SeedCell], *, seed_counts: Sequence[int] = SEED_COUNTS) -> str:
+    """Render the SD-ratio by seed-count feasibility grid."""
     by_cell = {(cell.sd_ratio, cell.confirm_seeds): cell for cell in cells}
     sd_values = sorted({cell.sd_ratio for cell in cells})
     header = f"{'SD/min_effect':>13} " + " ".join(f"{n:>4}" for n in seed_counts)
@@ -351,6 +363,7 @@ def format_grid(cells: Sequence[SeedCell], *, seed_counts: Sequence[int] = SEED_
 
 
 def format_cells(cells: Sequence[SeedCell]) -> str:
+    """Render detailed rows for one or more cells."""
     header = (
         f"{'SD':>5} {'screen':>6} {'confirm':>7} {'false CONFIRMED':>17} {'power':>17} "
         f"{'screen KILL':>17} {'unaffordable':>17} {'status':>10} failures"
@@ -373,6 +386,7 @@ def format_cells(cells: Sequence[SeedCell]) -> str:
 
 
 def summarize(cells: Sequence[SeedCell]) -> str:
+    """Summarize how many cells pass, are borderline, or fail."""
     counts = {"feasible": 0, "borderline": 0, "fails": 0}
     for cell in cells:
         counts[cell.status] += 1
@@ -384,6 +398,7 @@ def summarize(cells: Sequence[SeedCell]) -> str:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Parse CLI arguments and run the feasibility grid."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reps", type=int, default=2000, help="simulated studies per cell")
     parser.add_argument("--bootstrap", type=int, default=250, help="bootstrap resamples per rung")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import random
+import statistics
 
 import pytest
 
@@ -45,9 +46,9 @@ def test_grows_effect_reaches_nominal_magnitude_at_reference_scale() -> None:
 
 
 def test_cluster_mean_sd_accounts_for_cluster_size() -> None:
+    """The cluster-mean SD is sqrt(seed_sd^2 + item_sd^2 / cluster_size)."""
     effect = _effect(item_sd=0.5, seed_sd=0.2)
 
-    # sqrt(seed_sd^2 + item_sd^2 / cluster_size)
     assert effect.cluster_mean_sd(scale=1.0, cluster_size=5) == pytest.approx(0.3)
     assert effect.cluster_mean_sd(scale=1.0, cluster_size=1) == pytest.approx(math.sqrt(0.29))
 
@@ -90,6 +91,7 @@ def test_analyze_sample_uses_clusters_or_pairs_by_design() -> None:
 
 
 def test_sampler_recovers_known_effect_while_baseline_trends_with_scale() -> None:
+    """Baseline scores shift by 2 * ln(16) = 5.545 while paired deltas stay at the effect."""
     effect = _effect(
         magnitude=0.1,
         item_sd=1.0,
@@ -106,14 +108,14 @@ def test_sampler_recovers_known_effect_while_baseline_trends_with_scale() -> Non
         random.Random(6),
     )
 
-    small_delta = sum(small.deltas) / len(small.deltas)
-    large_delta = sum(large.deltas) / len(large.deltas)
-    small_baseline = sum(small.baseline) / len(small.baseline)
-    large_baseline = sum(large.baseline) / len(large.baseline)
+    small_delta = statistics.fmean(small.deltas)
+    large_delta = statistics.fmean(large.deltas)
+    small_baseline = statistics.fmean(small.baseline)
+    large_baseline = statistics.fmean(large.baseline)
 
     assert small_delta == pytest.approx(0.1, abs=0.05)
     assert large_delta == pytest.approx(0.1, abs=0.05)
-    assert large_baseline - small_baseline > 5.0  # 2 * ln(16) = 5.545
+    assert large_baseline - small_baseline > 5.0
 
 
 def test_large_effect_confirms_at_the_first_rung() -> None:

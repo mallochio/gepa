@@ -11,6 +11,7 @@ and ledger paths without an LM or GPU.
 from __future__ import annotations
 
 import random
+import statistics
 from dataclasses import asdict
 
 from gepa.oa.study.spec import EvaluationResult, RunContext
@@ -21,12 +22,14 @@ class SyntheticArmEvaluator:
     """A deterministic two-arm evaluator backed by the synthetic item model."""
 
     def __init__(self, effect: SyntheticEffect, *, baseline_name: str = "baseline", seed: int = 0) -> None:
+        """Bind the known effect model and the arm that acts as the baseline."""
         self.effect = effect
         self.baseline_name = baseline_name
         self.seed = seed
         self._samples: dict[tuple[str, str], PairedSample] = {}
 
     def spec_fingerprint(self) -> dict[str, object]:
+        """Return the evaluator configuration that the study spec hashes."""
         return {
             "effect": asdict(self.effect),
             "baseline_name": self.baseline_name,
@@ -34,6 +37,7 @@ class SyntheticArmEvaluator:
         }
 
     def _sample(self, context: RunContext) -> PairedSample:
+        """Return the cached paired sample for this rung and split."""
         key = (context.rung.label, context.split.fingerprint)
         if key not in self._samples:
             split_seed = int(context.split.fingerprint[:16], 16)
@@ -42,12 +46,14 @@ class SyntheticArmEvaluator:
         return self._samples[key]
 
     def _cluster_mean(self, sample: PairedSample, values: tuple[float, ...], cluster: int) -> float:
+        """Return the mean of one cluster's values in a paired sample."""
         selected = [
             value for value, cluster_id in zip(values, sample.cluster_ids, strict=True) if cluster_id == cluster
         ]
-        return sum(selected) / len(selected)
+        return statistics.fmean(selected)
 
     def __call__(self, candidate: object, context: RunContext) -> EvaluationResult:
+        """Score one arm, rung, and seed from its synthetic cluster mean."""
         del candidate
         sample = self._sample(context)
         cluster = context.seed % context.rung.n_clusters

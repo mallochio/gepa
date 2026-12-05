@@ -109,6 +109,7 @@ class RateResult:
 
     @property
     def result_label(self) -> str:
+        """Return ``PASS``, ``PASS*``, or ``FAIL`` for the rate."""
         if self.mc_passed:
             return "PASS"
         if self.passed:
@@ -203,12 +204,14 @@ def wilson_interval(successes: int, trials: int, z: float = 1.959963984540054) -
 
 
 def _true_effect_at(effect: SyntheticEffect, scale: float) -> float:
+    """Return the model's true effect at a compute scale."""
     if effect.effect_type is EffectType.CONSTANT:
         return effect.magnitude
     return effect.magnitude * (scale / effect.reference_scale) ** effect.growth_exponent
 
 
 def _claim_effect_at(study: SimulatedStudy, scale: float) -> float:
+    """Return the effect the claim expects at a compute scale."""
     effect = study.effect
     if effect.effect_type is EffectType.CONSTANT:
         return study.config.min_effect
@@ -216,15 +219,18 @@ def _claim_effect_at(study: SimulatedStudy, scale: float) -> float:
 
 
 def _design_sd(effect: SyntheticEffect, rung: Rung) -> float:
+    """Return the cluster-mean standard deviation for a rung."""
     cluster_size = rung.n_items // rung.n_clusters
     return math.sqrt(effect.seed_sd**2 + (effect.item_sd * rung.scale**effect.noise_scale_slope) ** 2 / cluster_size)
 
 
 def _n_units(rung: Rung) -> int:
+    """Return the number of independent resampling units in a rung."""
     return rung.n_clusters if rung.n_clusters < rung.n_items else rung.n_items
 
 
 def _analytic_power(effect: float, sd: float, n: int, alpha: float) -> float:
+    """Return two-sided z-test power under the normal approximation."""
     z_stat = abs(effect) * math.sqrt(n) / sd
     critical = _NORMAL.inv_cdf(1.0 - alpha / 2.0)
     return _NORMAL.cdf(z_stat - critical) + _NORMAL.cdf(-z_stat - critical)
@@ -291,6 +297,7 @@ def _run_batch(
     label: str,
     verbose: bool,
 ) -> list[StudyOutcome]:
+    """Simulate one scenario and report progress when asked."""
     if reps <= 0:
         raise ValueError(f"reps must be positive, got {reps}")
     progress_every = max(1, reps // 10)
@@ -303,6 +310,7 @@ def _run_batch(
 
 
 def _rate_result(spec: RateSpec, outcomes: Sequence[StudyOutcome], analytic: float) -> RateResult:
+    """Summarize one rate with its Wilson interval and analytic expectation."""
     successes = sum(1 for outcome in outcomes if spec.predicate(outcome))
     trials = len(outcomes)
     estimate = successes / trials
@@ -375,6 +383,7 @@ def format_setup(
     seed: int,
     studies: StudySet,
 ) -> str:
+    """Render the run configuration as a short header."""
     config = studies.null.config
     lines = [
         f"reps={reps}  bootstrap_resamples={bootstrap_resamples}  seed={seed}",
@@ -410,6 +419,7 @@ def format_table(results: Sequence[RateResult]) -> str:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Parse CLI arguments and run the calibration harness."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reps", type=int, default=2000, help="simulated studies per scenario")
     parser.add_argument("--bootstrap", type=int, default=500, help="bootstrap resamples per rung")

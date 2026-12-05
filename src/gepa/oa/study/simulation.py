@@ -118,6 +118,7 @@ class SimulationConfig:
     screen_kill_scope: ScreenKillScope = ScreenKillScope.FIRST
 
     def __post_init__(self) -> None:
+        """Reject invalid statistical and seed settings."""
         if self.min_effect <= 0:
             raise ValueError(f"min_effect must be positive, got {self.min_effect}")
         if not 0.0 < self.alpha < 1.0:
@@ -217,6 +218,7 @@ class SimulationOutcome:
     power_stopped: bool
 
     def as_dict(self) -> dict[str, object]:
+        """Return the outcome as a JSON-serializable mapping."""
         return asdict(self)
 
 
@@ -229,6 +231,7 @@ class ScreenConfirmStudy:
     config: SimulationConfig
 
     def __post_init__(self) -> None:
+        """Reject a ladder without exactly one screen and confirm rung."""
         screens = [rung for rung in self.rungs if rung.role == "screen"]
         scales = [rung for rung in self.rungs if rung.role == "scale"]
         confirms = [rung for rung in self.rungs if rung.role == "confirm"]
@@ -245,19 +248,23 @@ class ScreenConfirmStudy:
 
     @property
     def screen_rung(self) -> Rung:
+        """Return the single screening rung."""
         return next(rung for rung in self.rungs if rung.role == "screen")
 
     @property
     def scale_rungs(self) -> tuple[Rung, ...]:
+        """Return the optional scale rungs."""
         return tuple(rung for rung in self.rungs if rung.role == "scale")
 
     @property
     def confirm_rung(self) -> Rung:
+        """Return the single confirm rung."""
         return next(rung for rung in self.rungs if rung.role == "confirm")
 
     def _analyze(
         self, evaluator: SyntheticEvaluator, rung: Rung, rng: random.Random, n_resamples: int
     ) -> EffectEstimate:
+        """Bootstrap one rung's paired sample."""
         return analyze_sample(evaluator.sample(rung, rng), n_resamples=n_resamples, rng=rng)
 
     def run(self, rng: random.Random, *, bootstrap_resamples: int = 200) -> SimulationOutcome:
@@ -405,6 +412,7 @@ class Rate:
     result: str
 
     def as_dict(self) -> dict[str, object]:
+        """Return the rate as a JSON-serializable mapping."""
         return asdict(self)
 
 
@@ -422,9 +430,11 @@ class SdRow:
 
     @property
     def passed(self) -> bool:
+        """Return whether the row meets every target."""
         return self.status == "PASS"
 
     def as_dict(self) -> dict[str, object]:
+        """Return the row and its nested rates as a JSON-serializable mapping."""
         return {
             "sd_ratio": self.sd_ratio,
             "false_confirmed": self.false_confirmed.as_dict(),
@@ -448,6 +458,7 @@ class AnalyticRates:
 
 
 def _clamp(value: float) -> float:
+    """Clamp a probability into [0, 1]."""
     return min(1.0, max(0.0, value))
 
 
@@ -556,6 +567,7 @@ def _rate(
     direction: str,
     analytic: float,
 ) -> Rate:
+    """Summarize one simulated rate with its Wilson interval."""
     estimate = successes / trials
     mc_low, mc_high = wilson_interval(successes, trials)
     if target is None:
@@ -584,12 +596,14 @@ def _run_batch(
     bootstrap_resamples: int,
     rng: random.Random,
 ) -> list[SimulationOutcome]:
+    """Simulate a batch of independent studies."""
     return [study.run(rng, bootstrap_resamples=bootstrap_resamples) for _ in range(reps)]
 
 
 def _row_status(
     power: Rate, false_confirmed: Rate, screen_kill: Rate, grows_survival: Rate, unaffordable: Rate, sd_ratio: float
 ) -> str:
+    """Classify a row as PASS or FAIL from its rates."""
     if false_confirmed.result != "PASS" or screen_kill.result != "PASS" or grows_survival.result != "PASS":
         return "FAIL"
     if power.result == "PASS":
@@ -716,6 +730,7 @@ def run_grid(
 
 
 def _format_rate(rate: Rate) -> str:
+    """Render one rate as an interval and result."""
     interval = f"{rate.estimate:5.1%} [{rate.mc_low:5.1%},{rate.mc_high:5.1%}]"
     if rate.target is None:
         return f"{interval}  N/A"
@@ -757,6 +772,7 @@ def format_analytic(rows: Sequence[SdRow]) -> str:
 
 
 def _jsonable(value: Any) -> Any:
+    """Convert simulation rows and enums into JSON-safe values."""
     if isinstance(value, Enum):
         return value.value
     if isinstance(value, SdRow):
@@ -771,6 +787,7 @@ def _jsonable(value: Any) -> Any:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Parse CLI arguments and run the screen-confirm simulation."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reps", type=int, default=2000, help="simulated studies per SD cell")
     parser.add_argument("--bootstrap", type=int, default=200, help="bootstrap resamples per rung")

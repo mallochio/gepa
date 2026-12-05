@@ -16,6 +16,7 @@ class LedgerIntegrityError(RuntimeError):
 
 
 def _jsonable(value: Any) -> Any:
+    """Convert dataclasses, enums, and containers into JSON-safe values."""
     if is_dataclass(value):
         return _jsonable(asdict(cast(Any, value)))
     if isinstance(value, Enum):
@@ -30,10 +31,12 @@ def _jsonable(value: Any) -> Any:
 
 
 def _canonical_json(value: Any) -> str:
+    """Serialize a value to canonical JSON with sorted keys."""
     return json.dumps(_jsonable(value), sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
 
 
 def _record_hash(record: dict[str, Any]) -> str:
+    """Hash one ledger record, excluding its own ``hash`` field."""
     body = {key: value for key, value in record.items() if key != "hash"}
     return hashlib.sha256(_canonical_json(body).encode()).hexdigest()
 
@@ -42,11 +45,13 @@ class Ledger:
     """An append-only hash-chained ledger."""
 
     def __init__(self, path: Path, entries: list[dict[str, Any]]) -> None:
+        """Bind the ledger to an open path and its verified records."""
         self.path = path
         self.entries = entries
 
     @classmethod
     def open(cls, path: str | Path) -> Ledger:
+        """Open or create a ledger and verify its hash chain."""
         ledger_path = Path(path)
         if not ledger_path.exists():
             ledger_path.parent.mkdir(parents=True, exist_ok=True)
@@ -68,6 +73,7 @@ class Ledger:
         return ledger
 
     def verify(self) -> None:
+        """Raise when the sequence or hash chain is broken."""
         previous_hash = ""
         for index, record in enumerate(self.entries, start=1):
             if record.get("seq") != index:
@@ -80,6 +86,7 @@ class Ledger:
             previous_hash = expected
 
     def append(self, event: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Append one hash-chained record and fsync it to disk."""
         if not event:
             raise ValueError("ledger event must not be empty")
         previous_hash = self.entries[-1]["hash"] if self.entries else ""
@@ -98,20 +105,24 @@ class Ledger:
         return record
 
     def events(self, event: str | None = None) -> list[dict[str, Any]]:
+        """Return all records, optionally filtered by event name."""
         if event is None:
             return list(self.entries)
         return [record for record in self.entries if record.get("event") == event]
 
     def last(self, event: str) -> dict[str, Any] | None:
+        """Return the most recent record for an event, if any."""
         for record in reversed(self.entries):
             if record.get("event") == event:
                 return record
         return None
 
     def has(self, event: str) -> bool:
+        """Return whether the ledger contains an event."""
         return self.last(event) is not None
 
     def run_records(self) -> dict[str, dict[str, Any]]:
+        """Index run records by their payload key."""
         records: dict[str, dict[str, Any]] = {}
         for record in self.events("run"):
             payload = record.get("payload", {})
@@ -121,4 +132,5 @@ class Ledger:
         return records
 
     def sealed_open_count(self) -> int:
+        """Count how many times the sealed confirm split was opened."""
         return len(self.events("sealed_open"))
