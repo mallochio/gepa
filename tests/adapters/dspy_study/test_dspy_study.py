@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import inspect
+import statistics
 from pathlib import Path
 
 import pytest
@@ -80,6 +81,20 @@ def test_study_runs_to_a_ledger_verdict_with_measured_cost(tmp_path: Path) -> No
     assert counted
     assert all(record["info"]["cost"] > 0 for record in counted)
     assert ledger.spent_budget() == pytest.approx(sum(record["info"]["cost"] for record in counted))
+
+
+def test_every_run_records_item_scores_and_the_summary_says_what_each_interval_covers(tmp_path: Path) -> None:
+    with dspy.settings.context(lm=_lm()):
+        result = run_study(_study(), tmp_path)
+    counted = [record for record in Ledger.open(tmp_path / "ledger.jsonl").run_records().values()]
+
+    for record in counted:
+        scores = record["info"]["item_scores"]
+        assert len(scores) == 6
+        assert statistics.fmean(scores) == pytest.approx(record["metrics"]["score"], abs=1e-4)
+    assert "seed-to-seed variation on the evaluation items that were run" in result.summary
+    assert "also counting the choice of its 6 items" in result.summary
+    assert "the verdict uses the seed-only interval" in result.summary
 
 
 def test_check_explains_what_a_rung_means() -> None:

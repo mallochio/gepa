@@ -182,10 +182,16 @@ def _seeded(seed: int) -> Iterator[None]:
         random.setstate(state)
 
 
+def evaluate_items(program: Any, metric: Metric, devset: Sequence[Any]) -> tuple[float, list[float]]:
+    """Score a program with ``dspy.Evaluate`` and return a 0 to 1 fraction and each item's score, in devset order."""
+    evaluator = Evaluate(devset=list(devset), metric=metric, num_threads=1, display_progress=False, display_table=False)
+    result = evaluator(program)
+    return float(result.score) / 100.0, [float(score) for _, _, score in result.results]
+
+
 def evaluate_program(program: Any, metric: Metric, devset: Sequence[Any]) -> float:
     """Score a program with ``dspy.Evaluate`` and return a 0 to 1 fraction."""
-    evaluator = Evaluate(devset=list(devset), metric=metric, num_threads=1, display_progress=False, display_table=False)
-    return float(evaluator(program).score) / 100.0
+    return evaluate_items(program, metric, devset)[0]
 
 
 def program_fingerprint(program: Any) -> dict[str, Any]:

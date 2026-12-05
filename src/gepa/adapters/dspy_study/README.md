@@ -76,6 +76,31 @@ it after the rung.
 
 The baseline arm is never compiled. Its cost is just the evaluation calls.
 
+## Every run records one score per item
+
+Each rung's interval covers seed-to-seed variation on the evaluation items that were run. It does
+not cover how the result would change with a different sample of items, and a small evaluation
+split makes that the larger uncertainty.
+
+So each run's `info` also stores `item_scores`: the metric's score for every evaluation item, in
+split order. The printed summary says what the intervals cover and adds a second interval for the
+last rung that ran, which also counts the choice of items:
+
+```text
+What the intervals cover: seed-to-seed variation on the evaluation items that were run. They do not cover how the result would change with a different sample of items.
+  confirm, also counting the choice of its <n> items: effect <e> (95% CI <low> to <high>); the verdict uses the seed-only interval above
+```
+
+The verdict still uses the seed-only interval. The second interval is there so a reader can see
+how much of the claim rests on the particular items. The
+[guide](https://github.com/mallochio/gepa/blob/study/docs/docs/guides/study.md#what-the-intervals-cover)
+gives the formula.
+
+Two more things narrow the seed-only interval and are worth stating next to a result. At the
+largest rung every seed compiles on the whole training set, so seeds differ only in example order
+and the optimizer's own seed. And a seed's training subsets are nested across rungs, so the rungs
+are not independent draws.
+
 ## Comparing two optimizers
 
 Set both sides explicitly. The names default to the optimizer class, and `Arm`

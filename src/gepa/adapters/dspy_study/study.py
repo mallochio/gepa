@@ -20,7 +20,7 @@ from gepa.adapters.dspy_study.arms import (
     Metric,
     adapt_metric,
     arm_from,
-    evaluate_program,
+    evaluate_items,
     program_fingerprint,
     runtime_fingerprint,
 )
@@ -89,7 +89,7 @@ class _Evaluator:
         }
 
     def __call__(self, candidate: Any, context: RunContext) -> EvaluationResult:
-        """Compile a fresh program on the rung's training slice, then evaluate it on the rung's split."""
+        """Compile a fresh program on the rung's training slice, then score every item of the rung's split."""
         del candidate
         arm = self.study.arm(context.arm.name)
         train = _training_subset(self.study.train, int(context.rung.scale), context.seed)
@@ -98,8 +98,9 @@ class _Evaluator:
         with meter.watch():
             program = arm.run(self.study.program, train, self.study.valset, context.seed, self.study.metric)
             compile_calls = meter.calls
-            score = evaluate_program(program, self.study.metric, items)
-        return EvaluationResult(metrics={self.study.claim.metric: score}, info=meter.info(compile_calls))
+            score, item_scores = evaluate_items(program, self.study.metric, items)
+        info = {**meter.info(compile_calls), "item_scores": item_scores}
+        return EvaluationResult(metrics={self.study.claim.metric: score}, info=info)
 
 
 def _training_subset(examples: Sequence[Any], size: int, seed: int) -> list[Any]:
@@ -244,6 +245,8 @@ class Study:
             f"{self.treatment.name}: {arm_label(self.treatment)}",
             "    rung       scale = training examples; examples = evaluation items",
             "    cost       model calls for compile plus evaluation; the ledger charges measured calls",
+            "    items      every run records one score per evaluation item, so the summary adds an interval that "
+            "also counts the choice of items",
         ]
         return StudyCheck(self.name, tuple(header + list(report.lines)), report.metrics, report.observed_sd)
 
