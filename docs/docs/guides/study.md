@@ -305,7 +305,7 @@ hash. Running the same Study in the same directory later resumes from that regis
 | `KILLED` | A constant effect's first-screen upper bound stayed below `smallest_effect`; a guard got worse than allowed at any rung; or a growing claim's slope upper bound was at or below zero at a later rung or the confirm rung. | The cheapest question was answered negatively. Keep the ledger. The held-out split is unopened if the study never reached confirm. |
 | `UNAFFORDABLE` | The next rung's cost exceeds the remaining budget; the power check needs more seeds than the rung's cap; a screen's point estimate is non-positive; a later screen's power is short and there is no affordable next rung; the confirm power check needs more seeds than the confirm rung has; a rung has fewer than two complete seed pairs; or a search plus the ladder exceeds the budget. | The plan cannot answer the question at this budget. Report the stop. A larger study is a new registration. |
 | `INADMISSIBLE` | The ledger chain is broken; the ledger has events but no registration; the spec hash changed after registration; a preflight check failed; an evaluator run crashed; a previous run crashed; the held-out split was opened twice or the wrong split was opened; a required metric was missing; the evaluator returned the wrong type; or a search failed or produced no candidate. | Fix the defect and start a new registration in a new run directory. Do not edit the old ledger. |
-| `FAILED` | The simulation harness uses this for a simulated study that did not finish. `run_study` never returns it. | Not applicable to a live Study. |
+| `FAILED` | Reserved for older simulation code. Neither the runner nor the current simulations return it. | Not applicable to a live Study. |
 
 The confirm test compares seed-level paired differences. For a lower-is-better metric, the analysis
 flips the two arms, so a positive effect always means the treatment is better. Report the direction
@@ -355,7 +355,7 @@ split, starting at `first_seed + seed_cap`, so it cannot collide with the regist
 | `  metrics` | The pilot's returned metrics. |
 | `    <arm>: <k>=<v> ... (required metrics present)` | The evaluator returned the claim and guard metrics. |
 | `    <arm>: ... (missing <k>)` | A required metric is missing. The live run would record a crashed run and become `INADMISSIBLE`. |
-| `  reachable    CONFIRMED, REFUTED, INCONCLUSIVE, KILLED, UNAFFORDABLE, INADMISSIBLE` | The verdicts a live study can return. `FAILED` is simulation-only. |
+| `  reachable    CONFIRMED, REFUTED, INCONCLUSIVE, KILLED, UNAFFORDABLE, INADMISSIBLE` | The verdicts a live study can return. `FAILED` is retained for older simulation code. |
 
 `study.check(pilot=False)` skips the pilot and is appropriate for an expensive evaluator. It still
 prints everything else. The check is a dry run, not a preflight: it does not write the ledger, run

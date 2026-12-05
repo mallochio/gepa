@@ -177,7 +177,7 @@ def default_rate_specs(studies: StudySet) -> tuple[RateSpec, ...]:
             name="screening KILLED (true effect = smallest_effect)",
             direction="at_most",
             target=SCREENING_KILL_TARGET,
-            predicate=lambda outcome: outcome.verdict is Verdict.FAILED,
+            predicate=lambda outcome: outcome.verdict is Verdict.KILLED,
             analytic_key="killed",
         ),
         RateSpec(
