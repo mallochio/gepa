@@ -170,6 +170,8 @@ def _preflight(study: Study, train: tuple[Any, ...], valset: tuple[Any, ...]) ->
 
 def _build_core(study: Study) -> CoreStudy:
     """Build the core study that owns the ladder, ledger, check, and verdict."""
+    if study.ladder is None:
+        raise RuntimeError("study ladder was not built")
     return CoreStudy(
         name=study.name,
         hypothesis=study.hypothesis,
