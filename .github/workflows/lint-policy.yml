@@ -49,19 +49,7 @@ jobs:
           enable-cache: true
 
       - name: Run lint-policy hooks
-        run: |
-          hooks=(
-            no-comments
-            require-docstrings
-            line-limits
-            numeric-guards
-            suppression-ratchet
-            top-level-order
-            reinvention-guard
-          )
-          for hook in "${hooks[@]}"; do
-            uvx --from pre-commit==4.6.2 pre-commit run "$hook" --all-files
-          done
+        run: uvx --from pre-commit==4.6.2 pre-commit run --hook-stage manual --all-files
 
       - name: Verify the baseline matches the tree
         run: uvx --from "git+https://github.com/mallochio/lint-policy@v0.4.4" lintpolicy-baseline --check
