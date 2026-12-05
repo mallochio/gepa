@@ -7,8 +7,10 @@ test the runner uses, with a fixed seed, so `study.check()` can report the
 power a person would actually get from a ladder.
 
 The simulation draws seed-level paired differences from the declared effect
-curve and the declared per-seed SD. It does not call the evaluator or the
-ledger. Three hundred studies is enough to place the power within a few points
+curve and the declared per-seed SD. Like the runner, it stops a study as
+unaffordable before a rung when the power check at the larger of the declared
+SD and the previous rung's measured SD (times the safety margin) needs more
+seeds than the rung's cap. It does not call the evaluator or the ledger. Three hundred studies is enough to place the power within a few points
 and keeps the check fast.
 """
 
@@ -101,10 +103,19 @@ def _config(plan: PowerPlan, rung: Rung, cap: int) -> GateConfig:
     )
 
 
+def _power_stopped(plan: PowerPlan, measured_sd: float | None, cap: int) -> bool:
+    """Return whether the runner's pre-rung power check stops the study as unaffordable."""
+    sd = plan.expected_seed_sd
+    if measured_sd is not None and measured_sd > 0:
+        sd = max(sd, measured_sd * plan.sd_safety_margin)
+    needed = required_sample_size(plan.smallest_effect, sd, alpha=plan.alpha, target_power=plan.target_power)
+    return needed > cap
+
+
 def _confirmed(plan: PowerPlan, analysis: EffectEstimate, trend: list[TrendPoint], rung: Rung, count: int) -> bool:
-    """Apply the confirm power check and the declared confirm tests."""
-    measured = max(plan.expected_seed_sd, analysis.unit_sd) * plan.sd_safety_margin
-    needed = required_sample_size(plan.smallest_effect, measured, alpha=plan.alpha, target_power=plan.target_power)
+    """Apply the confirm rung's declared-SD power check and the declared confirm tests."""
+    planning_sd = plan.expected_seed_sd * plan.sd_safety_margin
+    needed = required_sample_size(plan.smallest_effect, planning_sd, alpha=plan.alpha, target_power=plan.target_power)
     if needed > count or analysis.ci_low <= 0.0:
         return False
     if plan.effect_type is EffectType.CONSTANT:
@@ -145,7 +156,10 @@ def _screen(
 def _one_study(plan: PowerPlan, seeds: int | None, caps: list[int], rng: random.Random) -> bool:
     """Run one simulated study and return whether it confirms."""
     trend: list[TrendPoint] = []
+    measured_sd: float | None = None
     for index, rung in enumerate(plan.rungs):
+        if _power_stopped(plan, measured_sd, caps[index]):
+            return False
         count = rung.seeds if seeds is None else seeds
         effect = plan.effect_at(rung.scale)
         values = [effect + rng.gauss(0.0, plan.expected_seed_sd) for _ in range(count)]
@@ -155,6 +169,7 @@ def _one_study(plan: PowerPlan, seeds: int | None, caps: list[int], rng: random.
         if action in {GateAction.KILL, GateAction.UNAFFORDABLE}:
             return False
         trend.append(TrendPoint(rung.scale, analysis))
+        measured_sd = analysis.unit_sd
     return False
 
 

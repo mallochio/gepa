@@ -543,7 +543,7 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
 
 | Message | Fix |
 | --- | --- |
-| `claim cannot be confirmed with this ladder: ... Raise seeds to N, raise smallest_effect, or lower expected_seed_sd.` | Do one of those three. The number is the seed count the current claim needs. |
+| `claim cannot be confirmed with this ladder: ... Raise seeds to N, raise smallest_effect, or lower expected_seed_sd.` | Do one of those three. The number is the seed count the current claim needs at `expected_seed_sd` times `sd_safety_margin`, the SD the confirm rung's power check uses. |
 | `budget X cannot reach the confirm rung: the rung costs sum to Y.` | Raise the budget to `Y`, drop a rung, or lower the rung costs. |
 | `search and confirm splits overlap on N items, for example ...` | Move the overlapping items to one split. The held-out split must be truly held out. |
 | `a growing-effect ladder needs at least two rungs at different compute before the confirm rung` | Add a scale rung, raise a scale, or set `effect_over_compute="constant"`. |
@@ -564,8 +564,8 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
 - **The confirm test is a paired t-test.** It assumes the seed-level paired differences are roughly
   normal and independent across seeds. The interval is exact under normal differences. With very few
   seeds it is wider than a normal approximation; `study.check()` runs the same t interval through a
-  deterministic whole-ladder simulation, so its power line follows the stage-1 simulation within a
-  few Monte Carlo points.
+  deterministic whole-ladder simulation that includes the runner's pre-rung power stop, so its power
+  line follows the real runner within a few Monte Carlo points.
 - **The noise prior matters.** The constructor sizes the plan from `expected_seed_sd`. If the pilot
   shows a larger SD, the power stop can make the study `UNAFFORDABLE` before the next rung. Report
   that as a stopped study, not a result.

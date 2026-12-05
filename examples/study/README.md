@@ -81,8 +81,8 @@ Study tiny-lift
   effect       constant; every rung tests the same smallest_effect
   power
     smallest_effect 0.05, expected_seed_sd 0.04, alpha 0.05, target 0.8
-    whole ladder at 6 seeds: about 50% power (600 simulated studies); needs 10 seeds for 80%
-    this ladder is a screen: 6 seeds explore cheaply, but a confirmatory claim needs 10 seeds per rung
+    whole ladder at 6 seeds: about 26% power (600 simulated studies); needs 11 seeds for 80%
+    this ladder is a screen: 6 seeds explore cheaply, but a confirmatory claim needs 11 seeds per rung
   confirm test paired t, 6 seeds: one-sided null rate 0.025
   splits
     dev 120, held-out 120
@@ -97,7 +97,7 @@ Study tiny-lift
 ```
 
 The power block is a warning, not a refusal. Six seeds are cheap and can still confirm a large
-effect, but a confirmatory claim at this noise level would need ten. The quickstart keeps six to show
+effect, but a confirmatory claim at this noise level would need eleven. The quickstart keeps six to show
 the default screen.
 
 When the dry run looks right, run it. `run_study` writes a hash-chained
@@ -289,19 +289,24 @@ preflight, records `INADMISSIBLE`, and spends no training compute.
 
 Six seeds at each of three rungs is cheap: 36 evaluations at worst, 12 if the first screen kills,
 and the first screen is designed to kill bad ideas early. It is not enough to confirm an effect when
-the seed-to-seed standard deviation is 0.8 times `smallest_effect`. In the stage-1 simulation of the
-whole ladder, six seeds confirmed a true effect 52.6% of the time (95% interval 50.4% to 54.8%), and
-ten seeds reached 88.9% (87.4% to 90.2%). The target is 80%. `study.check()` now runs the whole
-ladder with the t interval and the real gates. At that boundary it prints:
+the seed-to-seed standard deviation is 0.8 times `smallest_effect`. Run through the real runner,
+4,000 simulated studies per cell, six seeds confirmed a true effect 26.8% of the time, eight seeds
+55.9%, ten seeds 80.5%, and twelve seeds 93.1%. The target is 80%. Most of the shortfall is the
+runner's power check before each rung: it recomputes the seeds needed from the previous rung's
+measured SD times the safety margin, and at this boundary a measured SD only slightly above the
+declared one stops the study as `UNAFFORDABLE`. (An earlier simulation that skipped that check
+reported 52.6% for six seeds and 88.9% for ten.) `study.check()` runs the whole ladder with the
+t interval, the real gates, and that check. At that boundary it prints:
 
 ```text
-  whole ladder at 6 seeds: about 50% power (600 simulated studies); needs 10 seeds for 80%
-  this ladder is a screen: 6 seeds explore cheaply, but a confirmatory claim needs 10 seeds per rung
+  whole ladder at 6 seeds: about 26% power (600 simulated studies); needs 11 seeds for 80%
+  this ladder is a screen: 6 seeds explore cheaply, but a confirmatory claim needs 11 seeds per rung
 ```
 
-It no longer says `ok` there. Six seeds are for cheap exploration; a confirmatory claim needs ten, as
-the calibration study uses, or more in a noisier cell. The check's number follows the simulation
-within a few points.
+It no longer says `ok` there. Six seeds are for cheap exploration. Ten seeds, as the calibration
+study uses, sit right at the 80% target; the check asks for eleven because it adds a two-point
+margin to its own simulation noise. A noisier cell needs more. The check's number follows the
+runner within a few points.
 
 ### A growing claim needs more seeds, and `study.check()` says how many
 

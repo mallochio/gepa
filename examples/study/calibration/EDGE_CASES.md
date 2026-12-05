@@ -44,8 +44,9 @@ ledger is kept and reported as a design or implementation failure.
 
 ### An underpowered rung stops the next rung
 
-Before each rung the power check recomputes the seeds needed from the largest
-measured paired SD so far, times the 1.05 safety margin. With this claim, ten seeds
+Before each rung the power check recomputes the seeds needed from the previous
+rung's measured paired SD times the 1.05 safety margin, or the declared SD if
+that is larger. With this claim, ten seeds
 are enough while the measured SD is at most about **0.016**. Above that, the next
 rung stops as `UNAFFORDABLE`; nothing further is trained.
 
