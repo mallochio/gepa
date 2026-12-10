@@ -152,7 +152,7 @@ See the [Agent Skill guide](https://gepa-ai.github.io/gepa/guides/agent-skill/) 
 
 ## Experimental: Gauntlet studies
 
-Gauntlet (`gepa.oa.study`, experimental) turns a research claim into an executable Study: two arms, a frozen claim, a sealed held-out split, preflight checks on your own training code, a gated compute ladder, and a verdict read from a ledger. Start with the [Gauntlet quickstart](examples/study/README.md), or read the [Study reference](docs/docs/guides/study.md).
+Gauntlet (`gepa.oa.study`, experimental) turns a research claim into an executable Study: two arms, a frozen claim, a sealed held-out split, preflight checks on your own training code, a gated compute ladder, and a verdict read from a ledger. Start with the [Gauntlet guide](examples/study/README.md), or read the [Study reference](docs/docs/guides/study.md).
 
 ---
 
