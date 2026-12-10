@@ -165,7 +165,7 @@ print(Ledger.open("runs/sft/ledger.jsonl").sealed_open_count())
 | `KILLED` | The first screen's interval cannot reach `smallest_effect`, or a guard metric got worse than allowed at any rung, including the confirm rung. | A first-screen kill says the effect at the screen's compute is smaller than you said matters. It may differ at more compute. |
 | `UNPROMISING` | A screen measured no gain at all and stopped early. | Not a refutation; the interval may still include your effect. |
 | `UNAFFORDABLE` | The budget or the power check says the next rung cannot answer the claim. | Plan more seeds, a larger budget, or a larger effect. |
-| `INADMISSIBLE` | A rule was broken: a failed preflight, a crash, a changed spec, or a second look at the held-out data. | Fix the cause and start a new run directory. Do not edit the ledger. |
+| `INADMISSIBLE` | A rule was broken: a failed preflight, a crash, a spec that changed while the study was running, or a second look at the held-out data. | Fix the cause and start a new run directory. Do not edit the ledger. |
 
 The reference has [every cause of every verdict](../../docs/docs/guides/study.md#verdicts).
 
