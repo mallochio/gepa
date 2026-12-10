@@ -70,7 +70,7 @@ from gepa.oa.study.study_check import StudyCheck, check_study
 from gepa.oa.study.synthetic import PairedSample, Rung, SyntheticEffect, SyntheticEvaluator, analyze_sample
 from gepa.oa.study.t_test import paired_t_test
 from gepa.oa.study.trend import GrowthPower, TrendFit, TrendPoint, fit_trend, growth_power
-from gepa.oa.study.verdict import register_study
+from gepa.oa.study.verdict import SpecChangedError, register_study
 
 __all__ = [
     "Arm",
@@ -85,6 +85,7 @@ __all__ = [
     "RunContext",
     "RunExcludedError",
     "Search",
+    "SpecChangedError",
     "Split",
     "Splits",
     "Study",

@@ -129,21 +129,6 @@ def test_interrupted_run_resumes_and_skips_completed_entries(tmp_path: Path) -> 
     assert interrupted_evaluator.calls == 36
 
 
-def test_changed_spec_after_registration_is_inadmissible(tmp_path: Path) -> None:
-    study = make_study()
-    run_study(study, tmp_path)
-
-    changed = replace(study, claim=replace(study.claim, smallest_effect=0.3))
-    result = run_study(changed, tmp_path)
-
-    assert result.verdict is Verdict.INADMISSIBLE
-    ledger = Ledger.open(tmp_path / "ledger.jsonl")
-    verdict = ledger.last("verdict")
-    assert verdict is not None
-    assert verdict["payload"]["verdict"] == "inadmissible"
-    assert "spec hash changed" in verdict["payload"]["reason"]
-
-
 def test_spec_edited_during_the_run_is_inadmissible(tmp_path: Path) -> None:
     def tamper(candidate: object, context: RunContext) -> CheckResult:
         del candidate

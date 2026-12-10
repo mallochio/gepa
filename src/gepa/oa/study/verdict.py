@@ -12,6 +12,10 @@ from gepa.oa.study.report import format_summary
 from gepa.oa.study.spec import Study
 
 
+class SpecChangedError(ValueError):
+    """Raised when a run directory is registered to a different spec and the call is refused."""
+
+
 @dataclass(frozen=True)
 class StudyResult:
     """The verdict read back from the ledger."""
@@ -69,5 +73,5 @@ def register_study(study: Study, run_dir: str | Path) -> str:
         ledger.append("registration", {"spec_hash": current_hash, "name": study.name})
         return current_hash
     if registration["payload"].get("spec_hash") != current_hash:
-        raise ValueError("spec hash changed after registration; start a new study or run directory")
+        raise SpecChangedError("spec hash changed after registration; start a new study or run directory")
     return current_hash
