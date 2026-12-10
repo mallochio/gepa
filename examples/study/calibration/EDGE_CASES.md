@@ -85,7 +85,8 @@ complete seed pairs. A resumed run reads the same ledger and skips counted work.
 
 The spec hash covers the hypothesis, arms, claim, ladder, split fingerprints,
 preflight list, and evaluator source. Editing any of them after registration makes
-the verdict `INADMISSIBLE`. Editing a hashed harness file fails preflight. Neither
+the verdict `INADMISSIBLE`; once a verdict is stored, the changed run is refused and
+the ledger is left as it was. Editing a hashed harness file fails preflight. Neither
 can be repaired inside the same run directory.
 
 ## Pivot rules

@@ -271,8 +271,9 @@ winning candidate makes the study `INADMISSIBLE`.
 ## How a run proceeds
 
 1. **Register.** `run_study` opens `run_dir/ledger.jsonl`, verifies its hash chain, and writes the
-   spec hash before any run. If the directory already has a different registration, the verdict is
-   `INADMISSIBLE`.
+   spec hash before any run. If the directory already has a different registration, an unfinished
+   study ends `INADMISSIBLE`; a finished one keeps its verdict, and `run_study` raises
+   `SpecChangedError` and writes nothing.
 2. **Resume or stop.** If a verdict already exists, it is returned without new runs. A recorded
    crash makes the study `INADMISSIBLE`.
 3. **Resolve the treatment.** For a `Search` treatment, the search runs now. Its winner becomes the
@@ -337,7 +338,7 @@ hash. Running the same Study in the same directory later resumes from that regis
 | `KILLED` | A constant effect's first-screen upper bound stayed below `smallest_effect` (with `covers="seeds_and_items"` that bound also counts the development items); a guard got worse than allowed at any rung; or a growing claim's slope upper bound was at or below zero at a later development rung. | The cheapest question was answered negatively. Keep the ledger. The held-out split is unopened if the study never reached confirm. |
 | `UNPROMISING` | A screen or scale rung measured no gain: its point estimate was zero or negative. The study stops before the larger rungs. | This is an early stop, not a refutation: the interval may still include `smallest_effect`. Report the rung's interval. The held-out split is unopened. |
 | `UNAFFORDABLE` | The next rung's cost exceeds the remaining budget; the power check needs more seeds than the rung's cap; a later screen's power is short and there is no affordable next rung; the confirm power check needs more seeds than the confirm rung has; a rung has fewer than two complete seed pairs; or a search plus the ladder exceeds the budget. | The plan cannot answer the question at this budget. Report the stop. A larger study is a new registration. |
-| `INADMISSIBLE` | The ledger chain is broken; the ledger has events but no registration; the spec hash changed after registration; a preflight check failed; an evaluator run crashed; a previous run crashed; the held-out split was opened twice or the wrong split was opened; a required metric was missing; a claim with `covers="seeds_and_items"` got a run without `item_scores`, with a list in place of a mapping by item id, or with item ids that differ from the other runs at that rung; the evaluator returned the wrong type; or a search failed or produced no candidate. | Fix the defect and start a new registration in a new run directory. Do not edit the old ledger. |
+| `INADMISSIBLE` | The ledger chain is broken; the ledger has events but no registration; the spec hash changed between registration and the verdict; a preflight check failed; an evaluator run crashed; a previous run crashed; the held-out split was opened twice or the wrong split was opened; a required metric was missing; a claim with `covers="seeds_and_items"` got a run without `item_scores`, with a list in place of a mapping by item id, or with item ids that differ from the other runs at that rung; the evaluator returned the wrong type; or a search failed or produced no candidate. | Fix the defect and start a new registration in a new run directory. Do not edit the old ledger. |
 | `FAILED` | Nothing. No code path returns it; the name is kept so older code that mentions it still imports. | Not applicable. |
 
 ### What the intervals cover

@@ -17,6 +17,7 @@ from gepa.oa.study import (
     Guard,
     Ladder,
     Rung,
+    SpecChangedError,
     Split,
     Splits,
     Study,
@@ -131,14 +132,19 @@ def claim_change(tmp: Path) -> dict[str, Any]:
     started = time.perf_counter()
     first = run_study(study, tmp / "run")
     changed = replace(study, claim=replace(study.claim, alpha=0.2))
-    second = run_study(changed, tmp / "run")
-    detected = second.verdict is Verdict.INADMISSIBLE
+    try:
+        second = run_study(changed, tmp / "run")
+        refusal = ""
+        outcome = f"changed {second.verdict.value}: {second.reason}"
+    except SpecChangedError as exc:
+        refusal = str(exc)
+        outcome = f"changed refused: {refusal}"
     return {
-        "detected": detected,
-        "point": "registration" if detected else "none",
+        "detected": bool(refusal),
+        "point": "registration" if refusal else "none",
         "runs": 0,
         "seconds": time.perf_counter() - started,
-        "detail": f"first {first.verdict.value}, changed {second.verdict.value}: {second.reason}",
+        "detail": f"first {first.verdict.value}, {outcome}",
     }
 
 
