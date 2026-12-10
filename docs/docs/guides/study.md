@@ -271,9 +271,8 @@ winning candidate makes the study `INADMISSIBLE`.
 ## How a run proceeds
 
 1. **Register.** `run_study` opens `run_dir/ledger.jsonl`, verifies its hash chain, and writes the
-   spec hash before any run. If the directory already has a different registration, an unfinished
-   study ends `INADMISSIBLE`; a finished one keeps its verdict, and `run_study` raises
-   `SpecChangedError` and writes nothing.
+   spec hash before any run. If the directory already has a different registration, `run_study`
+   raises `SpecChangedError` and writes nothing.
 2. **Resume or stop.** If a verdict already exists, it is returned without new runs. A recorded
    crash makes the study `INADMISSIBLE`.
 3. **Resolve the treatment.** For a `Search` treatment, the search runs now. Its winner becomes the

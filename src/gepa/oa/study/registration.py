@@ -19,13 +19,7 @@ def open_ledger(path: Path) -> tuple[Ledger | None, StudyResult | None]:
 
 
 def ensure_registration(study: Study, ledger: Ledger) -> StudyResult | None:
-    """Register the spec, or reject a ledger whose registration does not match.
-
-    A ledger that already holds a verdict is closed: a different spec raises
-    ``SpecChangedError`` and nothing is appended, so the stored verdict stands.
-    An unfinished ledger records ``INADMISSIBLE`` instead, because its runs and
-    gates cannot be shown to come from the registered spec.
-    """
+    """Register the spec, or refuse a ledger registered to a different spec without writing to it."""
     current_hash = study.spec_hash()
     registration = ledger.last("registration")
     if registration is None:
@@ -33,13 +27,9 @@ def ensure_registration(study: Study, ledger: Ledger) -> StudyResult | None:
             return record_verdict(study, ledger, Verdict.INADMISSIBLE, "ledger has events but no registration")
         ledger.append("registration", {"spec_hash": current_hash, "name": study.name})
         return None
-    if registration["payload"].get("spec_hash") == current_hash:
-        return None
-    stored = ledger.last("verdict")
-    if stored is None:
-        return record_verdict(study, ledger, Verdict.INADMISSIBLE, "spec hash changed after registration")
-    raise SpecChangedError(
-        f"{ledger.path.parent} holds a finished study ({Verdict(stored['payload']['verdict']).name}) registered "
-        "with a different spec, so nothing was run or written. Use a new run directory for the changed spec; "
-        "the registered spec still returns the stored verdict here."
-    )
+    if registration["payload"].get("spec_hash") != current_hash:
+        raise SpecChangedError(
+            f"{ledger.path.parent} is registered to a different spec, so nothing was run or written. "
+            "Use a new run directory for this spec."
+        )
+    return None

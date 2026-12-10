@@ -1,4 +1,4 @@
-"""A changed spec in a run directory that already holds a study."""
+"""A changed spec in a run directory registered to another spec."""
 
 from __future__ import annotations
 
@@ -20,27 +20,50 @@ def _other_seed_count(study: Study) -> Study:
     return replace(study, ladder=replace(study.ladder, rungs=rungs))
 
 
+def _finished(study: Study, run_dir: Path) -> None:
+    run_study(study, run_dir)
+
+
+def _interrupted(study: Study, run_dir: Path) -> None:
+    evaluator = study.evaluator
+    assert isinstance(evaluator, InterruptingEvaluator)
+    evaluator.interrupt_after = 7
+    with pytest.raises(KeyboardInterrupt):
+        run_study(study, run_dir)
+    evaluator.interrupt_after = None
+
+
+def _gated_without_verdict(study: Study, run_dir: Path) -> None:
+    run_study(study, run_dir)
+    ledger_file = run_dir / "ledger.jsonl"
+    lines = ledger_file.read_text(encoding="utf-8").splitlines(keepends=True)
+    ledger_file.write_text("".join(lines[:-1]), encoding="utf-8")
+    assert Ledger.open(ledger_file).entries[-1]["event"] == "gate"
+
+
 @pytest.mark.parametrize("change", [_other_claim, _other_seed_count])
-def test_changed_spec_in_a_finished_directory_is_refused_and_writes_nothing(tmp_path: Path, change) -> None:
+@pytest.mark.parametrize("state", [_finished, _interrupted, _gated_without_verdict])
+def test_changed_spec_is_refused_and_writes_nothing(tmp_path: Path, state, change) -> None:
+    clean = run_study(make_study(), tmp_path / "clean")
     evaluator = InterruptingEvaluator(make_effect())
     study = make_study(evaluator=evaluator)
-    first = run_study(study, tmp_path)
-    ledger_file = tmp_path / "ledger.jsonl"
+    run_dir = tmp_path / "run"
+    state(study, run_dir)
+    ledger_file = run_dir / "ledger.jsonl"
     stored = ledger_file.read_bytes()
     calls = evaluator.calls
 
-    with pytest.raises(SpecChangedError, match="CONFIRMED.*new run directory"):
-        run_study(change(study), tmp_path)
+    with pytest.raises(SpecChangedError, match="registered to a different spec.*new run directory"):
+        run_study(change(study), run_dir)
 
     assert ledger_file.read_bytes() == stored
     assert evaluator.calls == calls
-    again = run_study(study, tmp_path)
-    assert (again.verdict, again.reason, again.summary) == (first.verdict, first.reason, first.summary)
-    assert first.verdict is Verdict.CONFIRMED
-    assert ledger_file.read_bytes() == stored
+    again = run_study(study, run_dir)
+    assert clean.verdict is Verdict.CONFIRMED
+    assert (again.verdict, again.reason, again.summary) == (clean.verdict, clean.reason, clean.summary)
 
 
-def test_opening_the_confirm_split_with_a_changed_spec_in_a_finished_directory_is_refused(tmp_path: Path) -> None:
+def test_opening_the_confirm_split_with_a_changed_spec_is_refused(tmp_path: Path) -> None:
     study = make_study()
     first = run_study(study, tmp_path)
     ledger_file = tmp_path / "ledger.jsonl"
@@ -51,22 +74,3 @@ def test_opening_the_confirm_split_with_a_changed_spec_in_a_finished_directory_i
 
     assert ledger_file.read_bytes() == stored
     assert run_study(study, tmp_path).verdict is first.verdict
-
-
-def test_changed_spec_in_an_unfinished_directory_is_inadmissible(tmp_path: Path) -> None:
-    evaluator = InterruptingEvaluator(make_effect(), interrupt_after=7)
-    study = make_study(evaluator=evaluator)
-    with pytest.raises(KeyboardInterrupt):
-        run_study(study, tmp_path)
-    evaluator.interrupt_after = None
-
-    result = run_study(_other_claim(study), tmp_path)
-
-    assert result.verdict is Verdict.INADMISSIBLE
-    assert "spec hash changed" in result.reason
-    assert evaluator.calls == 7
-    ledger = Ledger.open(tmp_path / "ledger.jsonl")
-    verdict = ledger.last("verdict")
-    assert verdict is not None
-    assert verdict["payload"]["verdict"] == "inadmissible"
-    assert run_study(study, tmp_path).verdict is Verdict.INADMISSIBLE

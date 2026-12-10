@@ -136,10 +136,9 @@ changes both the compute and the split, so this verdict does not say which of th
 reversal.
 
 **One directory holds one study.** Rerunning the same command prints the stored verdict and runs
-nothing, and an interrupted run resumes where it stopped. A changed spec in a finished directory,
-even only `--seeds 10`, is refused with an error and writes nothing, so the stored verdict stays. In
-an unfinished directory it ends the study `INADMISSIBLE`. Use a new `--run-dir` before you change
-anything.
+nothing, and an interrupted run resumes where it stopped. A changed spec there, even only
+`--seeds 10`, is refused with an error and writes nothing, so the stored verdict or the runs so far
+stay as they were. Use a new `--run-dir` before you change anything.
 
 ## Read the verdict
 

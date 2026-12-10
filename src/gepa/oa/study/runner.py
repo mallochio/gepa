@@ -264,7 +264,7 @@ def _run_rung(
 
 
 def run_study(study: Study, run_dir: str | Path) -> StudyResult:
-    """Run or resume a study and return its ledger verdict; a changed spec in a finished directory raises."""
+    """Run or resume a study and return its ledger verdict; a directory registered to another spec raises."""
     path = Path(run_dir)
     path.mkdir(parents=True, exist_ok=True)
     ledger, error = open_ledger(path / "ledger.jsonl")

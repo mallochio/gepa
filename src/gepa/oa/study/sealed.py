@@ -13,8 +13,8 @@ from gepa.oa.study.verdict import StudyResult, record_verdict
 def open_confirm_split(study: Study, results_dir: str | Path) -> StudyResult | None:
     """Open the confirm split once; a second call makes the study inadmissible.
 
-    A different spec in a directory that already holds a verdict raises
-    ``SpecChangedError`` and leaves the ledger untouched.
+    A directory registered to a different spec raises ``SpecChangedError``
+    and leaves the ledger untouched.
     """
     path = Path(results_dir)
     path.mkdir(parents=True, exist_ok=True)
