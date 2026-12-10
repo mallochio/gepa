@@ -9,7 +9,7 @@ score them, the checks that must pass, and a ladder of increasingly expensive ru
 the ladder, stops early when the claim is hopeless or the budget cannot answer it, and makes the
 claim once on a held-out split that is opened once.
 
-Start with the [five-minute quickstart](https://github.com/mallochio/gepa/blob/study/examples/study/README.md) if you have not written
+Start with the [Gauntlet guide](https://github.com/mallochio/gepa/blob/study/examples/study/README.md) if you have not written
 a Study before. This page is the reference for every field and message.
 
 ## The shape of a Study
@@ -159,7 +159,7 @@ print(Ladder(
 ```
 
 It costs 7 units if it runs to the end, and 1 if the first screen kills. It is a screen. See
-[the quickstart](https://github.com/mallochio/gepa/blob/study/examples/study/README.md#the-default-666-ladder-is-a-screen-not-a-confirmatory-design)
+[the error-rate page](https://github.com/mallochio/gepa/blob/study/examples/study/ERROR_RATES.md#the-default-666-ladder-is-a-screen-not-a-confirmatory-design)
 for the power numbers.
 
 For a growing claim, the growth slope is fitted on the development rungs only, that is every rung
@@ -419,7 +419,7 @@ Three more things change with `covers="seeds_and_items"`:
 
 The item count in that advice is for a true effect of exactly `smallest_effect`. A larger effect
 needs fewer items; the measured rates are in
-[the quickstart](https://github.com/mallochio/gepa/blob/study/examples/study/README.md#a-claim-about-new-items-the-seed-and-item-interval-holds-25-the-seed-only-one-does-not).
+[the error-rate page](https://github.com/mallochio/gepa/blob/study/examples/study/ERROR_RATES.md#a-claim-about-new-items-the-seed-and-item-interval-holds-25-the-seed-only-one-does-not).
 
 #### Right-or-wrong scores and a baseline far from 50%
 
@@ -510,7 +510,7 @@ beyond its limit toward benefit. With `skew_check="warn"`, the t-test verdict st
 summary carries the warning. The check needs at least eight seed pairs whose differences vary.
 
 The block cannot see a failure that never occurred in the sample. See the measured rates in
-[the quickstart](https://github.com/mallochio/gepa/blob/study/examples/study/README.md#what-the-error-rates-are-and-where-they-come-from).
+[the error-rate page](https://github.com/mallochio/gepa/blob/study/examples/study/ERROR_RATES.md#what-the-error-rates-are-and-where-they-come-from).
 
 The confirm test compares seed-level paired differences. For a lower-is-better metric, the analysis
 flips the two arms, so a positive effect always means the treatment is better. Report the direction
@@ -760,7 +760,7 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
 | --- | --- |
 | `claim cannot be confirmed with this ladder: ... Raise seeds to N, raise smallest_effect, or lower expected_seed_sd.` | Do one of those three. The number is the seed count the current claim needs at `expected_seed_sd` times `sd_safety_margin`, the SD the confirm rung's power check uses. |
 | `budget X cannot reach the confirm rung: the rung costs sum to Y.` | Raise the budget to `Y`, drop a rung, or lower the rung costs. |
-| `search and confirm splits overlap on N items, for example ...` | Move the overlapping items to one split. The held-out split must be truly held out. |
+| `development and held-out splits overlap on N items, for example ...` | Move the overlapping items to one split. The held-out split must be truly held out. |
 | `a growing-effect ladder needs at least two rungs at different compute before the confirm rung` | Add a scale rung, raise a scale, or set `effect_over_compute="constant"`. |
 | `a growing-effect ladder needs at least two different compute scales before the confirm rung` | Two pre-confirm rungs exist but have the same `scale`. Change one. |
 | `all rungs must use the same number of seeds in confirm mode` | Give every rung the same `seeds`. Use `seed_cap` for extensions. |

@@ -123,7 +123,7 @@ of the items. That count is for a true effect of exactly `smallest_effect`; a la
 fewer items. The
 [guide](https://github.com/mallochio/gepa/blob/study/docs/docs/guides/study.md#what-the-intervals-cover)
 gives the formula and the
-[quickstart](https://github.com/mallochio/gepa/blob/study/examples/study/README.md#what-the-error-rates-are-and-where-they-come-from)
+[error-rate page](https://github.com/mallochio/gepa/blob/study/examples/study/ERROR_RATES.md#what-the-error-rates-are-and-where-they-come-from)
 the measured error rates.
 
 Two more things narrow the seed part of the interval and are worth stating next to a result. At
