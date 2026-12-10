@@ -1,10 +1,10 @@
-"""Four language-model studies at toy scale: SFT, LoRA, a training objective, and RL.
+"""Three more language-model studies at toy scale: LoRA, a training objective, and RL.
 
-Each study trains the tiny character model in ``lm_toy`` on CPU and finishes in under 15 seconds.
-Swap ``lm_toy`` for your own model, data, and trainer; the Study around them stays the same.
+They reuse the Gauntlet code in ``template``; ``--setup sft`` runs the template's own study. Each
+trains the tiny character model in ``lm_toy`` on CPU and finishes in under 15 seconds.
 
-    uv run python -m examples.study.lm_setups --setup sft --check
-    uv run python -m examples.study.lm_setups --setup sft --run-dir runs/sft
+    uv run python -m examples.study.lm_setups --setup lora --check
+    uv run python -m examples.study.lm_setups --setup lora --run-dir runs/lora
 """
 
 from __future__ import annotations
@@ -16,56 +16,17 @@ from typing import Any
 
 import torch
 
-from examples.study.lm_toy import (
-    DEV,
-    HELD_OUT,
-    PRETRAIN,
-    TRAIN,
-    TinyLM,
-    answer_losses,
-    encode,
-    from_base,
-    generate,
-    loss_weights,
-    policy_gradient,
-    sft_weights,
-    train,
-)
-from gepa.oa.study import (
-    Arm,
-    CheckResult,
-    Claim,
-    EvaluationResult,
-    Ladder,
-    PreflightCheck,
-    RunContext,
-    Rung,
-    Split,
-    Splits,
-    Study,
-    run_study,
-    split_disjointness_check,
-)
+from examples.study.lm_toy import TRAIN, TinyLM, answer_losses, from_base, generate, policy_gradient, sft_weights, train
+from examples.study.template import build_study, checks, ladder, rung_items, scored, splits
+from gepa.oa.study import Arm, Claim, EvaluationResult, PreflightCheck, RunContext, Study, run_study
 from gepa.oa.study.preflight.core import evaluation_harness_unchanged, file_sha256
 
-HARNESS = (Path(__file__), Path(__file__).with_name("lm_toy.py"))
+HERE = Path(__file__)
 
 
-def scored(item_scores: dict[str, float], metric: str) -> EvaluationResult:
-    """Return the mean item score as the claim's metric, keeping every item's score."""
-    return EvaluationResult({metric: statistics.fmean(item_scores.values())}, {"item_scores": item_scores})
-
-
-def rung_items(context: RunContext) -> list[dict[str, str]]:
-    """Return the evaluation items this rung may read from its split."""
-    return list(context.split.items[: context.rung.examples])
-
-
-def sft(candidate: dict[str, Any], context: RunContext) -> EvaluationResult:
-    """Fine-tune the base model on TRAIN, with loss on answer characters only or on every character."""
-    torch.manual_seed(context.seed)
-    model = train(from_base(), TRAIN, int(context.rung.scale), context.seed, response_only=candidate["response_only"])
-    return scored(answer_losses(model, rung_items(context)), "loss")
+def own_checks() -> tuple[PreflightCheck, ...]:
+    """Return the template's checks plus a hash of this file, which holds these evaluators."""
+    return checks(evaluation_harness_unchanged(HERE, file_sha256(HERE)))
 
 
 def lora(candidate: dict[str, Any], context: RunContext) -> EvaluationResult:
@@ -96,68 +57,6 @@ def rl(candidate: dict[str, Any], context: RunContext) -> EvaluationResult:
     return scored({row["id"]: float(a == row["answer"]) for a, row in zip(answers, items, strict=True)}, "solved")
 
 
-def train_disjoint(candidate: Any, context: RunContext) -> CheckResult:
-    """Fail if a training or pretraining problem appears in an evaluation split."""
-    del candidate, context
-    seen = {row["id"] for row in TRAIN + PRETRAIN}
-    leaked = sorted(seen & {row["id"] for row in DEV + HELD_OUT})
-    return CheckResult(not leaked, f"{len(leaked)} training problems in dev or held-out {leaked[:3]}")
-
-
-def mask_matches_arm(candidate: dict[str, Any], context: RunContext) -> CheckResult:
-    """Fail if the loss weights the prompt characters differently from what the arm declares."""
-    del context
-    data = encode(TRAIN)
-    prompt = ~data["response"]
-    weight = float(loss_weights(data, candidate["response_only"])[prompt].sum())
-    expected = 0.0 if candidate["response_only"] else float(prompt.sum())
-    return CheckResult(weight == expected, f"prompt characters carry weight {weight:g}, expected {expected:g}")
-
-
-def checks(*extra: PreflightCheck) -> tuple[PreflightCheck, ...]:
-    """Return the checks every setup runs: split isolation, no training leak, and both harness files unchanged."""
-    return (
-        split_disjointness_check(),
-        PreflightCheck("my: no training leak", train_disjoint),
-        *(evaluation_harness_unchanged(path, file_sha256(path)) for path in HARNESS),
-        *extra,
-    )
-
-
-def splits() -> Splits:
-    """Return the development and held-out splits, keyed by each sum's id."""
-    return Splits(
-        dev=Split("dev", tuple(DEV), cluster_key="id"), held_out=Split("held-out", tuple(HELD_OUT), cluster_key="id")
-    )
-
-
-def ladder(steps: tuple[int, int, int], seeds: int) -> Ladder:
-    """Return a screen, scale, and confirm rung at the given training steps, all on 120 items."""
-    return Ladder(
-        rungs=(
-            Rung("screen", steps[0], 120, seeds, steps[0] / 100, "screen"),
-            Rung("scale", steps[1], 120, seeds, steps[1] / 100, "scale"),
-            Rung("confirm", steps[2], 120, seeds, steps[2] / 100, "confirm"),
-        )
-    )
-
-
-def sft_study(seeds: int = 6) -> Study:
-    """SFT: does loss on answer characters only beat loss on every character?"""
-    return Study(
-        name="sft-answer-only-loss",
-        hypothesis="Fine-tuning with loss on answer characters only lowers held-out answer loss "
-        "versus loss on every character, for a tiny character model learning two-digit addition.",
-        baseline=Arm("all-characters", {"response_only": False}),
-        treatment=Arm("answer-only", {"response_only": True}),
-        evaluator=sft,
-        splits=splits(),
-        claim=Claim(metric="loss", direction="lower", smallest_effect=0.05, expected_seed_sd=0.04),
-        ladder=ladder((100, 200, 400), seeds),
-        preflight=checks(PreflightCheck("my: loss mask matches arm", mask_matches_arm)),
-    )
-
-
 def lora_study(seeds: int = 10) -> Study:
     """LoRA: does a rank-4 adapter beat full fine-tuning on 160 examples?"""
     return Study(
@@ -170,7 +69,7 @@ def lora_study(seeds: int = 10) -> Study:
         splits=splits(),
         claim=Claim(metric="loss", direction="lower", smallest_effect=0.05, expected_seed_sd=0.03),
         ladder=ladder((100, 200, 400), seeds),
-        preflight=checks(),
+        preflight=own_checks(),
     )
 
 
@@ -186,7 +85,7 @@ def objective_study(seeds: int = 10) -> Study:
         splits=splits(),
         claim=Claim(metric="loss", direction="lower", smallest_effect=0.05, expected_seed_sd=0.03),
         ladder=ladder((300, 600, 1200), seeds),
-        preflight=checks(),
+        preflight=own_checks(),
     )
 
 
@@ -202,13 +101,13 @@ def rl_study(seeds: int = 10) -> Study:
         splits=splits(),
         claim=Claim(metric="solved", smallest_effect=0.05, expected_seed_sd=0.03),
         ladder=ladder((25, 50, 100), seeds),
-        preflight=checks(),
+        preflight=own_checks(),
     )
 
 
 def main(argv: list[str] | None = None) -> int:
     """Print one setup's dry run, or run it and print the summary."""
-    setups = {"sft": sft_study, "lora": lora_study, "objective": objective_study, "rl": rl_study}
+    setups = {"sft": build_study, "lora": lora_study, "objective": objective_study, "rl": rl_study}
     parser = argparse.ArgumentParser(description="Run a toy language-model Gauntlet study.")
     parser.add_argument("--setup", choices=sorted(setups), required=True)
     parser.add_argument("--seeds", type=int, default=None)
