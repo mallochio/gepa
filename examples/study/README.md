@@ -37,13 +37,15 @@ question is a common SFT choice: compute the loss on the answer characters only,
 character? The model and trainer are in [`lm_toy.py`](lm_toy.py). A full run takes about 15 seconds
 on one CPU core.
 
-Copy `template.py` and replace the four functions whose docstrings start with "Replace". Keep the
-rest; it is the Gauntlet code every study needs.
+Copy `template.py`, import your own model, data, and trainer in place of `lm_toy`, and list the
+files they live in under `HARNESS`. Then replace the five functions whose docstrings start with
+"Replace". Keep the rest; it is the Gauntlet code every study needs.
 
 | Replace | What it must do |
 | --- | --- |
 | `evaluate(candidate, context)` | Train and score **one arm at one rung and one seed**. Seed all randomness from `context.seed`, read the compute (here training steps) from `context.rung.scale`, and score only `rung_items(context)`. Return the metric through `scored`, which also records each item's score by id. |
 | `splits()` | The development split, read by every rung but the last, and the held-out split, read only by the confirm rung. Give items a stable id and name it in `cluster_key`. |
+| `no_training_leak` | Fail if any item the model trains on, including pretraining data you control, is in an evaluation split. |
 | `mask_matches_arm` | A cheap check of your own code for each way it could silently run a different experiment. A failed check stops the study as `INADMISSIBLE` before that rung trains. |
 | `build_study()` | The claim, the arms, and the ladder. |
 
@@ -93,9 +95,10 @@ def build_study(seeds: int = 6) -> Study:
 uv run python -m examples.study.template --check
 ```
 
-`study.check()` writes nothing and charges nothing. It prints the plan, simulates the whole ladder to
-estimate power, and runs a two-seed pilot of both arms on the development split, with seeds the
-study will not use. The lines to read:
+`study.check()` writes no ledger. It prints the plan, simulates the whole ladder to estimate power,
+and runs a pilot: your evaluator at the first rung for two seeds the study will not use, both arms,
+so four real training runs. When those are expensive, `study.check(pilot=False)` prints everything
+except the pilot lines. The lines to read:
 
 ```text
     whole ladder at 6 seeds: about 25% power (600 simulated studies); needs 11 seeds for 80%
@@ -144,10 +147,16 @@ Each rung line gives both arms' means, the effect (positive always means the tre
 even for a lower-is-better metric), its 95% interval, and the gate's action. **Verdict** and **Why**
 come from the ledger.
 
-**A study opens the held-out split when it reaches the confirm rung, whatever its verdict.** Once a
-`confirm:` line appears, a new study of this claim needs new held-out data, even if this one ended
-`KILLED` or `INADMISSIBLE`. `Ledger.open("runs/sft/ledger.jsonl").sealed_open_count()` counts the
-openings.
+**A study opens the held-out split when it reaches the confirm rung, whatever its verdict.** After
+that, a new study of this claim needs new held-out data, even if this one ended `KILLED` or
+`INADMISSIBLE`. The summary can miss an opening, for example when the evaluator crashed on the
+held-out split, so after a failed or interrupted run ask the ledger:
+
+```python
+from gepa.oa.study import Ledger
+
+print(Ledger.open("runs/sft/ledger.jsonl").sealed_open_count())
+```
 
 | Verdict | Meaning | What to do next |
 | --- | --- | --- |

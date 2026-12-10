@@ -1,8 +1,9 @@
 """A complete study to copy: does loss on answer tokens only beat loss on every token in fine-tuning?
 
-Copy this file and replace the four functions whose docstrings start with "Replace": ``evaluate``,
-``splits``, ``mask_matches_arm``, and ``build_study``. The rest is the Gauntlet code every study
-needs. The model, data, and trainer live in ``lm_toy``; import your own instead.
+Copy this file, import your own model, data, and trainer in place of ``lm_toy``, list the files they
+live in under ``HARNESS``, and replace the five functions whose docstrings start with "Replace":
+``evaluate``, ``splits``, ``no_training_leak``, ``mask_matches_arm``, and ``build_study``. The rest is
+the Gauntlet code every study needs.
 
     uv run python -m examples.study.template --check
     uv run python -m examples.study.template --seeds 12 --run-dir runs/sft
@@ -63,7 +64,7 @@ def splits() -> Splits:
 
 
 def no_training_leak(candidate: Any, context: RunContext) -> CheckResult:
-    """Fail if a training or pretraining item appears in an evaluation split."""
+    """Replace: fail if any item the model trains on, here fine-tuning and pretraining data, is in an evaluation split."""
     del candidate, context
     seen = {row["id"] for row in TRAIN + PRETRAIN}
     leaked = sorted(seen & {row["id"] for row in DEV + HELD_OUT})
