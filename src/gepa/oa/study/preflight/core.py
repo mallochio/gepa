@@ -13,6 +13,8 @@ from gepa.oa.study.preflight._types import CheckResult, FingerprintedCheck, Pref
 if TYPE_CHECKING:
     from gepa.oa.study.spec import RunContext, Split, Study
 
+HELD_OUT_CHECK = "core: held-out split used once"
+
 
 def file_sha256(path: str | Path) -> str:
     """Return the SHA-256 digest of a file's bytes."""
@@ -81,55 +83,78 @@ def _loose(key: str) -> str:
     return " ".join(key.casefold().split())
 
 
+def _text_keys(split: Split) -> list[str]:
+    """Return each item's key, using a plain-string item itself rather than its repr."""
+    return [item if isinstance(item, str) else key for item, key in zip(split.items, split_keys(split), strict=True)]
+
+
 def near_duplicates(dev: Split, held_out: Split) -> list[str]:
     """Return held-out keys that differ from a development key only in case or whitespace."""
-    exact = set(split_keys(dev))
+    exact = set(_text_keys(dev))
     loose = {_loose(key) for key in exact}
-    return [key for key in split_keys(held_out) if key not in exact and _loose(key) in loose]
+    return [key for key in _text_keys(held_out) if key not in exact and _loose(key) in loose]
 
 
-def _opened_by(ledger: Path, fingerprint: str) -> str | None:
-    """Return the spec hash of a ledger that opened a held-out split with this fingerprint, if it did."""
-    spec_hash = None
-    for line in ledger.read_text(encoding="utf-8").splitlines():
+def held_out_digest(split: Split) -> str:
+    """Return a SHA-256 digest of a split's item keys that ignores their order and the split's name."""
+    return hashlib.sha256("\n".join(sorted(split_keys(split))).encode()).hexdigest()
+
+
+def _matches(record: dict[str, Any], fingerprint: str, digest: str) -> bool:
+    """Return whether a ledger record opened, or passed this check on, the same held-out items."""
+    payload = record["payload"]
+    if record.get("event") == "sealed_open":
+        return payload.get("fingerprint") == fingerprint
+    check = record.get("event") == "preflight" and payload.get("check") == HELD_OUT_CHECK
+    return check and bool(payload.get("passed")) and digest in str(payload.get("detail", ""))
+
+
+def _opened_by(ledger: Path, fingerprint: str, digest: str) -> str | None:
+    """Return the spec hash of a ledger that opened these held-out items, counting a damaged opening line as one."""
+    spec_hash, opened, matched = None, False, False
+    for line in ledger.read_text(encoding="utf-8", errors="replace").splitlines():
         try:
             record = json.loads(line)
         except json.JSONDecodeError:
+            opened = opened or '"sealed_open"' in line
+            matched = matched or fingerprint in line
             continue
         if not isinstance(record, dict) or not isinstance(record.get("payload"), dict):
             continue
-        payload = record["payload"]
         if record.get("event") == "registration":
-            spec_hash = payload.get("spec_hash")
-        if record.get("event") == "sealed_open" and payload.get("fingerprint") == fingerprint:
-            return str(spec_hash)
-    return None
+            spec_hash = record["payload"].get("spec_hash")
+        opened = opened or record.get("event") == "sealed_open"
+        matched = matched or _matches(record, fingerprint, digest)
+    return str(spec_hash) if opened and matched else None
 
 
 def held_out_used_once(runs: str | Path) -> PreflightCheck:
-    """Fail at the confirm rung when a different spec already opened this held-out split in a ledger under ``runs``."""
+    """Fail at the confirm rung when a different spec already opened these held-out items in a ledger under ``runs``.
+
+    The items match in any order and under any split name.
+    """
     root = Path(runs)
 
     def check(candidate: Any, context: RunContext) -> CheckResult:
-        """Return whether any other spec's ledger under the directory opened the same held-out split."""
+        """Return whether any other spec's ledger under the directory opened the same held-out items."""
         del candidate
         study: Study | None = context.study
         if study is None:
             return CheckResult(False, "held-out check has no study context")
         if context.rung.role != "confirm":
             return CheckResult(True, "checked at the confirm rung")
-        current = study.spec_hash()
+        current, digest = study.spec_hash(), held_out_digest(study.splits.held_out)
         for ledger in sorted(root.rglob("ledger.jsonl")):
-            opener = _opened_by(ledger, study.splits.held_out.fingerprint)
+            opener = _opened_by(ledger, study.splits.held_out.fingerprint, digest)
             if opener is not None and opener != current:
                 return CheckResult(
                     False,
-                    f"{ledger.parent} already opened this held-out split under spec {opener[:12]}; a held-out split "
+                    f"{ledger.parent} already opened these held-out items under spec {opener[:12]}; a held-out split "
                     "answers one question once. Use fresh held-out items, or a different directory for a different question",
                 )
-        return CheckResult(True, f"no other spec opened this held-out split under {root}")
+        return CheckResult(True, f"no other spec opened held-out items {digest} under {root}")
 
-    return PreflightCheck("core: held-out split used once", FingerprintedCheck(check, {"runs": str(root)}))
+    return PreflightCheck(HELD_OUT_CHECK, FingerprintedCheck(check, {"runs": str(root)}))
 
 
 def split_disjointness(candidate: Any, context: RunContext) -> CheckResult:

@@ -59,12 +59,16 @@ def _failed(study: Study, ledger: Ledger, check: PreflightCheck, detail: str) ->
 
 
 def run_preflight(study: Study, ledger: Ledger, rung: Rung, arm: Arm) -> StudyResult | None:
-    """Run and record the preflight checks for one arm and rung."""
+    """Run and record the preflight checks for one arm and rung.
+
+    A passed check is not rerun on resume, except at the confirm rung before the held-out split is opened.
+    """
     existing = _preflight_records(ledger)
+    recheck = rung.role == "confirm" and ledger.sealed_open_count() == 0
     for check in study.preflight:
         key = f"{rung.label}|{arm.name}|{check.name}"
         previous = existing.get(key)
-        if previous is not None:
+        if previous is not None and not (recheck and previous.get("passed")):
             if not previous.get("passed"):
                 return _failed(study, ledger, check, str(previous.get("detail", "")))
             continue

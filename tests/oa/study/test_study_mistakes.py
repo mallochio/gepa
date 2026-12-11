@@ -7,8 +7,22 @@ import statistics
 import warnings
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
-from gepa.oa.study import Arm, Claim, RunContext, Split, Splits, Study, Verdict, run_study, split_disjointness_check
+import pytest
+
+from gepa.oa.study import (
+    Arm,
+    Claim,
+    Ledger,
+    RunContext,
+    Split,
+    Splits,
+    Study,
+    Verdict,
+    run_study,
+    split_disjointness_check,
+)
 from gepa.oa.study.preflight.core import held_out_used_once
 
 DEV = tuple(f"d{index}" for index in range(120))
@@ -68,7 +82,7 @@ def test_pilot_and_summary_flag_an_evaluator_that_ignores_the_seed(tmp_path: Pat
 
 def test_case_and_whitespace_copies_across_splits_warn() -> None:
     dev = tuple(f"the movie was good d{index}" for index in range(120))
-    copies = tuple(f"The  movie was GOOD d{index}" for index in range(120))
+    copies = tuple(f" The  movie was GOOD d{index} " for index in range(120))
     fresh = tuple(f"the movie was bad d{index}" for index in range(120))
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -90,5 +104,27 @@ def test_held_out_used_once_refuses_a_second_spec_on_the_same_split(tmp_path: Pa
     assert refused.verdict is Verdict.INADMISSIBLE
     assert "held-out split used once" in refused.reason
 
+    reordered = replace(looser, splits=replace(first.splits, held_out=Split("renamed", HELD_OUT[::-1])))
+    assert run_study(reordered, tmp_path / "v2-reordered").verdict is Verdict.INADMISSIBLE
+
+    (tmp_path / "junk").mkdir()
+    (tmp_path / "junk" / "ledger.jsonl").write_bytes(b"\xff")
     fresh = _study(_honest, name="v3", held_out=tuple(f"h{index}" for index in range(200, 320)), preflight=checks)
     assert run_study(fresh, tmp_path / "v3").verdict is not Verdict.INADMISSIBLE
+
+
+def test_held_out_used_once_rechecks_a_resume_that_has_not_opened_the_split(tmp_path: Path) -> None:
+    checks = (split_disjointness_check(), held_out_used_once(tmp_path))
+    first = _study(_honest, name="v1", preflight=checks)
+    append = Ledger.append
+
+    def stop_before_opening(self: Ledger, event: str, payload: dict | None = None) -> dict:
+        if event == "sealed_open":
+            raise KeyboardInterrupt
+        return append(self, event, payload)
+
+    with patch.object(Ledger, "append", stop_before_opening), pytest.raises(KeyboardInterrupt):
+        run_study(first, tmp_path / "v1")
+    looser = replace(first, name="v2", claim=replace(first.claim, alpha=0.2))
+    assert run_study(looser, tmp_path / "v2").verdict is not Verdict.INADMISSIBLE
+    assert run_study(first, tmp_path / "v1").verdict is Verdict.INADMISSIBLE
