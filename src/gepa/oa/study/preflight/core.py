@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from gepa.oa.study.fingerprint import canonical_json
 from gepa.oa.study.preflight._types import CheckResult, FingerprintedCheck, PreflightCheck
 
 if TYPE_CHECKING:
@@ -96,8 +97,9 @@ def near_duplicates(dev: Split, held_out: Split) -> list[str]:
 
 
 def held_out_digest(split: Split) -> str:
-    """Return a SHA-256 digest of a split's item keys that ignores their order and the split's name."""
-    return hashlib.sha256("\n".join(sorted(split_keys(split))).encode()).hexdigest()
+    """Return a SHA-256 digest of a split's items and keys that ignores their order and the split's name."""
+    entries = sorted(canonical_json([key, item]) for key, item in zip(split_keys(split), split.items, strict=True))
+    return hashlib.sha256("\n".join(entries).encode()).hexdigest()
 
 
 def _matches(record: dict[str, Any], fingerprint: str, digest: str) -> bool:

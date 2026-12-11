@@ -128,3 +128,28 @@ def test_held_out_used_once_rechecks_a_resume_that_has_not_opened_the_split(tmp_
     looser = replace(first, name="v2", claim=replace(first.claim, alpha=0.2))
     assert run_study(looser, tmp_path / "v2").verdict is not Verdict.INADMISSIBLE
     assert run_study(first, tmp_path / "v1").verdict is Verdict.INADMISSIBLE
+
+
+def test_held_out_used_once_allows_fresh_items_that_reuse_the_same_ids(tmp_path: Path) -> None:
+    def rows(text: str, start: int = 120) -> tuple[dict[str, str], ...]:
+        return tuple({"id": f"r{index}", "text": f"{text} {index}"} for index in range(start, start + 120))
+
+    def keyed(candidate: float, context: RunContext) -> dict[str, float]:
+        noise = random.Random(f"{context.seed}-{context.arm.name}-{context.rung.label}").gauss(0.0, 0.02)
+        return {"score": 0.6 + candidate * 0.08 + noise + len(context.split.items) / 1e4}
+
+    def keyed_study(name: str, held_out: tuple[dict[str, str], ...], alpha: float) -> Study:
+        return Study(
+            name=name,
+            hypothesis="The treatment raises the score.",
+            baseline=Arm("baseline", 0.0),
+            treatment=Arm("treatment", 1.0),
+            evaluator=keyed,
+            splits=Splits(dev=Split("dev", rows("dev", 0), "id"), held_out=Split("held-out", held_out, "id")),
+            claim=Claim(metric="score", smallest_effect=0.05, expected_seed_sd=0.02, alpha=alpha),
+            preflight=(held_out_used_once(tmp_path),),
+        )
+
+    run_study(keyed_study("v1", rows("first"), 0.05), tmp_path / "v1")
+    assert run_study(keyed_study("v2", rows("second"), 0.2), tmp_path / "v2").verdict is not Verdict.INADMISSIBLE
+    assert run_study(keyed_study("v3", rows("first")[::-1], 0.2), tmp_path / "v3").verdict is Verdict.INADMISSIBLE
