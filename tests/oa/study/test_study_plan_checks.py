@@ -4,7 +4,21 @@ from __future__ import annotations
 
 import pytest
 
-from gepa.oa.study import Arm, Claim, Ladder, Rung, Split, Splits, Study, SyntheticArmEvaluator, check_study
+from gepa.oa.study import (
+    Arm,
+    Claim,
+    Ladder,
+    Rung,
+    Split,
+    Splits,
+    Study,
+    SyntheticArmEvaluator,
+    check_study,
+    confirm,
+    ladder,
+    scale,
+    screen,
+)
 from gepa.oa.study.gates import EffectType
 from gepa.oa.study.simulation import effect_for_sd_ratio
 
@@ -76,6 +90,60 @@ def test_overlapping_splits_are_rejected() -> None:
 def test_decreasing_scales_are_rejected() -> None:
     with pytest.raises(ValueError, match="must not decrease"):
         Ladder(rungs=(Rung("screen", 2.0, 8, 2, 1.0, "screen"), Rung("confirm", 1.0, 8, 2, 2.0, "confirm")))
+
+
+@pytest.mark.parametrize(
+    ("written_out", "named"),
+    [
+        (
+            Ladder(
+                rungs=(
+                    Rung("screen", 100, 8, 2, 100 / 100, "screen"),
+                    Rung("scale", 200, 8, 2, 200 / 100, "scale"),
+                    Rung("confirm", 400, 8, 2, 400 / 100, "confirm"),
+                )
+            ),
+            ladder(screen(100), scale(200), confirm(400), seeds=2, items=8),
+        ),
+        (
+            Ladder(
+                rungs=(
+                    Rung("screen-300", 300.0, 4, 2, 1.0, "screen"),
+                    Rung("scale-600", 600.0, 8, 2, 2.0, "scale"),
+                    Rung("confirm-900", 900.0, 8, 2, 4.0, "confirm"),
+                ),
+                first_seed=1000,
+                budget=60.0,
+            ),
+            ladder(
+                screen(300.0, label="screen-300", items=4),
+                scale(600.0, label="scale-600"),
+                confirm(900.0, label="confirm-900", cost=4.0),
+                seeds=2,
+                items=8,
+                first_seed=1000,
+                budget=60.0,
+            ),
+        ),
+    ],
+    ids=["template", "calibration"],
+)
+def test_named_rungs_hash_like_the_written_out_ladder(written_out: Ladder, named: Ladder) -> None:
+    assert _study(ladder=named).spec_hash() == _study(ladder=written_out).spec_hash()
+
+
+def test_named_rungs_keep_compute_as_written() -> None:
+    as_int = _study(ladder=ladder(screen(1), confirm(2), seeds=2, items=8))
+    as_float = _study(ladder=ladder(screen(1.0), confirm(2.0), seeds=2, items=8))
+
+    assert as_int.spec_hash() != as_float.spec_hash()
+
+
+def test_named_rungs_keep_the_ladder_rules() -> None:
+    with pytest.raises(ValueError, match="confirm rung must be last"):
+        ladder(screen(1), confirm(2), scale(3), seeds=2, items=8)
+    with pytest.raises(ValueError, match="screen compute must be positive"):
+        screen(0)
 
 
 def test_unsupported_confirm_test_is_rejected() -> None:

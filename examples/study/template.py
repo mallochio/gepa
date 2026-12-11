@@ -24,14 +24,16 @@ from gepa.oa.study import (
     CheckResult,
     Claim,
     EvaluationResult,
-    Ladder,
     PreflightCheck,
     RunContext,
-    Rung,
     Split,
     Splits,
     Study,
+    confirm,
+    ladder,
     run_study,
+    scale,
+    screen,
     split_disjointness_check,
 )
 from gepa.oa.study.preflight.core import evaluation_harness_unchanged, file_sha256
@@ -91,17 +93,6 @@ def checks(*extra: PreflightCheck) -> tuple[PreflightCheck, ...]:
     )
 
 
-def ladder(steps: tuple[int, int, int], seeds: int) -> Ladder:
-    """Return a screen, scale, and confirm rung at these training steps, each scoring 120 items."""
-    return Ladder(
-        rungs=(
-            Rung("screen", steps[0], 120, seeds, steps[0] / 100, "screen"),
-            Rung("scale", steps[1], 120, seeds, steps[1] / 100, "scale"),
-            Rung("confirm", steps[2], 120, seeds, steps[2] / 100, "confirm"),
-        )
-    )
-
-
 def build_study(seeds: int = 6) -> Study:
     """Replace: the claim, the two arms, and the ladder of your study."""
     return Study(
@@ -113,7 +104,7 @@ def build_study(seeds: int = 6) -> Study:
         evaluator=evaluate,
         splits=splits(),
         claim=Claim(metric="loss", direction="lower", smallest_effect=0.05, expected_seed_sd=0.04),
-        ladder=ladder((100, 200, 400), seeds),
+        ladder=ladder(screen(100), scale(200), confirm(400), seeds=seeds, items=120),
         preflight=checks(PreflightCheck("my: loss mask matches arm", mask_matches_arm)),
     )
 

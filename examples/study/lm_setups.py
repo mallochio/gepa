@@ -17,8 +17,20 @@ from typing import Any
 import torch
 
 from examples.study.lm_toy import TRAIN, TinyLM, answer_losses, from_base, generate, policy_gradient, sft_weights, train
-from examples.study.template import build_study, checks, ladder, rung_items, scored, splits
-from gepa.oa.study import Arm, Claim, EvaluationResult, PreflightCheck, RunContext, Study, run_study
+from examples.study.template import build_study, checks, rung_items, scored, splits
+from gepa.oa.study import (
+    Arm,
+    Claim,
+    EvaluationResult,
+    PreflightCheck,
+    RunContext,
+    Study,
+    confirm,
+    ladder,
+    run_study,
+    scale,
+    screen,
+)
 from gepa.oa.study.preflight.core import evaluation_harness_unchanged, file_sha256
 
 HERE = Path(__file__)
@@ -68,7 +80,7 @@ def lora_study(seeds: int = 10) -> Study:
         evaluator=lora,
         splits=splits(),
         claim=Claim(metric="loss", direction="lower", smallest_effect=0.05, expected_seed_sd=0.03),
-        ladder=ladder((100, 200, 400), seeds),
+        ladder=ladder(screen(100), scale(200), confirm(400), seeds=seeds, items=120),
         preflight=own_checks(),
     )
 
@@ -84,7 +96,7 @@ def objective_study(seeds: int = 10) -> Study:
         evaluator=objective,
         splits=splits(),
         claim=Claim(metric="loss", direction="lower", smallest_effect=0.05, expected_seed_sd=0.03),
-        ladder=ladder((300, 600, 1200), seeds),
+        ladder=ladder(screen(300), scale(600), confirm(1200), seeds=seeds, items=120),
         preflight=own_checks(),
     )
 
@@ -100,7 +112,7 @@ def rl_study(seeds: int = 10) -> Study:
         evaluator=rl,
         splits=splits(),
         claim=Claim(metric="solved", smallest_effect=0.05, expected_seed_sd=0.03),
-        ladder=ladder((25, 50, 100), seeds),
+        ladder=ladder(screen(25), scale(50), confirm(100), seeds=seeds, items=120),
         preflight=own_checks(),
     )
 

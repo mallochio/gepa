@@ -172,6 +172,24 @@ All rungs in a confirm-mode ladder must declare the same `seeds`. A rung may dec
 `seed_cap`, which lets the gate extend it when power is short. The confirm rung must have
 `seed_cap == seeds`; it runs its full count.
 
+### Named rungs
+
+`ladder()` builds the same `Ladder` from named rungs, with the seed and item counts said once:
+
+```python
+from gepa.oa.study import confirm, ladder, scale, screen
+
+ladder(screen(1.0), scale(2.0), confirm(4.0), seeds=6, items=120)
+```
+
+This is the default ladder above, with the same spec hash. `screen`, `scale`, and `confirm` take the
+rung's compute and optional `label`, `cost`, and `items`. A rung's label defaults to its role, so
+two scale rungs need their own labels. Its cost defaults to its compute divided by the first
+rung's. `ladder()` also takes `first_seed`, `budget`, `effect_over_compute`, and `growth_exponent`.
+Compute and cost enter the spec hash exactly as written, so `screen(300)` and `screen(300.0)` give
+different hashes; match the form of an existing `Ladder` to keep its run directory. A rung that
+needs `seed_cap` is written as a `Rung`.
+
 ## `Rung`
 
 A rung is one step of the ladder.
