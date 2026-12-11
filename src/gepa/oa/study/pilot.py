@@ -31,7 +31,7 @@ def pilot_run(study: Study, seeds: int = 2) -> tuple[dict[str, dict[str, float]]
     arms = (study.baseline,) if isinstance(study.treatment, Search) else (study.baseline, study.treatment)
     metrics: dict[str, dict[str, float]] = {arm.name: {} for arm in arms}
     items: dict[str, list[dict[str, float]]] = {arm.name: [] for arm in arms}
-    results: dict[str, list[EvaluationResult]] = {arm.name: [] for arm in arms}
+    scores: dict[str, list[float | None]] = {arm.name: [] for arm in arms}
     deltas: list[float] = []
     first = study.ladder.first_seed + rung.cap
     for seed in range(seeds):
@@ -42,7 +42,7 @@ def pilot_run(study: Study, seeds: int = 2) -> tuple[dict[str, dict[str, float]]
                 return metrics, None, [f"  pilot        {problem}"]
             metrics[arm.name] = {str(key): float(value) for key, value in evaluated.metrics.items()}
             items[arm.name].append(recorded_item_scores(evaluated.info))
-            results[arm.name].append(evaluated)
+            scores[arm.name].append(evaluated.metrics.get(study.claim.metric))
         if len(arms) == 2:
             claim = [metrics[arm.name].get(study.claim.metric, 0.0) for arm in arms]
             deltas.append(claim[1] - claim[0])
@@ -50,38 +50,39 @@ def pilot_run(study: Study, seeds: int = 2) -> tuple[dict[str, dict[str, float]]
     span = f"{first}-{first + seeds - 1}"
     subject = f"{seeds} paired seeds {span} on {rung.label}; observed paired SD {observed or 0:.4g}"
     line = f"  pilot        {subject}" if len(arms) == 2 else "  pilot        search treatment resolved at run"
-    canaries = [*_seed_lines(results, span), *_split_lines(study, first, results[study.baseline.name][0])]
+    canaries = [*_seed_lines(scores, span), *_split_lines(study, first, scores[study.baseline.name][0])]
     return metrics, observed, [line, *canaries, *pilot_lines(study, items)]
 
 
-def _seed_lines(results: dict[str, list[EvaluationResult]], span: str) -> list[str]:
-    """Return a warning when every arm returned the same result at every pilot seed."""
-    if any(len(runs) < 2 or any(run != runs[0] for run in runs) for runs in results.values()):
+def _seed_lines(scores: dict[str, list[float | None]], span: str) -> list[str]:
+    """Return a hint when every arm scored the claim metric the same at every pilot seed."""
+    if any(len(runs) < 2 or len(set(runs)) > 1 for runs in scores.values()):
         return []
     return [
-        f"  pilot seeds  warning: each arm returned the same result at seeds {span}, so the evaluator ignores the seed. "
+        f"  pilot seeds  warning: each arm scored the same at seeds {span}, so the evaluator may ignore the seed. "
         "Pass context.seed to training and sampling; if the evaluator is deterministic, the seed-only interval has "
         'no noise in it, so use Claim(covers="seeds_and_items")'
     ]
 
 
-def _split_lines(study: Study, seed: int, full: EvaluationResult) -> list[str]:
-    """Return a warning when the baseline scores the second half of dev exactly as it scores all of dev."""
+def _split_lines(study: Study, seed: int, full: float | None) -> list[str]:
+    """Return a hint when the baseline scores the second half of dev exactly as it scores all of dev.
+
+    An evaluator that raises on half of dev reads the split, so it gets no hint.
+    """
     items = study.splits.dev.items
     if len(items) < 2:
         return []
     half = Split(study.splits.dev.name, items[len(items) // 2 :], study.splits.dev.cluster_key)
     rung = study.ladder.rungs[0]
     context = RunContext(rung=rung, arm=study.baseline, seed=seed, split=half, study=study)
-    evaluated, problem = _pilot_result(study, study.baseline, context)
-    if evaluated is None:
-        return [f"  pilot split  could not score half of dev: {problem}"]
-    if evaluated != full:
+    evaluated, _ = _pilot_result(study, study.baseline, context)
+    if evaluated is None or evaluated.metrics.get(study.claim.metric) != full:
         return []
     return [
-        "  pilot split  warning: the baseline returned the same result on the second half of dev as on all of it, "
-        "so the evaluator may ignore context.split and would score the same data at confirm. "
-        "Read the items from context.split.items"
+        "  pilot split  warning: the baseline scored the second half of dev the same as all of it, so the evaluator "
+        "may ignore context.split and score the same data at confirm. Read the items from context.split.items; "
+        "if it already does, the two scores matched by chance"
     ]
 
 

@@ -119,8 +119,8 @@ expensive, `study.check(pilot=False)` prints everything except the pilot lines. 
 | `SHORT: split has N` | A rung asks for more items than its split holds. Fix the rung or the split. |
 | `(missing loss)` | The evaluator does not return the claim's metric; the run would end `INADMISSIBLE`. |
 | `pilot  <arm> raised ...` | The evaluator crashed. Fix it before spending compute. |
-| `pilot split  warning: ...` | The evaluator scored half the development split like all of it, so it may ignore `context.split` and score development data at confirm. Read items from `context.split.items`. |
-| `pilot seeds  warning: ...` | Every seed gave the same result. Pass `context.seed` to training; if the evaluator is deterministic, set `Claim(covers="seeds_and_items")`. |
+| `pilot split  warning: ...` | A hint: the evaluator scored half the development split like all of it, so it may ignore `context.split` and score development data at confirm. Read items from `context.split.items`. |
+| `pilot seeds  warning: ...` | A hint: both pilot seeds scored the same. Pass `context.seed` to training; if the evaluator is deterministic, set `Claim(covers="seeds_and_items")`. |
 | `warning: <n> held-out items match development items ...` | Items differ only in case or whitespace across the splits. Keep each in one split. |
 
 ### Run it
