@@ -1,4 +1,4 @@
-"""A changed spec in a run directory registered to another spec."""
+"""Refused operations in a registered run directory."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from _confirm_helpers import GuardDropEvaluator, InterruptingEvaluator, make_effect, make_study
 
-from _confirm_helpers import InterruptingEvaluator, make_effect, make_study
 from gepa.oa.study import Ledger, SpecChangedError, Study, Verdict, open_confirm_split, run_study
 
 
@@ -74,3 +74,20 @@ def test_opening_the_confirm_split_with_a_changed_spec_is_refused(tmp_path: Path
 
     assert ledger_file.read_bytes() == stored
     assert run_study(study, tmp_path).verdict is first.verdict
+
+
+@pytest.mark.parametrize(("verdict", "openings"), [(Verdict.CONFIRMED, 1), (Verdict.KILLED, 0)])
+def test_opening_the_confirm_split_after_a_verdict_is_refused(tmp_path: Path, verdict: Verdict, openings: int) -> None:
+    evaluator = GuardDropEvaluator(make_effect()) if verdict is Verdict.KILLED else None
+    study = make_study(evaluator=evaluator)
+    first = run_study(study, tmp_path)
+    assert first.verdict is verdict
+    ledger_file = first.ledger_path
+    assert Ledger.open(ledger_file).sealed_open_count() == openings
+    stored = ledger_file.read_bytes()
+
+    with pytest.raises(ValueError, match=r"Cannot open the confirm split.*already has a verdict"):
+        open_confirm_split(study, tmp_path)
+
+    assert ledger_file.read_bytes() == stored
+    assert run_study(study, tmp_path) == first

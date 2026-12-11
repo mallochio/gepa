@@ -148,8 +148,9 @@ come from the ledger.
 
 **A study opens the held-out split when it reaches the confirm rung, whatever its verdict.** After
 that, a new study of this claim needs new held-out data, even if this one ended `KILLED` or
-`INADMISSIBLE`. The summary can miss an opening, for example when the evaluator crashed on the
-held-out split, so after a failed or interrupted run ask the ledger:
+`INADMISSIBLE`. After any verdict, `open_confirm_split` raises an error and writes nothing. The
+summary can miss an opening, for example when the evaluator crashed on the held-out split, so
+after a failed or interrupted run ask the ledger:
 
 ```python
 from gepa.oa.study import Ledger
