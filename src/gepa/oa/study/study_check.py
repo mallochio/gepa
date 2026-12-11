@@ -13,6 +13,7 @@ from gepa.oa.study.pilot import metric_lines, pilot_run
 from gepa.oa.study.stats import required_sample_size
 from gepa.oa.study.t_test import one_sided_null_rate
 from gepa.oa.study.trend import GrowthPower, growth_power
+from gepa.oa.study.validation import near_duplicate_warning
 
 if TYPE_CHECKING:
     from gepa.oa.study.spec import Study
@@ -252,7 +253,8 @@ def _split_lines(study: Study) -> list[str]:
         available = len(study.splits.for_role(rung.role).items)
         flag = "" if rung.examples <= available else f"  SHORT: split has {available}"
         lines.append(f"    {rung.label:<16} uses {rung.examples} of {available}{flag}")
-    return lines
+    duplicates = near_duplicate_warning(study)
+    return lines if duplicates is None else [*lines, f"    warning: {duplicates}"]
 
 
 def check_study(study: Study, *, pilot: bool = True) -> StudyCheck:

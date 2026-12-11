@@ -10,6 +10,7 @@ from gepa.oa.study.item_baseline import ItemBaseline, item_baseline
 from gepa.oa.study.item_interval import SEEDS_AND_ITEMS, ItemInterval, rung_item_interval
 from gepa.oa.study.item_scores import item_table, unmatched_reason
 from gepa.oa.study.ledger import Ledger
+from gepa.oa.study.pairs import counted_payloads
 from gepa.oa.study.skew import observed_skew, skew_line
 from gepa.oa.study.spec import Study
 from gepa.oa.study.synthetic import Rung
@@ -85,12 +86,29 @@ def _item_lines(study: Study, ledger: Ledger, rung: Rung) -> list[str]:
     return lines
 
 
+def _seed_lines(study: Study, ledger: Ledger, rung: Rung) -> list[str]:
+    """Warn when each arm scored the same at every seed of a rung, so its seed-only interval holds no noise."""
+    payloads = counted_payloads(ledger, rung)
+    scores: dict[str, set[float]] = {}
+    for payload in payloads:
+        scores.setdefault(str(payload["arm"]), set()).add(float(payload["metrics"][study.claim.metric]))
+    if len(payloads) < 4 or any(len(values) > 1 for values in scores.values()):
+        return []
+    return [
+        f"Seed warning: each arm scored the same at every seed of {rung.label}, so the evaluator ignores the seed or "
+        "is deterministic. The seed-only interval has no noise in it; for a deterministic evaluator, "
+        'Claim(covers="seeds_and_items") counts the choice of items.'
+    ]
+
+
 def _coverage_lines(study: Study, ledger: Ledger) -> list[str]:
     """Say what the rung intervals cover, and add a seed-and-item interval when item scores were recorded."""
     lines = [SEED_ONLY if study.claim.covers != SEEDS_AND_ITEMS else RUNG_LINES_SEED_ONLY]
     gated = {str(record["payload"].get("rung")) for record in ledger.events("gate") if "estimate" in record["payload"]}
     rungs = [rung for rung in study.ladder.rungs if rung.label in gated]
-    return lines + _item_lines(study, ledger, rungs[-1]) if rungs else lines
+    if not rungs:
+        return lines
+    return lines + _seed_lines(study, ledger, rungs[-1]) + _item_lines(study, ledger, rungs[-1])
 
 
 def format_summary(study: Study, ledger: Ledger, verdict: Verdict, reason: str) -> str:

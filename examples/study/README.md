@@ -89,6 +89,9 @@ def build_study(seeds: int = 6) -> Study:
 - **`checks`** adds two core checks to yours: the splits do not overlap, and every file in `HARNESS`
   still has the hash it had when the study was built. The spec hash covers the evaluator's own
   source but not the code it imports, so list every file that loads data, trains, or scores.
+  To guard the held-out split across run directories, add `held_out_used_once("runs/sft")` and keep
+  every run of this question under it, such as `runs/sft/v1`. A second spec there, such as one with
+  a looser `alpha`, then fails before it opens the held-out split.
 
 ### Run the dry run and act on it
 
@@ -98,8 +101,8 @@ uv run python -m examples.study.template --check
 
 `study.check()` writes no ledger. It prints the plan, simulates the whole ladder to estimate power,
 and runs a pilot: your evaluator at the first rung for two seeds the study will not use, both arms,
-so four real training runs. When those are expensive, `study.check(pilot=False)` prints everything
-except the pilot lines. The lines to read:
+plus the baseline once on half the development split, so five real training runs. When those are
+expensive, `study.check(pilot=False)` prints everything except the pilot lines. The lines to read:
 
 ```text
     whole ladder at 6 seeds: about 25% power (600 simulated studies); needs 11 seeds for 80%
@@ -116,6 +119,9 @@ except the pilot lines. The lines to read:
 | `SHORT: split has N` | A rung asks for more items than its split holds. Fix the rung or the split. |
 | `(missing loss)` | The evaluator does not return the claim's metric; the run would end `INADMISSIBLE`. |
 | `pilot  <arm> raised ...` | The evaluator crashed. Fix it before spending compute. |
+| `pilot split  warning: ...` | The evaluator scored half the development split like all of it, so it may ignore `context.split` and score development data at confirm. Read items from `context.split.items`. |
+| `pilot seeds  warning: ...` | Every seed gave the same result. Pass `context.seed` to training; if the evaluator is deterministic, set `Claim(covers="seeds_and_items")`. |
+| `warning: <n> held-out items match development items ...` | Items differ only in case or whitespace across the splits. Keep each in one split. |
 
 ### Run it
 
@@ -270,6 +276,10 @@ SST-2 study on a local model.
   `Claim(covers="seeds_and_items")` and return item scores; it needs many more items. With 0-or-1
   scores and a baseline far from 50% right, that interval errs 3% to 10% of the time instead of
   2.5%, and the summary warns.
+- **Some mistakes only warn.** The pilot flags an evaluator that ignores `context.split` or the
+  seed, and the constructor flags items that differ only in case or whitespace. Paraphrased copies,
+  a split ignored only at confirm, and a held-out split reused without `held_out_used_once`, or
+  after editing it, get through.
 - **It sees only what you hash.** A helper module, a config file, or a notebook changes silently
   unless it is in `HARNESS`.
 - **It runs your code in your process.** There is no scheduler, GPU provisioning, or retry. A long

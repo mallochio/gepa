@@ -1,0 +1,94 @@
+"""Mistakes the plan checks flag, each against an honest control that stays quiet."""
+
+from __future__ import annotations
+
+import random
+import statistics
+import warnings
+from dataclasses import replace
+from pathlib import Path
+
+from gepa.oa.study import Arm, Claim, RunContext, Split, Splits, Study, Verdict, run_study, split_disjointness_check
+from gepa.oa.study.preflight.core import held_out_used_once
+
+DEV = tuple(f"d{index}" for index in range(120))
+HELD_OUT = tuple(f"h{index}" for index in range(120))
+EFFECT = {"dev": 0.08, "held-out": 0.0}
+
+
+def _study(evaluator, *, dev=DEV, held_out=HELD_OUT, name="mistakes", preflight=()) -> Study:
+    return Study(
+        name=name,
+        hypothesis="The treatment raises the score.",
+        baseline=Arm("baseline", 0.0),
+        treatment=Arm("treatment", 1.0),
+        evaluator=evaluator,
+        splits=Splits(dev=Split("dev", dev), held_out=Split("held-out", held_out)),
+        claim=Claim(metric="score", smallest_effect=0.05, expected_seed_sd=0.02),
+        preflight=preflight,
+    )
+
+
+def _honest(candidate: float, context: RunContext) -> dict[str, float]:
+    """Read the items handed in; the treatment helps on dev only."""
+    noise = random.Random(f"{context.seed}-{context.arm.name}-{context.rung.label}").gauss(0.0, 0.02)
+    difficulty = statistics.fmean(int(item[1:]) % 7 for item in context.split.items) / 100
+    return {"score": 0.6 - difficulty + candidate * EFFECT[context.split.name] + noise}
+
+
+def _module_dev(candidate: float, context: RunContext) -> dict[str, float]:
+    """Score the module-level dev list whatever split it is handed."""
+    noise = random.Random(f"{context.seed}-{context.arm.name}-{context.rung.label}").gauss(0.0, 0.02)
+    difficulty = statistics.fmean(int(item[1:]) % 7 for item in DEV) / 100
+    return {"score": 0.6 - difficulty + candidate * EFFECT["dev"] + noise}
+
+
+def _seedless(candidate: float, context: RunContext) -> dict[str, float]:
+    """Read the items but never the seed."""
+    return {"score": 0.6 + candidate * 0.08 + len(context.split.items) / 1e4}
+
+
+def _lines(study: Study, marker: str) -> list[str]:
+    return [line for line in str(study.check()).splitlines() if marker in line]
+
+
+def test_pilot_flags_an_evaluator_that_ignores_its_split() -> None:
+    assert _lines(_study(_module_dev), "pilot split  warning")
+    assert not _lines(_study(_honest), "pilot split")
+
+
+def test_pilot_and_summary_flag_an_evaluator_that_ignores_the_seed(tmp_path: Path) -> None:
+    assert _lines(_study(_seedless), "pilot seeds  warning")
+    assert not _lines(_study(_honest), "pilot seeds")
+    seedless = run_study(_study(_seedless), tmp_path / "seedless")
+    honest = run_study(_study(_honest, name="honest"), tmp_path / "honest")
+    assert "Seed warning" in seedless.summary
+    assert "Seed warning" not in honest.summary
+
+
+def test_case_and_whitespace_copies_across_splits_warn() -> None:
+    dev = tuple(f"the movie was good d{index}" for index in range(120))
+    copies = tuple(f"The  movie was GOOD d{index}" for index in range(120))
+    fresh = tuple(f"the movie was bad d{index}" for index in range(120))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        flagged = _study(_seedless, dev=dev, held_out=copies)
+        _study(_seedless, dev=dev, held_out=fresh)
+    assert len(caught) == 1
+    assert "120 held-out items match development items" in str(caught[0].message)
+    assert _lines(flagged, "warning: 120 held-out items match development items")
+
+
+def test_held_out_used_once_refuses_a_second_spec_on_the_same_split(tmp_path: Path) -> None:
+    checks = (split_disjointness_check(), held_out_used_once(tmp_path))
+    first = _study(_honest, name="v1", preflight=checks)
+    assert run_study(first, tmp_path / "v1").verdict is Verdict.INCONCLUSIVE
+    assert run_study(first, tmp_path / "v1-again").verdict is Verdict.INCONCLUSIVE
+
+    looser = replace(first, name="v2", claim=replace(first.claim, alpha=0.2))
+    refused = run_study(looser, tmp_path / "v2")
+    assert refused.verdict is Verdict.INADMISSIBLE
+    assert "held-out split used once" in refused.reason
+
+    fresh = _study(_honest, name="v3", held_out=tuple(f"h{index}" for index in range(200, 320)), preflight=checks)
+    assert run_study(fresh, tmp_path / "v3").verdict is not Verdict.INADMISSIBLE

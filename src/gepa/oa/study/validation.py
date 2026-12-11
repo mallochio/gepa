@@ -6,7 +6,7 @@ import warnings
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
-from gepa.oa.study.preflight.core import split_keys
+from gepa.oa.study.preflight.core import near_duplicates, split_keys
 from gepa.oa.study.stats import required_sample_size
 
 if TYPE_CHECKING:
@@ -80,6 +80,17 @@ def _check_splits(study: Study) -> None:
         )
 
 
+def near_duplicate_warning(study: Study) -> str | None:
+    """Return a warning when held-out items match development items once case and whitespace are ignored."""
+    found = near_duplicates(study.splits.dev, study.splits.held_out)
+    if not found:
+        return None
+    return (
+        f"{len(found)} held-out items match development items once case and whitespace are ignored, "
+        f"for example {found[0]!r}. If they are the same item, keep it in one split"
+    )
+
+
 def _warn_costs(study: Study) -> None:
     """Warn when a later rung costs less than an earlier rung."""
     for earlier, later in pairwise(study.ladder.rungs):
@@ -96,4 +107,7 @@ def validate_study(study: Study) -> None:
     _check_power(study, max_seeds)
     _check_budget(study)
     _check_splits(study)
+    duplicates = near_duplicate_warning(study)
+    if duplicates is not None:
+        warnings.warn(duplicates, stacklevel=3)
     _warn_costs(study)
