@@ -125,8 +125,17 @@ def test_decreasing_scales_are_rejected() -> None:
                 budget=60.0,
             ),
         ),
+        (
+            Ladder(
+                rungs=(
+                    Rung("screen", 1, 8, 2, 2, "screen"),
+                    Rung("confirm", 3, 8, 2, 5, "confirm"),
+                )
+            ),
+            ladder(screen(1, cost=2), confirm(3, cost=5), seeds=2, items=8),
+        ),
     ],
-    ids=["template", "calibration"],
+    ids=["template", "calibration", "whole-number-cost"],
 )
 def test_named_rungs_hash_like_the_written_out_ladder(written_out: Ladder, named: Ladder) -> None:
     assert _study(ladder=named).spec_hash() == _study(ladder=written_out).spec_hash()
@@ -144,6 +153,10 @@ def test_named_rungs_keep_the_ladder_rules() -> None:
         ladder(screen(1), confirm(2), scale(3), seeds=2, items=8)
     with pytest.raises(ValueError, match="screen compute must be positive"):
         screen(0)
+    with pytest.raises(ValueError, match="rung label must not be empty"):
+        screen(1, label="")
+    with pytest.raises(TypeError, match="seed_cap is written out as Ladder"):
+        ladder(screen(1), Rung("confirm", 2, 8, 2, 2, "confirm"), seeds=2, items=8)
 
 
 def test_unsupported_confirm_test_is_rejected() -> None:

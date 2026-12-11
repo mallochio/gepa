@@ -187,8 +187,11 @@ rung's compute and optional `label`, `cost`, and `items`. A rung's label default
 two scale rungs need their own labels. Its cost defaults to its compute divided by the first
 rung's. `ladder()` also takes `first_seed`, `budget`, `effect_over_compute`, and `growth_exponent`.
 Compute and cost enter the spec hash exactly as written, so `screen(300)` and `screen(300.0)` give
-different hashes; match the form of an existing `Ladder` to keep its run directory. A rung that
-needs `seed_cap` is written as a `Rung`.
+different hashes; match the form of an existing `Ladder` to keep its run directory. Default costs
+are not rounded: `screen(3), scale(5), confirm(8)` costs 1, 5/3, and 8/3, whose float sum is just
+above `16/3`, so `budget=16/3` is refused. Leave room in the budget or pass round costs. `ladder()`
+takes only named rungs; a ladder with a rung that needs `seed_cap` is written out as
+`Ladder(rungs=(Rung(...), ...))`.
 
 ## `Rung`
 
