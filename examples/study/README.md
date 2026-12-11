@@ -84,8 +84,11 @@ def build_study(seeds: int = 6) -> Study:
   400, each with `seeds` seeds scoring 120 items; `items` must divide evenly by the seed count. A
   rung's cost is its compute relative to the first rung, here 1, 2, and 4; pass `cost=` to a rung to
   set your own. Cost is the total for one rung's whole seed batch across both arms, not the cost of
-  one run. `ladder(..., budget=...)` stops the study before a rung would exceed the budget; it is
-  accounting, not a limit on what your code spends. A `Ladder` of `Rung`s written out still works.
+  one run. `ladder(..., budget=...)` refuses to build a study whose rung costs sum past the budget,
+  and at run time stops before a rung that measured costs left unaffordable; it is accounting, not a
+  limit on what your code spends. Default costs such as 5/3 are not rounded, so set a budget with
+  room to spare or pass round `cost=` values. A `Ladder` of `Rung`s written out still works, and a
+  rung that needs `seed_cap` must use it.
 - **`checks`** adds two core checks to yours: the splits do not overlap, and every file in `HARNESS`
   still has the hash it had when the study was built. The spec hash covers the evaluator's own
   source but not the code it imports, so list every file that loads data, trains, or scores.

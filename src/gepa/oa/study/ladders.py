@@ -19,7 +19,9 @@ class RungStep:
     items: int | None = None
 
     def __post_init__(self) -> None:
-        """Reject a rung without positive compute, which also sets the default cost."""
+        """Reject an empty label and a rung without positive compute, which also sets the default cost."""
+        if self.label == "":
+            raise ValueError("rung label must not be empty")
         if self.compute <= 0:
             raise ValueError(f"{self.role} compute must be positive, got {self.compute}")
 
@@ -43,6 +45,23 @@ def confirm(
     return RungStep("confirm", compute, label, cost, items)
 
 
+def _rung(step: RungStep, seeds: int, items: int, first: float) -> Rung:
+    """Return the written-out Rung for one named rung, refusing anything else."""
+    if not isinstance(step, RungStep):
+        raise TypeError(
+            f"ladder() takes screen(), scale(), and confirm() rungs, got {type(step).__name__}; "
+            "a rung that needs seed_cap is written out as Ladder(rungs=(Rung(...), ...))"
+        )
+    return Rung(
+        step.role if step.label is None else step.label,
+        step.compute,
+        items if step.items is None else step.items,
+        seeds,
+        step.compute / first if step.cost is None else step.cost,
+        step.role,
+    )
+
+
 def ladder(
     *steps: RungStep,
     seeds: int,
@@ -58,17 +77,7 @@ def ladder(
     Compute and cost enter the spec hash exactly as written, so ``300`` and ``300.0`` differ.
     """
     first = steps[0].compute if steps else 1.0
-    rungs = tuple(
-        Rung(
-            step.label or step.role,
-            step.compute,
-            items if step.items is None else step.items,
-            seeds,
-            step.compute / first if step.cost is None else step.cost,
-            step.role,
-        )
-        for step in steps
-    )
+    rungs = tuple(_rung(step, seeds, items, first) for step in steps)
     return Ladder(
         rungs=rungs,
         effect_over_compute=effect_over_compute,
