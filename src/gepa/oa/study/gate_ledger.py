@@ -5,10 +5,38 @@ from __future__ import annotations
 from typing import Any
 
 from gepa.oa.study.estimates import EffectEstimate
+from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.spec import Study
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.trend import TrendPoint
+
+_TERMINAL_VERDICTS = {
+    "confirm": Verdict.CONFIRMED,
+    "refute": Verdict.REFUTED,
+    "inconclusive": Verdict.INCONCLUSIVE,
+    "kill": Verdict.KILLED,
+    "unaffordable": Verdict.UNAFFORDABLE,
+    "unpromising": Verdict.UNPROMISING,
+}
+
+
+def last_gate_payload(ledger: Ledger, rung: Rung) -> dict[str, Any] | None:
+    """Return the latest gate record for one rung, if it has one."""
+    for record in reversed(ledger.events("gate")):
+        payload = record.get("payload", {})
+        if payload.get("rung") == rung.label:
+            return payload
+    return None
+
+
+def terminal_gate(ledger: Ledger, rung: Rung) -> tuple[Verdict, str] | None:
+    """Read the verdict and reason if the rung's latest gate decided the study."""
+    payload = last_gate_payload(ledger, rung)
+    if payload is None:
+        return None
+    verdict = _TERMINAL_VERDICTS.get(str(payload.get("action")))
+    return (verdict, str(payload.get("reason", ""))) if verdict is not None else None
 
 
 def charged_for_rung(ledger: Ledger, rung: Rung) -> float:
