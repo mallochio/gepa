@@ -587,7 +587,7 @@ reads `context.split`.
 | `    <label>  uses <x> of <y>  SHORT: split has <y>` | The rung asks for more items than its split has. Fix the rung or the split before running; the check only flags it. |
 | `    warning: <n> held-out items match development items once case and whitespace are ignored, ...` | Likely copies across the splits. The constructor warns too; exact copies are refused. Keep each item in one split. |
 | `  pilot  <n> paired seeds <a>-<b> on <rung>; observed paired SD <s>` | The pilot ran. The SD is the sample SD of the paired differences across the pilot seeds. Compare it with `expected_seed_sd`. |
-| `  pilot seeds  warning: each arm scored the same at seeds <a>-<b>, ...` | A hint that the evaluator ignores `context.seed`; an evaluator that uses the seed coarsely can trigger it by chance. Pass it to training and sampling. A deterministic evaluator is fine, but its seed-only interval has no noise in it, so set `Claim(covers="seeds_and_items")`. The run summary repeats this as a `Seed warning`. |
+| `  pilot seeds  warning: each arm scored the same at seeds <a>-<b>, ...` | A hint that the evaluator ignores `context.seed`; an evaluator that uses the seed coarsely can trigger it by chance. Pass it to training and sampling. A deterministic evaluator is fine, but its seed-only interval has no noise in it, so set `Claim(covers="seeds_and_items")`. The run summary's `Seed warning` is a separate test: it fires when each arm scored the same at every seed of the last rung run. |
 | `  pilot split  warning: the baseline scored the second half of dev the same as all of it, ...` | A hint that the evaluator reads data other than `context.split`, so the confirm rung would score the wrong items. Read them from `context.split.items`. Two halves with the same mean score also trigger it by chance. |
 | `  pilot items  the baseline got <p> of the <n> development items right` | The pilot's runs returned `item_scores` and every score was 0 or 1. For graded scores the line gives the baseline's mean score. |
 | `    warning: with right-or-wrong scores and a baseline this far below 50%, ...` | The pilot's baseline was right on fewer than 35% or more than 65% of the items. The interval that counts items then confirms (low baseline) or refutes (high baseline) more often than `alpha / 2`. |
@@ -607,8 +607,8 @@ your preflight checks, or reserve the held-out split.
 
 A preflight check runs before each rung, once per arm, and costs a fraction of a training step. A
 failed check records `INADMISSIBLE` with the check's name and detail before the rung spends any
-compute. Checks are cached per `(rung, arm, check name)` in the ledger, so a resume does not rerun a
-passing check.
+compute. A resume does not rerun a check that passed, except at the confirm rung before the held-out
+split is opened, where every check runs again.
 
 A check is any callable with this shape:
 
@@ -633,7 +633,7 @@ role.
 | `evaluation_harness_unchanged(path, expected_hash)` | The file's SHA-256 still matches. Returns a check named `core: evaluation harness unchanged`. |
 | `deterministic_replay(evaluator)` | Two identical evaluations at the same candidate, rung, and seed return equal results. |
 | `split_disjointness_check()` | The development and held-out splits do not overlap by `cluster_key`, or by `repr(item)` when no key is set. |
-| `held_out_used_once(runs)` | At the confirm rung, no ledger under the directory `runs` opened these held-out items, in any order or split name, under a different spec, such as the same study rerun with a looser `alpha`. Keep every run directory of one question under `runs`. |
+| `held_out_used_once(runs)` | At the confirm rung, no ledger under the directory `runs` opened this held-out split under a different spec, such as the same study rerun with a looser `alpha`. Keep every run directory of one question under `runs`. |
 
 `core_pack(harness_path=..., expected_hash=..., evaluator=...)` returns the first three checks. The
 constructor refuses overlapping splits whatever `preflight` holds; `split_disjointness_check()` only
@@ -843,7 +843,9 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
   rungs but other data at confirm passes it. The near-duplicate warning sees case and
   whitespace only; paraphrases, punctuation, and copies with different ids get through, so give
   copies one `cluster_key`. `held_out_used_once` sees only ledgers under its directory, allows the
-  same spec in a new directory, and misses a held-out split with one item changed.
+  same spec in a new directory, and misses a held-out split with one item changed. It catches the
+  same items reordered or renamed only when both studies ran with the guard at the same Gauntlet version; it
+  counts a torn opening line as an opening.
 - **No magic file tracking.** Hash what your evaluator imports. The spec hash cannot see a notebook,
   a config file, or a module you forgot.
 - **The ledger stores `info`.** Do not put secrets or restricted data in `EvaluationResult.info`; it
