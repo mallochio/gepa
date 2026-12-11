@@ -543,7 +543,9 @@ a verdict, `open_confirm_split` raises `ValueError` and writes nothing.
 
 `study.check(pilot=True)` returns a `StudyCheck`; `print(study.check())` shows it. It writes no
 ledger and opens no held-out data. The pilot uses two seeds per arm on the first rung's development
-split, starting at `first_seed + seed_cap`, so it cannot collide with the registered seeds.
+split, starting at `first_seed + seed_cap`, so it cannot collide with the registered seeds. It also
+scores the baseline once on the second half of the development split, to see whether the evaluator
+reads `context.split`.
 
 | Line | Meaning |
 | --- | --- |
@@ -580,7 +582,11 @@ split, starting at `first_seed + seed_cap`, so it cannot collide with the regist
 | `  splits` | Split sizes and per-rung fit. |
 | `    dev <n>, held-out <m>` | The two split sizes. |
 | `    <label>  uses <x> of <y>  SHORT: split has <y>` | The rung asks for more items than its split has. Fix the rung or the split before running; the check only flags it. |
+| `    warning: <n> held-out items match development items once case and whitespace are ignored, ...` | Likely copies across the splits. The constructor warns too; exact copies are refused. Keep each item in one split. |
 | `  pilot  <n> paired seeds <a>-<b> on <rung>; observed paired SD <s>` | The pilot ran. The SD is the sample SD of the paired differences across the pilot seeds. Compare it with `expected_seed_sd`. |
+| `  pilot seeds  warning: each arm returned the same result at seeds <a>-<b>, ...` | The evaluator ignores `context.seed`. Pass it to training and sampling. A deterministic evaluator is fine, but its seed-only interval has no noise in it, so set `Claim(covers="seeds_and_items")`. The run summary repeats this as a `Seed warning`. |
+| `  pilot split  warning: the baseline returned the same result on the second half of dev as on all of it, ...` | The evaluator probably reads data other than `context.split`, so the confirm rung would score the wrong items. Read them from `context.split.items`. A stand-in evaluator that ignores items also triggers it. |
+| `  pilot split  could not score half of dev: ...` | The evaluator raised on half the development split, for example because it needs more items. |
 | `  pilot items  the baseline got <p> of the <n> development items right` | The pilot's runs returned `item_scores` and every score was 0 or 1. For graded scores the line gives the baseline's mean score. |
 | `    warning: with right-or-wrong scores and a baseline this far below 50%, ...` | The pilot's baseline was right on fewer than 35% or more than 65% of the items. The interval that counts items then confirms (low baseline) or refutes (high baseline) more often than `alpha / 2`. |
 | `  pilot items  in a <arm> run, ...` | A pilot run scored item ids that differ from the first baseline run. Fix the evaluator before running: with `covers="seeds_and_items"` the run would end `INADMISSIBLE`. |
@@ -625,10 +631,11 @@ role.
 | `evaluation_harness_unchanged(path, expected_hash)` | The file's SHA-256 still matches. Returns a check named `core: evaluation harness unchanged`. |
 | `deterministic_replay(evaluator)` | Two identical evaluations at the same candidate, rung, and seed return equal results. |
 | `split_disjointness_check()` | The development and held-out splits do not overlap by `cluster_key`, or by `repr(item)` when no key is set. |
+| `held_out_used_once(runs)` | At the confirm rung, no ledger under the directory `runs` opened this held-out split under a different spec, such as the same study rerun with a looser `alpha`. Keep every run directory of one question under `runs`. |
 
-`core_pack(harness_path=..., expected_hash=..., evaluator=...)` returns those three checks. The
-split-disjointness check is added automatically only when `Study.preflight` is empty. If you pass
-your own tuple, include `split_disjointness_check()` yourself if you want it.
+`core_pack(harness_path=..., expected_hash=..., evaluator=...)` returns the first three checks. The
+constructor refuses overlapping splits whatever `preflight` holds; `split_disjointness_check()` only
+records the same test in the ledger, and is added for you when `Study.preflight` is empty.
 
 ### Hash every file that scores a run
 
@@ -827,6 +834,12 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
   outside the Study.
 - **No scheduler.** The evaluator runs in your process. A GPU job, a remote queue, or a long training
   run is your code. Resume is a second `run_study` call with the same directory.
+- **Some mistakes are only flagged, not stopped.** The split warning comes from the pilot, so
+  `study.check(pilot=False)` skips it, and an evaluator that reads the right split on development
+  rungs but other data at confirm passes it. The near-duplicate warning sees case and
+  whitespace only; paraphrases, punctuation, and copies with different ids get through, so give
+  copies one `cluster_key`. `held_out_used_once` sees only ledgers under its directory, allows the
+  same spec in a new directory, and misses a held-out split with one item changed or a new name.
 - **No magic file tracking.** Hash what your evaluator imports. The spec hash cannot see a notebook,
   a config file, or a module you forgot.
 - **The ledger stores `info`.** Do not put secrets or restricted data in `EvaluationResult.info`; it

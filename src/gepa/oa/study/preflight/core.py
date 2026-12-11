@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -71,6 +72,64 @@ def split_keys(split: Split) -> list[str]:
                 continue
         keys.append(repr(item))
     return keys
+
+
+def _loose(key: str) -> str:
+    """Return a key with case and whitespace ignored, counting escaped newlines and tabs as whitespace."""
+    for escape in ("\\n", "\\r", "\\t"):
+        key = key.replace(escape, " ")
+    return " ".join(key.casefold().split())
+
+
+def near_duplicates(dev: Split, held_out: Split) -> list[str]:
+    """Return held-out keys that differ from a development key only in case or whitespace."""
+    exact = set(split_keys(dev))
+    loose = {_loose(key) for key in exact}
+    return [key for key in split_keys(held_out) if key not in exact and _loose(key) in loose]
+
+
+def _opened_by(ledger: Path, fingerprint: str) -> str | None:
+    """Return the spec hash of a ledger that opened a held-out split with this fingerprint, if it did."""
+    spec_hash = None
+    for line in ledger.read_text(encoding="utf-8").splitlines():
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(record, dict) or not isinstance(record.get("payload"), dict):
+            continue
+        payload = record["payload"]
+        if record.get("event") == "registration":
+            spec_hash = payload.get("spec_hash")
+        if record.get("event") == "sealed_open" and payload.get("fingerprint") == fingerprint:
+            return str(spec_hash)
+    return None
+
+
+def held_out_used_once(runs: str | Path) -> PreflightCheck:
+    """Fail at the confirm rung when a different spec already opened this held-out split in a ledger under ``runs``."""
+    root = Path(runs)
+
+    def check(candidate: Any, context: RunContext) -> CheckResult:
+        """Return whether any other spec's ledger under the directory opened the same held-out split."""
+        del candidate
+        study: Study | None = context.study
+        if study is None:
+            return CheckResult(False, "held-out check has no study context")
+        if context.rung.role != "confirm":
+            return CheckResult(True, "checked at the confirm rung")
+        current = study.spec_hash()
+        for ledger in sorted(root.rglob("ledger.jsonl")):
+            opener = _opened_by(ledger, study.splits.held_out.fingerprint)
+            if opener is not None and opener != current:
+                return CheckResult(
+                    False,
+                    f"{ledger.parent} already opened this held-out split under spec {opener[:12]}; a held-out split "
+                    "answers one question once. Use fresh held-out items, or a different directory for a different question",
+                )
+        return CheckResult(True, f"no other spec opened this held-out split under {root}")
+
+    return PreflightCheck("core: held-out split used once", FingerprintedCheck(check, {"runs": str(root)}))
 
 
 def split_disjointness(candidate: Any, context: RunContext) -> CheckResult:

@@ -84,7 +84,11 @@ def mask_matches_arm(candidate: dict[str, Any], context: RunContext) -> CheckRes
 
 
 def checks(*extra: PreflightCheck) -> tuple[PreflightCheck, ...]:
-    """Return split isolation, no training leak, every harness file unchanged, and any extra checks."""
+    """Return split isolation, no training leak, every harness file unchanged, and any extra checks.
+
+    Pass ``held_out_used_once(directory)`` as an extra to refuse a second spec, such as a looser claim,
+    that opens this held-out split in any run directory under ``directory``.
+    """
     return (
         split_disjointness_check(),
         PreflightCheck("my: no training leak", no_training_leak),
