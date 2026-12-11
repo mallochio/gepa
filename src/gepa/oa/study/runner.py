@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from gepa.oa.study.checks import budget_stop, power_stop, previous_run, run_preflight
-from gepa.oa.study.extension import extend_target, last_gate_payload, run_seeds
+from gepa.oa.study.extension import extend_target, run_seeds
+from gepa.oa.study.gate_ledger import last_gate_payload, terminal_gate
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.item_scores import run_problem
 from gepa.oa.study.ledger import Ledger
@@ -199,27 +200,6 @@ def _rung_gated(ledger: Ledger, rung: Rung) -> bool:
     return not (payload.get("action") == "extend" and rung.cap > rung.seeds)
 
 
-def _gated_result(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
-    """Re-record a terminal gate's verdict after a crash before the verdict append."""
-    for record in reversed(ledger.events("gate")):
-        payload = record.get("payload", {})
-        if payload.get("rung") != rung.label:
-            continue
-        verdicts = {
-            "confirm": Verdict.CONFIRMED,
-            "refute": Verdict.REFUTED,
-            "inconclusive": Verdict.INCONCLUSIVE,
-            "kill": Verdict.KILLED,
-            "unaffordable": Verdict.UNAFFORDABLE,
-            "unpromising": Verdict.UNPROMISING,
-        }
-        verdict = verdicts.get(str(payload.get("action")))
-        if verdict is None:
-            return None
-        return record_verdict(study, ledger, verdict, str(payload.get("reason", "")))
-    return None
-
-
 def _prepare_rung(study: Study, ledger: Ledger, rung: Rung, arms: tuple[Arm, ...]) -> StudyResult | None:
     """Run preflights, budget and power stops, and the sealed split for one rung."""
     for arm in arms:
@@ -243,7 +223,8 @@ def _run_rung(
 ) -> StudyResult | None:
     """Run one rung's seeds, extension, and gate."""
     if _rung_gated(ledger, rung):
-        return _gated_result(study, ledger, rung)
+        gate = terminal_gate(ledger, rung)
+        return record_verdict(study, ledger, *gate) if gate is not None else None
     ready = _prepare_rung(study, ledger, rung, arms)
     if ready is not None:
         return ready

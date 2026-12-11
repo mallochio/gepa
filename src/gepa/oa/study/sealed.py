@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from gepa.oa.study.gate_ledger import terminal_gate
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.registration import ensure_registration, open_ledger
 from gepa.oa.study.spec import Study
@@ -11,10 +12,10 @@ from gepa.oa.study.verdict import StudyResult, record_verdict
 
 
 def open_confirm_split(study: Study, results_dir: str | Path) -> StudyResult | None:
-    """Open the confirm split once; a repeat before a verdict makes the study inadmissible.
+    """Open the confirm split once; a repeat in an unfinished study is inadmissible.
 
-    A different registration raises ``SpecChangedError``. An existing verdict
-    raises ``ValueError``. Both refusals leave the ledger untouched.
+    A different registration raises ``SpecChangedError``. A verdict or terminal
+    gate raises ``ValueError``. Both refusals leave the ledger untouched.
     """
     path = Path(results_dir)
     path.mkdir(parents=True, exist_ok=True)
@@ -29,6 +30,8 @@ def open_confirm_split(study: Study, results_dir: str | Path) -> StudyResult | N
             return registration
     if finished:
         raise ValueError(f"Cannot open the confirm split in {path}: the ledger already has a verdict.")
+    if any(terminal_gate(ledger, rung) is not None for rung in study.ladder.rungs):
+        raise ValueError(f"Cannot open the confirm split in {path}: a terminal gate already decided the study.")
     if ledger.sealed_open_count() > 0:
         return record_verdict(study, ledger, Verdict.INADMISSIBLE, "confirm split opened twice")
     ledger.append(

@@ -536,8 +536,8 @@ alongside the number.
 
 The held-out split is opened at the start of the confirm rung, before its runs. If the confirm rung
 crashes, the split is already recorded as opened and the study is inadmissible. A new confirmatory
-study needs fresh held-out data. A study killed at a screen never opened it. Once the ledger holds
-a verdict, `open_confirm_split` raises `ValueError` and writes nothing.
+study needs fresh held-out data. A study killed at a screen never opened it. On a verified ledger,
+`open_confirm_split` raises `ValueError` and writes nothing after a verdict or a terminal gate.
 
 ## `study.check()` line by line
 

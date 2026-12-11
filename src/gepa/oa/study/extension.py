@@ -5,21 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from gepa.oa.study.gate_ledger import last_gate_payload
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.spec import Arm
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.verdict import StudyResult
 
 RunOne = Callable[[Arm, int], StudyResult | None]
-
-
-def last_gate_payload(ledger: Ledger, rung: Rung) -> dict[str, Any] | None:
-    """Return the latest gate record for one rung, if it has one."""
-    for record in reversed(ledger.events("gate")):
-        payload = record.get("payload", {})
-        if payload.get("rung") == rung.label:
-            return payload
-    return None
 
 
 def run_seeds(arms: tuple[Arm, ...], target: int, run_one: RunOne, *, first_seed: int = 0) -> StudyResult | None:

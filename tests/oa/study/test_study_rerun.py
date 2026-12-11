@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from _confirm_helpers import GuardDropEvaluator, InterruptingEvaluator, make_effect, make_study
 
-from gepa.oa.study import Ledger, SpecChangedError, Study, Verdict, open_confirm_split, run_study
+from gepa.oa.study import Ledger, SpecChangedError, Study, StudyResult, Verdict, open_confirm_split, run_study
 
 
 def _other_claim(study: Study) -> Study:
@@ -20,8 +20,8 @@ def _other_seed_count(study: Study) -> Study:
     return replace(study, ladder=replace(study.ladder, rungs=rungs))
 
 
-def _finished(study: Study, run_dir: Path) -> None:
-    run_study(study, run_dir)
+def _finished(study: Study, run_dir: Path) -> StudyResult:
+    return run_study(study, run_dir)
 
 
 def _interrupted(study: Study, run_dir: Path) -> None:
@@ -33,12 +33,13 @@ def _interrupted(study: Study, run_dir: Path) -> None:
     evaluator.interrupt_after = None
 
 
-def _gated_without_verdict(study: Study, run_dir: Path) -> None:
-    run_study(study, run_dir)
-    ledger_file = run_dir / "ledger.jsonl"
+def _gated_without_verdict(study: Study, run_dir: Path) -> StudyResult:
+    result = run_study(study, run_dir)
+    ledger_file = result.ledger_path
     lines = ledger_file.read_text(encoding="utf-8").splitlines(keepends=True)
     ledger_file.write_text("".join(lines[:-1]), encoding="utf-8")
     assert Ledger.open(ledger_file).entries[-1]["event"] == "gate"
+    return result
 
 
 @pytest.mark.parametrize("change", [_other_claim, _other_seed_count])
@@ -76,18 +77,42 @@ def test_opening_the_confirm_split_with_a_changed_spec_is_refused(tmp_path: Path
     assert run_study(study, tmp_path).verdict is first.verdict
 
 
+@pytest.mark.parametrize(
+    ("state", "message"), [(_finished, "already has a verdict"), (_gated_without_verdict, "terminal gate")]
+)
 @pytest.mark.parametrize(("verdict", "openings"), [(Verdict.CONFIRMED, 1), (Verdict.KILLED, 0)])
-def test_opening_the_confirm_split_after_a_verdict_is_refused(tmp_path: Path, verdict: Verdict, openings: int) -> None:
+def test_opening_the_confirm_split_after_a_decision_is_refused(
+    tmp_path: Path, state, message, verdict, openings
+) -> None:
     evaluator = GuardDropEvaluator(make_effect()) if verdict is Verdict.KILLED else None
     study = make_study(evaluator=evaluator)
-    first = run_study(study, tmp_path)
+    first = state(study, tmp_path)
     assert first.verdict is verdict
     ledger_file = first.ledger_path
     assert Ledger.open(ledger_file).sealed_open_count() == openings
     stored = ledger_file.read_bytes()
 
-    with pytest.raises(ValueError, match=r"Cannot open the confirm split.*already has a verdict"):
+    with pytest.raises(ValueError, match=message):
         open_confirm_split(study, tmp_path)
 
     assert ledger_file.read_bytes() == stored
     assert run_study(study, tmp_path) == first
+    assert Ledger.open(ledger_file).has("verdict")
+
+
+def test_opening_the_confirm_split_twice_after_promotion_is_inadmissible(tmp_path: Path) -> None:
+    evaluator = InterruptingEvaluator(make_effect())
+    study = make_study(evaluator=evaluator)
+    assert open_confirm_split(study, tmp_path) is None
+    evaluator.interrupt_after = 2 * study.ladder.rungs[0].seeds
+    with pytest.raises(KeyboardInterrupt):
+        run_study(study, tmp_path)
+    ledger = Ledger.open(tmp_path / "ledger.jsonl")
+    gate = ledger.last("gate")
+    assert gate is not None and gate["payload"]["action"] == "promote"
+    assert not ledger.has("verdict")
+
+    result = open_confirm_split(study, tmp_path)
+
+    assert result is not None and result.verdict is Verdict.INADMISSIBLE
+    assert result.reason == "confirm split opened twice"
