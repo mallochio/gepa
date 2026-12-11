@@ -15,6 +15,7 @@ inconclusive verdict.
 The main public pieces are:
 
 * :mod:`gepa.oa.study.spec` — frozen study specs, arms, splits, and hashing.
+* :mod:`gepa.oa.study.ladders` — named screen, scale, and confirm rungs for a ladder.
 * :mod:`gepa.oa.study.search` — a search treatment that hands a winner to the ladder.
 * :mod:`gepa.oa.study.runner` — preflight, rung, gate, resume, search, and verdict flow.
 * :mod:`gepa.oa.study.study_check` — the dry-run report behind ``Study.check()``.
@@ -41,6 +42,7 @@ from gepa.oa.study.gates import (
     decide_gate,
     expected_effect,
 )
+from gepa.oa.study.ladders import RungStep, confirm, ladder, scale, screen
 from gepa.oa.study.ledger import Ledger, LedgerIntegrityError
 from gepa.oa.study.preflight import CheckResult, PreflightCheck, split_disjointness_check
 from gepa.oa.study.runner import StudyResult, run_study
@@ -100,6 +102,7 @@ __all__ = [
     "GateDecision",
     "PairedSample",
     "Rung",
+    "RungStep",
     "SyntheticEffect",
     "SyntheticEvaluator",
     "GrowthPower",
@@ -119,5 +122,9 @@ __all__ = [
     "open_confirm_split",
     "register_study",
     "run_study",
+    "confirm",
+    "ladder",
+    "scale",
+    "screen",
     "split_disjointness_check",
 ]
