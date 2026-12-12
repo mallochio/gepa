@@ -72,6 +72,7 @@ class Campaign:
         """Bind the campaign to its directory; the record is created on first use."""
         self.root = Path(root)
         self.path = self.root / CAMPAIGN_FILE
+        self._open: Ledger | None = None
 
     @classmethod
     def around(cls, run_dir: Path) -> Campaign | None:
@@ -101,16 +102,29 @@ class Campaign:
 
     @contextmanager
     def _record(self) -> Iterator[Ledger]:
-        """Yield the verified campaign record, locked against other studies in the same campaign."""
+        """Yield the verified campaign record, locked against other studies; reentrant for the holder."""
+        if self._open is not None:
+            yield self._open
+            return
         self.root.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as handle:
             _lock(handle)
-            yield _verified(self.path)
+            self._open = _verified(self.path)
+            try:
+                yield self._open
+            finally:
+                self._open = None
 
     def verify(self) -> None:
         """Check the record now, so a damaged one stops a run before it writes anything to its study."""
         with self._record():
             pass
+
+    def _note_write(self, run: str, record: dict[str, Any]) -> None:
+        """Record the hash of a held-out run or a verdict as the study's ledger writes it."""
+        if _recorded(record):
+            with self._record() as campaign:
+                campaign.append("record", {"run": run, "event": record["event"], "head": record["hash"]})
 
     def gate(
         self, study: Study, ledger: Ledger, open_split: Callable[[], StudyResult | None] = lambda: None
@@ -119,12 +133,14 @@ class Campaign:
         with self._record() as record:
             run = ledger.path.parent.resolve().relative_to(self.root.resolve()).as_posix()
             digest = _content_digest(study.splits.held_out)
+            ledger.on_write = lambda written: self._note_write(run, written)
             if not any(entry["payload"].get("run") == run for entry in record.events("study")):
                 record.append("study", {"run": run, "name": study.name, "spec_hash": study.spec_hash()})
             problem = _problem(record, run, digest, ledger)
             if problem is not None:
                 record.append("refused", {"run": run, "reason": problem})
                 return record_verdict(study, ledger, Verdict.INADMISSIBLE, problem)
+            _record_writes(record, run, ledger)
             if ledger.sealed_open_count() == 0 and not any(
                 entry["payload"]["run"] == run for entry in record.events("opening_started")
             ):
@@ -144,6 +160,14 @@ def _problem(record: Ledger, run: str, digest: str, ledger: Ledger) -> str | Non
                 f"the ledger no longer holds the held-out opening the campaign recorded ({opening['head'][:12]}); "
                 "it was cut back, deleted, or replaced"
             )
+    for entry in record.events("record"):
+        written = entry["payload"]
+        if written["run"] == run and written["head"] not in held:
+            kind = "verdict" if written["event"] == "verdict" else "held-out run"
+            return (
+                f"the ledger no longer holds a {kind} the campaign recorded ({written['head'][:12]}); "
+                "it was cut back, deleted, or replaced"
+            )
     for entry in record.events("opening") + record.events("opening_started"):
         opening = entry["payload"]
         if opening["run"] != run and opening["held_out"] == digest:
@@ -152,6 +176,19 @@ def _problem(record: Ledger, run: str, digest: str, ledger: Ledger) -> str | Non
                 "one question once. Use fresh held-out items"
             )
     return None
+
+
+def _recorded(entry: dict[str, Any]) -> bool:
+    """Return whether a ledger record is a held-out run or a verdict, the writes the campaign records."""
+    return entry["event"] == "verdict" or (entry["event"] == "run" and entry["payload"].get("split") == "held-out")
+
+
+def _record_writes(record: Ledger, run: str, ledger: Ledger) -> None:
+    """Record each held-out run and verdict the ledger holds that the campaign has not recorded yet."""
+    known = {entry["payload"]["head"] for entry in record.events("record") if entry["payload"]["run"] == run}
+    for entry in ledger.entries:
+        if _recorded(entry) and entry["hash"] not in known:
+            record.append("record", {"run": run, "event": entry["event"], "head": entry["hash"]})
 
 
 def _record_openings(record: Ledger, run: str, digest: str, ledger: Ledger) -> None:

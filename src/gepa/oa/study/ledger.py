@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from collections.abc import Callable
 from dataclasses import asdict, is_dataclass
 from enum import Enum
 from pathlib import Path
@@ -48,6 +49,7 @@ class Ledger:
         """Bind the ledger to an open path and its verified records."""
         self.path = path
         self.entries = entries
+        self.on_write: Callable[[dict[str, Any]], None] | None = None
 
     @classmethod
     def open(cls, path: str | Path) -> Ledger:
@@ -99,6 +101,8 @@ class Ledger:
         record["hash"] = _record_hash(record)
         self._store(record)
         self.entries.append(record)
+        if self.on_write is not None:
+            self.on_write(record)
         return record
 
     def _store(self, record: dict[str, Any]) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import random
 import statistics
 from dataclasses import replace
@@ -11,6 +12,7 @@ from unittest.mock import patch
 import pytest
 
 from gepa.oa.study import Arm, Claim, Ledger, RunContext, Split, Splits, Study, Verdict, run_study
+from gepa.oa.study.campaign import Campaign
 from gepa.oa.study.ledger import LedgerIntegrityError
 
 DEV = tuple(f"d{index}" for index in range(120))
@@ -112,3 +114,75 @@ def test_a_campaign_refuses_a_second_study_when_the_first_was_cut_off_at_its_ope
     assert refused.verdict is Verdict.INADMISSIBLE
     assert "already opened these held-out items" in refused.reason
     assert calls == []
+
+
+def _is_held_out_run(record: dict) -> bool:
+    return record["event"] == "run" and record["payload"].get("split") == "held-out"
+
+
+def _interruptible(state: dict[str, int | None]):
+    def evaluator(candidate: float, context: RunContext) -> dict[str, float]:
+        if context.split.name == "held-out":
+            state["held_out"] += 1
+            if state["held_out"] == state["interrupt_at"]:
+                raise KeyboardInterrupt
+        return _honest(candidate, context)
+
+    return evaluator
+
+
+@pytest.mark.parametrize("damage", ["records", "verdict"])
+def test_a_campaign_refuses_a_cut_after_the_opening_before_any_evaluation(tmp_path: Path, damage: str) -> None:
+    calls: list[int] = []
+    study = _study(_counting(calls))
+    ledger_file = run_study(study, campaign=tmp_path).ledger_path
+    lines = ledger_file.read_text(encoding="utf-8").splitlines(keepends=True)
+    records = [json.loads(line) for line in lines]
+    assert records[-1]["event"] == "verdict"
+    if damage == "records":
+        kept = lines[: next(index for index, record in enumerate(records) if _is_held_out_run(record))]
+    else:
+        kept = lines[:-1]
+    ledger_file.write_text("".join(kept), encoding="utf-8")
+    assert Ledger.open(ledger_file).sealed_open_count() == 1
+    calls.clear()
+
+    refused = run_study(study, campaign=tmp_path)
+    assert refused.verdict is Verdict.INADMISSIBLE
+    assert "no longer holds" in refused.reason
+    assert calls == []
+
+
+def test_a_campaign_resumes_an_interrupt_partway_through_the_held_out_runs(tmp_path: Path) -> None:
+    clean = run_study(_study(_interruptible({"held_out": 0, "interrupt_at": None})), tmp_path / "clean")
+    state: dict[str, int | None] = {"held_out": 0, "interrupt_at": 3}
+    study = _study(_interruptible(state))
+    with pytest.raises(KeyboardInterrupt):
+        run_study(study, campaign=tmp_path / "campaign")
+    state["interrupt_at"] = None
+    resumed = run_study(study, campaign=tmp_path / "campaign")
+    assert (resumed.verdict, resumed.reason) == (clean.verdict, clean.reason)
+    assert resumed.ledger_path.read_bytes() == clean.ledger_path.read_bytes()
+
+
+def test_a_campaign_resumes_a_crash_between_a_held_out_write_and_its_record(tmp_path: Path) -> None:
+    clean = run_study(_study(_honest), tmp_path / "clean")
+    study = _study(_honest)
+    note = Campaign._note_write
+    writes: list[int] = []
+
+    def crash_before_the_third_record(self: Campaign, run: str, record: dict) -> None:
+        if _is_held_out_run(record):
+            writes.append(1)
+            if len(writes) == 3:
+                raise KeyboardInterrupt
+        note(self, run, record)
+
+    with patch.object(Campaign, "_note_write", crash_before_the_third_record), pytest.raises(KeyboardInterrupt):
+        run_study(study, campaign=tmp_path / "campaign")
+    resumed = run_study(study, campaign=tmp_path / "campaign")
+    assert (resumed.verdict, resumed.reason) == (clean.verdict, clean.reason)
+    assert resumed.ledger_path.read_bytes() == clean.ledger_path.read_bytes()
+    held_out = [record for record in Ledger.open(resumed.ledger_path).events("run") if _is_held_out_run(record)]
+    recorded = Ledger.open(tmp_path / "campaign" / "campaign.jsonl").events("record")
+    assert len([entry for entry in recorded if entry["payload"]["event"] == "run"]) == len(held_out)
