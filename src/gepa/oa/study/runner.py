@@ -13,6 +13,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from gepa.oa.study.campaign import Campaign
 from gepa.oa.study.checks import budget_stop, power_stop, previous_run, run_preflight
 from gepa.oa.study.extension import extend_target, run_seeds
 from gepa.oa.study.gate_ledger import last_gate_payload, terminal_gate
@@ -200,7 +201,9 @@ def _rung_gated(ledger: Ledger, rung: Rung) -> bool:
     return not (payload.get("action") == "extend" and rung.cap > rung.seeds)
 
 
-def _prepare_rung(study: Study, ledger: Ledger, rung: Rung, arms: tuple[Arm, ...]) -> StudyResult | None:
+def _prepare_rung(
+    study: Study, ledger: Ledger, rung: Rung, arms: tuple[Arm, ...], campaign: Campaign | None
+) -> StudyResult | None:
     """Run preflights, budget and power stops, and the sealed split for one rung."""
     for arm in arms:
         preflight = run_preflight(study, ledger, rung, arm)
@@ -210,7 +213,9 @@ def _prepare_rung(study: Study, ledger: Ledger, rung: Rung, arms: tuple[Arm, ...
         outcome = stop(study, ledger, rung)
         if outcome is not None:
             return outcome
-    return _sealed_split(study, ledger, rung)
+    if campaign is None or rung.role != "confirm":
+        return _sealed_split(study, ledger, rung)
+    return campaign.gate(study, ledger, lambda: _sealed_split(study, ledger, rung))
 
 
 def _run_rung(
@@ -220,12 +225,13 @@ def _run_rung(
     rung_index: int,
     arms: tuple[Arm, ...],
     existing_runs: dict[str, dict[str, Any]],
+    campaign: Campaign | None,
 ) -> StudyResult | None:
     """Run one rung's seeds, extension, and gate."""
     if _rung_gated(ledger, rung):
         gate = terminal_gate(ledger, rung)
         return record_verdict(study, ledger, *gate) if gate is not None else None
-    ready = _prepare_rung(study, ledger, rung, arms)
+    ready = _prepare_rung(study, ledger, rung, arms, campaign)
     if ready is not None:
         return ready
 
@@ -244,24 +250,27 @@ def _run_rung(
         target = next_target
 
 
-def run_study(study: Study, run_dir: str | Path) -> StudyResult:
-    """Run or resume a study and return its ledger verdict; a directory registered to another spec raises."""
-    path = Path(run_dir)
+def run_study(study: Study, run_dir: str | Path | None = None, *, campaign: str | Path | None = None) -> StudyResult:
+    """Run or resume a study and return its verdict; ``campaign=`` runs it in that campaign's directory for the spec."""
+    path, joined = Campaign.locate(study, run_dir, campaign)
     path.mkdir(parents=True, exist_ok=True)
     ledger, error = open_ledger(path / "ledger.jsonl")
     if ledger is None:
         assert error is not None
         return error
-    return run_on_ledger(study, ledger, path)
+    return run_on_ledger(study, ledger, path, joined)
 
 
-def run_on_ledger(study: Study, ledger: Ledger, path: Path) -> StudyResult:
+def run_on_ledger(study: Study, ledger: Ledger, path: Path, campaign: Campaign | None = None) -> StudyResult:
     """Run or resume a study on an open ledger; ``path`` is where a search treatment keeps its files."""
     registration = ensure_registration(study, ledger)
     if registration is not None:
         return registration
     if ledger.last("verdict") is not None:
         return result_from_ledger(ledger)
+    refused = campaign.gate(study, ledger) if campaign is not None else None
+    if refused is not None:
+        return refused
     existing_runs = ledger.run_records()
     crash = _previous_crash(study, ledger, existing_runs)
     if crash is not None:
@@ -273,7 +282,7 @@ def run_on_ledger(study: Study, ledger: Ledger, path: Path) -> StudyResult:
         return record_verdict(study, ledger, Verdict.INADMISSIBLE, "search produced no treatment arm")
     arms = (study.baseline, treatment)
     for rung_index, rung in enumerate(study.ladder.rungs):
-        outcome = _run_rung(study, ledger, rung, rung_index, arms, existing_runs)
+        outcome = _run_rung(study, ledger, rung, rung_index, arms, existing_runs, campaign)
         if outcome is not None:
             return outcome
     return record_verdict(study, ledger, Verdict.INCONCLUSIVE, "ladder ended without a terminal rung")
