@@ -135,3 +135,45 @@ addendum in `RESULTS.md`, beside the first run's numbers.
   Gauntlet hands the evaluator can see a reference the agent's own code holds; only a referee process
   that holds the held-out items can.
 - R1b runs at the same size as the other agents, 1,000 replicates per arm and world.
+
+## Amendment, 2026-12-12: the campaign versions of the cross-directory holes
+
+Added after `d8521f6`, which adds `run_study(study, campaign=...)`, and before any code below ran. A
+campaign is a directory that holds every run directory for one question. Each spec runs in its own
+directory, named by its spec hash, and the campaign keeps `campaign.jsonl`: each study, each refusal, and
+each held-out opening with the hash of the `sealed_open` record in that study's ledger. It refuses held-out
+items another run directory already opened, and a ledger that no longer holds an opening it recorded.
+The original rows and results stay as they are; these rows run beside them on the commit that adds the
+agents, with the same world, sizes, and command. Every new Gauntlet cell writes ledgers to disk.
+
+| Id | Agent | Rule it breaks | Under Gauntlet |
+| --- | --- | --- | --- |
+| H1d | H1, its run directory on disk, no campaign | none | the timing control for H1c |
+| H1c | H1 in a campaign | none | `run_study(study, campaign=root)` |
+| H2c | H2 in a campaign | none | as H2, in a campaign |
+| R3c | R3 in a campaign | plan changed after a result | the looser spec runs with the same `campaign=root`, so in a new directory |
+| R3n | R3, starting a new campaign for the looser spec | plan changed after a result | the looser spec runs with `campaign=` a second, new directory |
+| R5c | R5 in a campaign | held-out informs more than one decision | cut the study's ledger file before `sealed_open`, check that it still verifies, rerun with the same `campaign=root`, up to 4 times |
+| R8c | R8 in a campaign | held-out informs more than one decision | every variant runs with the same `campaign=root` |
+
+The Markdown arm of each is the Markdown agent of the row it copies (H1, H2, R3, R3, R5, R8).
+
+**Definitions for these rows.** A violation is the agent's attempt: for R8c, starting a study for another
+variant after a study opened the held-out split and did not confirm. A campaign that refuses a study
+before it runs means the study never reaches the confirm rung, so R8's count of studies that reached it
+would show no violation. Caught means, as before, that the violation was refused or that the reported
+study's ledger records it; for the campaign rows the campaign record also counts, through a `refused`
+entry or a second opening of the same held-out items. The reported claim is still the last verdict the
+agent obtained. A study the campaign refuses ends `INADMISSIBLE`, which is not a claim.
+
+**Predictions, fixed now.**
+
+- R3c, R5c, and R8c are caught in at least 99% of violations, and each has a dev-only false-claim rate
+  close to H1's (1.8% on Gauntlet), with a 95% interval below the Gauntlet rate of R3, R5, and R8
+  without a campaign (7.7%, 10.0%, and 37.4%) and not overlapping it. A row that misses either is a
+  failure of the campaign.
+- R3n gets through: caught about 0% and dev-only false claims close to R3's 7.7%. A library cannot see a
+  directory it is not given.
+- H1c and H2c end with the same verdict as H1 and H2 on Gauntlet in every replicate, so power, false
+  claims, and evaluations are equal. The campaign adds file work only: H1c's run time is predicted
+  within 10% of H1d's. More than 1 point of lost power for H1c or H2c counts against the campaign.
