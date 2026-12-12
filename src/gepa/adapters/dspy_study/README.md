@@ -5,8 +5,8 @@ program and metric stay fixed. Each arm is a DSPy optimizer, or the uncompiled
 program as a baseline. The core ladder, preflight, ledger, and check are
 unchanged. The verdict counts both seeds and the choice of evaluation items.
 
-Install DSPy separately. GEPA's `dspy` extra deliberately installs nothing, so
-the package stays importable on a core-only install:
+Install DSPy separately. Importing `gepa.adapters.dspy_study` needs DSPy; `import gepa`
+does not, and GEPA's `dspy` extra installs nothing:
 
 ```bash
 pip install "dspy==3.5.0"
@@ -14,20 +14,39 @@ pip install "dspy==3.5.0"
 
 ## The smallest study fits on one screen
 
+This runs as pasted on CPU. The stub LM answers from each sentence's sentiment word, so
+replace it with `dspy.LM(...)` for a real model.
+
 ```python
 import dspy
+from dspy.utils.dummies import DummyLM
+
 from gepa.adapters.dspy_study import Split, Splits, Study, run_study
 
-metric = lambda gold, pred: gold.sentiment == pred.sentiment
+
+def examples(prefix, count):
+    items = []
+    for index in range(count):
+        sentiment = "positive" if index % 2 == 0 else "negative"
+        word = "good" if sentiment == "positive" else "bad"
+        items.append(dspy.Example(sentence=f"{prefix} {word} {index}", sentiment=sentiment).with_inputs("sentence"))
+    return items
+
+
+def metric(gold, pred, trace=None):
+    return gold.sentiment == pred.sentiment
+
+
+dspy.configure(lm=DummyLM({"good": {"sentiment": "positive"}, "bad": {"sentiment": "negative"}}))
 
 study = Study(
     name="sentiment-fewshot",
-    hypothesis="BootstrapFewShot beats the uncompiled program on sentiment accuracy.",
+    hypothesis="BootstrapFewShot raises sentiment accuracy; the study is built to detect a gain of 5 points.",
     program=dspy.Predict("sentence -> sentiment"),
     metric=metric,
-    train=train,
-    splits=Splits(dev=Split("dev", dev), held_out=Split("held-out", test)),
-    treatment=dspy.BootstrapFewShot(metric=metric),
+    train=examples("train", 12),
+    splits=Splits(dev=Split("dev", examples("dev", 120)), held_out=Split("held-out", examples("held-out", 120))),
+    treatment=dspy.BootstrapFewShot(metric=metric, max_bootstrapped_demos=2),
 )
 print(run_study(study, "runs/sentiment-fewshot").summary)
 ```
@@ -36,7 +55,8 @@ The same plan as prose:
 
 ```text
 Does BootstrapFewShot beat the uncompiled program?
-Claim: at least 5 points more exact-match sentiment accuracy, paired by seed.
+Hypothesis: BootstrapFewShot raises exact-match sentiment accuracy; the study is built to detect a gain of 5 points.
+Plan: sized for 5 points, paired by seed. A positive lower bound can confirm a smaller gain than that.
 Data: a training set, a development split, and a held-out split with no overlap.
 Ladder: compile on 1/3, then 2/3, then all training examples; 6 seeds at each rung.
 Stop early if the development interval says the effect is too small.
@@ -44,9 +64,15 @@ Confirm once on held-out. Budget: model calls, charged as they are spent.
 ```
 
 The code is shorter than the prose and `study.check()` prints the ladder, power
-arithmetic, split sizes, pilot metrics, and the reachable verdicts. Configure the
-task LM and the DSPy adapter with `dspy.configure` before building the Study;
-both are part of the registered spec.
+arithmetic, split sizes, pilot metrics, and the reachable verdicts. Pass
+`campaign="runs"` instead of a run directory to keep every try at this question in one
+directory, as the core does. The study captures the task LM and the DSPy adapter that
+are configured when you build it, and every call runs with those two, even if the global
+configuration changes later. The LM's model and settings and the adapter's class are part
+of the spec hash; its endpoint and API key are not.
+
+`examples/dspy_study/offline.py` is this study as a file, launched the same way as
+`examples/study/template.py`: `--check` prints the plan, and `--campaign DIR` runs it.
 
 A study can also say why it exists and who it speaks for. `why` and `population`
 are optional strings on `Study`, and `Arm("name", optimizer, change="...")` says
@@ -79,7 +105,15 @@ usage. The core gate charges the measured total. A `Rung.cost` estimate is still
 used for the dry-run worst case and for a declared budget; measured calls replace
 it after the rung.
 
-The baseline arm is never compiled. Its cost is just the evaluation calls.
+The baseline is uncompiled by default, so its cost is only evaluation calls. Pass `baseline=` an
+optimizer to compare two optimizers; then both arms compile, and both costs include compile calls.
+
+## An item that raises fails the run
+
+If the program or the metric raises on any evaluation item, the run ends with an `INADMISSIBLE`
+verdict whose reason names the split, the item's position, and the exception, for example
+`dev item 2 raised RuntimeError: ...`. The item is never scored as a wrong answer. Running the same
+study again returns that stored verdict; a fixed program or metric is a new spec with its own hash.
 
 ## The verdict counts seeds and items
 
@@ -112,13 +146,16 @@ so you see this before the run. The core guide has
 [the measured rates](https://github.com/mallochio/gepa/blob/study/docs/docs/guides/study.md#right-or-wrong-scores-and-a-baseline-far-from-50).
 
 `study.check()` plans with the number of evaluation items. More seeds cannot make up for too few
-items, and the check says so and says how many items the claim needs:
+items, and the check says so and says how many items the claim needs. The block below is the
+output for `Claim(smallest_effect=0.1, expected_seed_sd=0.06)` with 12 training examples and
+24 development and 24 held-out items. `expected_seed_sd=0.06` is the seed-to-seed spread the
+plan assumes; a DSPy study's default is 0.03, and a different spread changes every count below.
 
 ```text
     the confirm test counts seeds and the choice of its 24 held-out items; expected_item_sd 0.5 (assumed: a 0-or-1 score that changes on about a quarter of the items; set Claim(expected_item_sd=...))
     whole ladder at 6 seeds: about 10% power (600 simulated studies); no seed count up to 64 reaches the target
     the evaluation sets are too small: with 24 development and 24 held-out items, more seeds cannot reach 80% power, because the choice of 24 items alone leaves about +/-0.21 around the effect (smallest_effect is 0.1)
-    this claim needs about 394 held-out items and as many development items; with 394 of each it needs 9 seeds per rung for 80%
+    this claim needs about 394 held-out items and as many development items; with 394 of each it needs 11 seeds per rung for 80%
     add evaluation items, or raise smallest_effect
 ```
 
@@ -138,8 +175,9 @@ rungs are not independent draws.
 
 ## Comparing two optimizers
 
-Set both sides explicitly. The names default to the optimizer class, and `Arm`
-lets you name two instances of the same class:
+Set both sides explicitly. An arm's name defaults to a short alias: `BootstrapFewShot` is
+`fewshot`, `MIPROv2` is `mipro`, `GEPA` is `gepa`, and `BootstrapFinetune` is `finetune`. Any other
+optimizer uses its lowercased class name. `Arm` lets you name two instances of the same class:
 
 ```python
 study = Study(
@@ -158,8 +196,8 @@ optimizer copy, so the arms score with the same metric.
 `examples/dspy_study/sentiment/study.py` runs the SST-2 classification tutorial
 program on a free, local Qwen2.5-0.5B-Instruct model. The treatment is
 `BootstrapFewShot`; the baseline is uncompiled. See
-`examples/dspy_study/sentiment/README.md` for the two setup commands and the
-one-command rerun.
+`examples/dspy_study/sentiment/README.md` for the setup commands and the
+`--check` and `--campaign` runs.
 
 ## Limits
 

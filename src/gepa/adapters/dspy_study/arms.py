@@ -6,14 +6,13 @@ import copy
 import inspect
 import math
 import random
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, is_dataclass
 from enum import Enum
 from typing import Any
 
 import dspy
-from dspy.evaluate import Evaluate
 
 from gepa.oa.study.fingerprint import callable_fingerprint
 
@@ -184,27 +183,19 @@ def _seeded(seed: int) -> Iterator[None]:
 
 
 def evaluate_items(program: Any, metric: Metric, devset: Sequence[Any]) -> tuple[float, dict[str, float]]:
-    """Score a program with ``dspy.Evaluate`` and return a 0 to 1 fraction and each item's score by item id.
+    """Score a program on every item and return a 0 to 1 fraction and each item's score by its position.
 
-    An item's id is its position in ``devset``, taken from the example DSPy returns beside each score, so a score
-    stays with its item whatever order the results come back in.
+    An exception from the program or the metric on any item fails the evaluation and names the item; it is never
+    scored as a wrong answer. The fraction is rounded to two decimals of a percent, as ``dspy.Evaluate`` reports it.
     """
-    items = list(devset)
-    position = {id(example): index for index, example in enumerate(items)}
-    evaluator = Evaluate(devset=items, metric=metric, num_threads=1, display_progress=False, display_table=False)
-    result = evaluator(program)
-    scores = {str(position.get(id(example), -1)): float(score) for example, _, score in result.results}
-    if len(scores) != len(items) or "-1" in scores:
-        raise ValueError(
-            "dspy.Evaluate did not return one score for each evaluation item; "
-            "the items of a split must be distinct dspy.Example objects"
-        )
-    return float(result.score) / 100.0, scores
-
-
-def evaluate_program(program: Any, metric: Metric, devset: Sequence[Any]) -> float:
-    """Score a program with ``dspy.Evaluate`` and return a 0 to 1 fraction."""
-    return evaluate_items(program, metric, devset)[0]
+    scores: dict[str, float] = {}
+    for index, example in enumerate(devset):
+        try:
+            scores[str(index)] = metric(example, program(**example.inputs()))
+        except Exception as exc:
+            raise RuntimeError(f"item {index} raised {type(exc).__name__}: {exc}") from exc
+    total = sum(scores.values())
+    return round(100 * total / len(scores), 2) / 100.0, scores
 
 
 def program_fingerprint(program: Any) -> dict[str, Any]:
@@ -284,3 +275,9 @@ def runtime_fingerprint() -> dict[str, Any]:
         "lm": "none" if lm is None else stable_config(lm),
         "adapter": None if adapter is None else _class_path(adapter),
     }
+
+
+def call_with_runtime(objects: dict[str, Any], fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Call ``fn`` with DSPy's LM and adapter set to the ones the study captured when it was built."""
+    with dspy.context(**objects):
+        return fn(*args, **kwargs)

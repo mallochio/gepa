@@ -1,8 +1,9 @@
 """Write a Gauntlet study about a DSPy program in a few lines.
 
 The program and metric stay fixed. Each arm is a DSPy optimizer, or the
-uncompiled program as a baseline. ``dspy.Evaluate`` does the scoring. The
-core ladder, claim, check, ledger, and verdict are unchanged.
+uncompiled program as a baseline. The study scores every item itself, and every
+call runs with the LM and adapter configured when the study was built. The core
+ladder, claim, check, ledger, and verdict are unchanged.
 
 Example::
 
@@ -23,12 +24,11 @@ Example::
 
 from gepa.adapters.dspy_study.arms import Arm, Metric, adapt_metric
 from gepa.adapters.dspy_study.study import Study, register_study, run_study
-from gepa.oa.study import Claim, Guard, Ladder, Rung, Split, Splits, StudyCheck, StudyResult, Verdict
+from gepa.oa.study import Claim, Ladder, Rung, Split, Splits, StudyCheck, StudyResult, Verdict
 
 __all__ = [
     "Arm",
     "Claim",
-    "Guard",
     "Ladder",
     "Metric",
     "Rung",

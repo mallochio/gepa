@@ -16,7 +16,6 @@ if importlib.util.find_spec("dspy") is not None:
     from gepa.adapters.dspy_study import (
         Arm,
         Claim,
-        Guard,
         Split,
         Splits,
         Study,
@@ -24,7 +23,7 @@ if importlib.util.find_spec("dspy") is not None:
         adapt_metric,
         run_study,
     )
-    from gepa.oa.study import Ledger
+    from gepa.oa.study import Guard, Ledger
 
 if importlib.util.find_spec("dspy") is None:
     pytest.skip("DSPy is not installed", allow_module_level=True)

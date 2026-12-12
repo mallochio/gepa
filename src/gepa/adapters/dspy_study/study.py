@@ -18,11 +18,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
+import dspy
+
 from gepa.adapters.dspy_study.arms import (
     Arm,
     Metric,
     adapt_metric,
     arm_from,
+    call_with_runtime,
     evaluate_items,
     program_fingerprint,
     runtime_fingerprint,
@@ -223,10 +226,11 @@ class Study:
     why: str = ""
     population: str = ""
     runtime: dict[str, Any] = field(init=False, repr=False, compare=False)
+    runtime_objects: dict[str, Any] = field(init=False, repr=False, compare=False)
     core: CoreStudy = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        """Normalize the arms and metric, build the default ladder, and freeze the core spec."""
+        """Normalize the arms and metric, build the default ladder, and freeze the core spec and its LM and adapter."""
         _validate(self)
         runtime = runtime_fingerprint()
         if runtime["lm"] == "none":
@@ -245,6 +249,7 @@ class Study:
             ("ladder", ladder),
             ("preflight", preflight),
             ("runtime", runtime),
+            ("runtime_objects", {"lm": dspy.settings.lm, "adapter": dspy.settings.adapter}),
         ):
             object.__setattr__(self, name, value)
         object.__setattr__(self, "core", _build_core(self))
@@ -258,7 +263,7 @@ class Study:
 
     def check(self, *, pilot: bool = True) -> StudyCheck:
         """Return the core dry run with a short DSPy plan above it."""
-        report = check_study(self.core, pilot=pilot)
+        report = call_with_runtime(self.runtime_objects, check_study, self.core, pilot=pilot)
         header = [
             "  dspy",
             f"    program   {type(self.program).__name__} with {len(list(self.program.named_predictors()))} predictors",
@@ -280,11 +285,11 @@ class Study:
         return self.core.spec_payload()
 
 
-def run_study(study: Study, run_dir: str | Path) -> StudyResult:
-    """Run or resume a DSPy study and return its ledger verdict."""
+def run_study(study: Study, run_dir: str | Path | None = None, *, campaign: str | Path | None = None) -> StudyResult:
+    """Run or resume a DSPy study in ``run_dir``, or in ``campaign`` for its spec, and return its ledger verdict."""
     if not isinstance(study, Study):
         raise TypeError("run_study expects a gepa.adapters.dspy_study.Study")
-    return run_core_study(study.core, run_dir)
+    return call_with_runtime(study.runtime_objects, run_core_study, study.core, run_dir, campaign=campaign)
 
 
 def register_study(study: Study, run_dir: str | Path) -> str:
