@@ -4,8 +4,8 @@ The sentences are generated, and the stub LM answers from each sentence's sentim
 offline. Copy this file, replace ``examples``, ``metric``, and the LM with your own, and keep ``build_study`` and
 ``main``. Run it with DSPy installed:
 
-    uv run --with dspy==3.5.0 python -m examples.dspy_study.offline --check
-    uv run --with dspy==3.5.0 python -m examples.dspy_study.offline --campaign runs/offline
+    uv run --with dspy==3.5.0 --with-editable . python -m examples.dspy_study.offline --check
+    uv run --with dspy==3.5.0 --with-editable . python -m examples.dspy_study.offline --campaign runs/offline
 """
 
 from __future__ import annotations

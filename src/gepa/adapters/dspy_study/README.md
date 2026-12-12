@@ -72,7 +72,13 @@ configuration changes later. The LM's model and settings and the adapter's class
 of the spec hash; its endpoint and API key are not.
 
 `examples/dspy_study/offline.py` is this study as a file, launched the same way as
-`examples/study/template.py`: `--check` prints the plan, and `--campaign DIR` runs it.
+`examples/study/template.py`. Run it from the repository root with `--with-editable .`, so the
+checkout's `gepa` is imported rather than the released package:
+
+```bash
+uv run --with dspy==3.5.0 --with-editable . python -m examples.dspy_study.offline --check
+uv run --with dspy==3.5.0 --with-editable . python -m examples.dspy_study.offline --campaign runs/offline
+```
 
 A study can also say why it exists and who it speaks for. `why` and `population`
 are optional strings on `Study`, and `Arm("name", optimizer, change="...")` says
@@ -110,10 +116,13 @@ optimizer to compare two optimizers; then both arms compile, and both costs incl
 
 ## An item that raises fails the run
 
-If the program or the metric raises on any evaluation item, the run ends with an `INADMISSIBLE`
-verdict whose reason names the split, the item's position, and the exception, for example
-`dev item 2 raised RuntimeError: ...`. The item is never scored as a wrong answer. Running the same
-study again returns that stored verdict; a fixed program or metric is a new spec with its own hash.
+A study treats an item error in compile or evaluation as a failed run, and code that should tolerate an
+error must handle it inside the metric or the program. The verdict is `INADMISSIBLE`, and its reason names
+the item and the exception: `item 2 raised RuntimeError: ...` in evaluation, or `train item 0 raised ...`
+(or `valset item 0`) in compile, where the position counts from the slice that seed compiled on. The
+crashed row in the ledger names the rung, the seed, and the split. An item is never scored as a wrong
+answer. Running the same study again returns that stored verdict; a fixed program or metric is a new spec
+with its own hash.
 
 ## The verdict counts seeds and items
 

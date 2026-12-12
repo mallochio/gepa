@@ -287,7 +287,7 @@ study = Study(
     claim=Claim(smallest_effect=0.1, expected_seed_sd=0.03),
 )
 print(study.check(pilot=False))
-print(run_study(study, "runs/sentiment-fewshot").summary)
+print(run_study(study, campaign="runs").summary)
 ```
 
 A rung's scale is the number of training examples the optimizer compiles on, and model calls are
@@ -296,6 +296,14 @@ item count:
 
 ```text
     this claim needs about 394 held-out items and as many development items; with 394 of each it needs 4 seeds per rung for 80%
+```
+
+The same study as a file, [`examples/dspy_study/offline.py`](../dspy_study/offline.py), launches the
+way the core template does: check first, then a campaign, then the verdict. From the repository root:
+
+```bash
+uv run --with dspy==3.5.0 --with-editable . python -m examples.dspy_study.offline --check
+uv run --with dspy==3.5.0 --with-editable . python -m examples.dspy_study.offline --campaign runs/offline
 ```
 
 [The DSPy layer's README](../../src/gepa/adapters/dspy_study/README.md) covers comparing two
