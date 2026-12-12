@@ -32,17 +32,24 @@ def hashes_a_file(check: PreflightCheck) -> bool:
     return isinstance(check.check, FingerprintedCheck) and "expected_hash" in check.check.spec_fingerprint()
 
 
-def preflight_lines(study: Study) -> tuple[list[str], bool]:
-    """Run every preflight check once per arm at the first rung, as the run will, and return its lines and verdict."""
-    rung = study.ladder.rungs[0]
+def _plan(study: Study) -> list[tuple[Rung, Arm]]:
+    """Return each rung and arm the run would preflight before the search winner is known."""
+    plan = [(rung, study.baseline) for rung in study.ladder.rungs]
     treatment = study.treatment
-    seed_arm = Arm("search-seed", treatment.seed) if isinstance(treatment, Search) else treatment
+    if not isinstance(treatment, Search):
+        return plan + [(rung, treatment) for rung in study.ladder.rungs]
+    rung = next(rung for rung in study.ladder.rungs if rung.label == treatment.rung)
+    return [*plan, (rung, Arm("search-seed", treatment.seed))]
+
+
+def preflight_lines(study: Study) -> tuple[list[str], bool]:
+    """Run every preflight check at each rung and arm the run would, with its inputs, and return its lines."""
     failed = [
-        f"    FAILED {check.name} ({arm.name}): {result.detail}"
-        for arm in (study.baseline, seed_arm)
+        f"    FAILED {check.name} ({arm.name} on {rung.label}): {result.detail}"
+        for rung, arm in _plan(study)
         for check in study.preflight
         if not (result := run_check(study, rung, arm, check)).passed
     ]
     if not failed:
-        return [f"  preflight    {len(study.preflight)} checks passed for each arm on {rung.label}"], True
+        return [f"  preflight    {len(study.preflight)} checks passed for each arm at every rung"], True
     return ["  preflight    a run would end INADMISSIBLE at these checks; the pilot did not run", *failed], False

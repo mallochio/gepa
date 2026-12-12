@@ -1,10 +1,11 @@
-"""What a ``@check`` function depends on, pinned in a stable form or refused.
+"""What a ``@check`` function names directly, pinned in a stable form or refused.
 
-A check may use its arguments, code (functions, classes, modules), and plain values: numbers, strings,
-bytes, ``None``, and lists, tuples, dicts, or sets of them, or an object with a ``spec_fingerprint()``
-method. Gauntlet reads every name the function's body loads from its module or closure, and every
-argument ``functools.partial`` binds, at the moment the spec is hashed. A value of any other kind is
-refused with an error that names it.
+A check is a ``def`` or a ``functools.partial`` of one. Its source, every global or closed-over name
+its body loads, and every argument ``partial`` binds are read each time the spec is hashed. Code counts
+by source or name; numbers, strings, bytes, ``None``, and lists, tuples, dicts, or sets of them count by
+value, type, and dict order; an object with ``spec_fingerprint()`` counts by what that returns. Any
+other directly named value is refused. What the check reads through an object's attributes, the
+environment, or another function's state is not tracked.
 """
 
 from __future__ import annotations
@@ -35,18 +36,23 @@ def _tagged(value: Any, name: str) -> Any:
     if isinstance(value, (set, frozenset)):
         return [type(value).__name__, sorted(json.dumps(_tagged(item, name)) for item in value)]
     if isinstance(value, dict):
-        pairs = sorted(json.dumps([_tagged(key, name), _tagged(item, name)]) for key, item in value.items())
-        return ["dict", pairs]
+        return ["dict", [[_tagged(key, name), _tagged(item, name)] for key, item in value.items()]]
+    if isinstance(value, FunctionType) and value.__name__ == "<lambda>":
+        raise ValueError(f"{name} is a lambda, which Gauntlet cannot tell apart from others on its line; write a def")
     if isinstance(value, (FunctionType, BuiltinFunctionType)):
         return ["code", callable_fingerprint(value)["source"]]
+    hooks = getattr(value, "_hook_sources", None)
+    if callable(hooks):
+        return ["hooks", hooks()]
     if isinstance(value, (type, ModuleType)):
         return ["code", f"{getattr(value, '__module__', '')}.{getattr(value, '__qualname__', value.__name__)}"]
     fingerprint = getattr(value, "spec_fingerprint", None)
     if callable(fingerprint):
         return ["fingerprint", json.dumps(stable_value(fingerprint()), sort_keys=True)]
     raise ValueError(
-        f"{name} is of type {type(value).__name__}, which Gauntlet cannot hash. A check may use {PLAIN}; "
-        "pass such values in, or load the rest inside the check from a file listed under harness="
+        f"{name} is of type {type(value).__name__}, which Gauntlet cannot hash. A check may name {PLAIN}; "
+        "pass such values in with functools.partial, load the rest inside the check from a file listed under "
+        "harness=, or give an in-memory fixture a spec_fingerprint() method that returns plain values"
     )
 
 
@@ -96,7 +102,13 @@ def pinned_inputs(function: Callable[..., Any], label: str) -> dict[str, str]:
 
 
 def checked_arity(function: Callable[..., Any], label: str) -> int:
-    """Return how many of (settings, run) a check takes, refusing a signature Gauntlet would call wrongly."""
+    """Return how many of (settings, run) a check takes, refusing anything but a def or a partial of one."""
+    base = base_function(function)
+    if not isinstance(base, FunctionType) or base.__name__ == "<lambda>":
+        raise TypeError(
+            f"{label} is a {'lambda' if isinstance(base, FunctionType) else type(base).__name__}, not a function "
+            "written with def; @check takes a def or functools.partial of one, so write the check as a def"
+        )
     params = list(inspect.signature(function).parameters.values())
     positional = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
     for param in params:

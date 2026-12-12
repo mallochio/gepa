@@ -616,8 +616,8 @@ reads `context.split`.
 | `    dev <n>, held-out <m>` | The two split sizes. |
 | `    <label>  uses <x> of <y>  SHORT: split has <y>` | The rung asks for more items than its split has. Fix the rung or the split before running; the check only flags it. |
 | `    warning: <n> held-out items match development items once case and whitespace are ignored, ...` | Likely copies across the splits. The constructor warns too; exact copies are refused. Keep each item in one split. |
-| `  preflight    <n> checks passed for each arm on <rung>` | Every preflight check passed on the first rung's development split. |
-| `  preflight    a run would end INADMISSIBLE at these checks; the pilot did not run` | A `Search` treatment is checked as `search-seed` with its seed. A check such as `deterministic_replay` may still have called the evaluator. Followed by one `FAILED <check> (<arm>): <detail>` line per failure. Fix them; `run_study` would stop at the same checks. |
+| `  preflight    <n> checks passed for each arm at every rung` | Every preflight check passed for each arm at each rung the run will check, on the development split. |
+| `  preflight    a run would end INADMISSIBLE at these checks; the pilot did not run` | A `Search` treatment is checked as `search-seed` with its seed, at its search rung. A check such as `deterministic_replay` may still have called the evaluator. Followed by one `FAILED <check> (<arm> on <rung>): <detail>` line per failure. Fix them; `run_study` would stop at the same checks. |
 | `  pilot  <n> paired seeds <a>-<b> on <rung>; observed paired SD <s>` | The pilot ran. The SD is the sample SD of the paired differences across the pilot seeds. Compare it with `expected_seed_sd`. |
 | `  pilot seeds  warning: each arm scored the same at seeds <a>-<b>, ...` | A hint that the evaluator ignores `context.seed`; an evaluator that uses the seed coarsely can trigger it by chance. Pass it to training and sampling. A deterministic evaluator is fine, but its seed-only interval has no noise in it, so set `Claim(covers="seeds_and_items")`. The run summary's `Seed warning` is a separate test: it fires when each arm scored the same at every seed of the last rung run. |
 | `  pilot split  warning: the baseline scored the second half of dev the same as all of it, ...` | A hint that the evaluator reads data other than `context.split`, so the confirm rung would score the wrong items. Read them from `context.split.items`. Two halves with the same mean score also trigger it by chance. |
@@ -660,18 +660,23 @@ and the development split, including before confirm opens the held-out split. An
 a check becomes a failure with the exception's type and message. `@check` returns a
 `PreflightCheck`, which goes in `checks=`.
 
-**Everything a `@check` uses is in the spec hash, or the Study refuses to build.** Each time the
-hash is taken, at build, registration, every resume, and the verdict, Gauntlet reads the function's
-source and every value it uses: the globals and closed-over variables its body names, and the
-arguments `functools.partial` binds. Functions, classes, and modules count by their source or name.
-Numbers, strings, bytes, `None`, and lists, tuples, dicts, or sets of them count by value and type,
-so `{0: 1}` and `{"0": 1}` differ. An object with a `spec_fingerprint()` method, such as
-`HookAdapter`, counts by what that returns. Any other value, such as a model or a dataset object, is
-refused with an error that names it: pass plain values in with `functools.partial`, or load the
-object inside the check from a file listed under `harness=`. A value changed after the Study is
-built, even a global, changes the hash, so a resume refuses it with `SpecChangedError`. Parameters
-with defaults are refused, because Gauntlet would pass the arm's settings into them. Gauntlet's own
-wrapper counts as a fixed name, so upgrading Gauntlet does not change the hash.
+**A check's own code and the plain values it names directly are part of the spec.** `@check` takes a
+function written with `def`, or a `functools.partial` of one; a lambda, a bound method, or a
+callable object is refused. Each time the hash is taken, at build, registration, every resume,
+before the held-out split opens, and at the verdict, Gauntlet reads the function's source, every
+global or closed-over name its body loads, and every argument `partial` binds. Code counts by its
+source or name. Numbers, strings, bytes, `None`, and lists, tuples, dicts, or sets of them count by
+value, type, and dict order, so `{0: 1}` and `{"0": 1}` differ. An object with a
+`spec_fingerprint()` method counts by what that returns, and a `HookAdapter` by its hooks' source.
+Any other directly named value is refused with an error that names it. A value that changes after
+the Study is built is refused on resume with `SpecChangedError`; one that changes or becomes
+unhashable during a run ends it `INADMISSIBLE` before the held-out split opens. A parameter with a
+default is refused, because Gauntlet would pass the arm's settings into it.
+
+**Not tracked:** what a check reads through an object's attributes (`config.limit`), environment
+variables, a helper function's state or mutable defaults, and hooks a factory builds inside a
+`HookAdapter`. Write checks as plain functions of their inputs, and put anything else in a file
+listed under `harness=`.
 
 The older form still works: a `PreflightCheck(name, fn)` whose `fn` takes `(candidate, context)`.
 
@@ -712,7 +717,7 @@ each hash in the commit, for a study registered before it runs: `harness={"data/
 "dd110b38..."}`. Write listed paths relative to where you run the study, so the spec hash is the
 same in every clone; an absolute path is refused, and so is a listed file named like an imported
 module. Modules are named by import name, so `python -m pkg.study` and `python pkg/study.py` give
-the same hash; a namespace package needs its root on `sys.path`. A file-hash check runs again whenever
+the same hash when the package root is on `sys.path`; run studies with `-m` to be sure. A file-hash check runs again whenever
 a run resumes, and hashes what a listed symlink points to at that moment.
 
 The older form still works: `preflight=(evaluation_harness_unchanged(path, file_sha256(path)), ...)`

@@ -41,8 +41,8 @@ class HookAdapter:
             raise KeyError(f"adapter has no hook {hook!r}") from exc
         return function(*args, **kwargs)
 
-    def spec_fingerprint(self) -> dict[str, Any]:
-        """Return each hook's source, so a check that calls this adapter can be hashed."""
+    def _hook_sources(self) -> dict[str, Any]:
+        """Return each hook's source, so a ``@check`` that names this adapter can be hashed."""
         return {hook: callable_fingerprint(function) for hook, function in sorted(self._hooks.items())}
 
 

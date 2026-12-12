@@ -147,9 +147,9 @@ def test_the_dry_run_runs_the_preflights_and_skips_the_pilot_when_one_fails(tmp_
     report = _study(evaluator, checks=(fails,)).check()
     passing = str(_study(evaluator, checks=()).check())
 
-    assert "    FAILED my: fails (baseline): intentional failure" in str(report)
+    assert "    FAILED my: fails (baseline on screen): intentional failure" in str(report)
     assert report.metrics == {}
-    assert "  preflight    3 checks passed for each arm on screen" in passing
+    assert "  preflight    3 checks passed for each arm at every rung" in passing
 
 
 def test_the_core_checks_run_beside_the_authors_own(tmp_path: Path, monkeypatch) -> None:
@@ -213,7 +213,10 @@ def test_an_edit_to_a_checks_body_changes_the_spec_hash(tmp_path: Path, monkeypa
     payloads = [study.spec_payload()["preflight"] for study in (first, edited)]
     assert payloads[0][-1] == payloads[1][-1]
     with pytest.raises(TypeError, match=r"\(settings, run\)"):
-        check("my: too many")(lambda settings, run, extra: CheckResult(True, ""))
+
+        @check("my: too many")
+        def too_many(settings, run, extra):
+            return CheckResult(True, "")
 
 
 def test_installed_packages_are_left_out_wherever_they_live(tmp_path: Path, monkeypatch) -> None:

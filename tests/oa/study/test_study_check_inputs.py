@@ -15,6 +15,8 @@ from gepa.oa.study import (
     Arm,
     CheckResult,
     Claim,
+    Ledger,
+    PreflightCheck,
     Search,
     SpecChangedError,
     Split,
@@ -28,7 +30,7 @@ from gepa.oa.study import (
     screen,
 )
 from gepa.oa.study.harness import harness_modules
-from gepa.oa.study.preflight import _types
+from gepa.oa.study.preflight import HookAdapter, _types
 
 LIMIT = 1
 
@@ -142,15 +144,79 @@ def test_a_script_in_a_namespace_package_is_named_as_python_imports_it(tmp_path,
 
 def test_the_dry_run_states_the_claim_and_checks_the_search_seed() -> None:
     @check("my: seed is valid")
-    def valid_seed(settings):
-        return CheckResult(settings != "bad-seed", "seed is invalid")
+    def valid_seed(settings, run):
+        return CheckResult(settings != "bad-seed" or run.rung.label != "search-screen", "seed is invalid")
 
-    study = replace(_study(valid_seed), treatment=Search(seed="bad-seed"))
+    on_second = ladder(screen(1), screen(2, label="search-screen"), confirm(3), seeds=4, items=12)
+    study = replace(_study(valid_seed), treatment=Search(seed="bad-seed", rung="search-screen"), ladder=on_second)
     lines = str(study.check(pilot=False)).splitlines()
 
     assert lines[1:3] == [
         "  claim        The treatment raises the score.",
         "  metric       score, higher is better; smallest effect 0.05",
     ]
-    assert "    FAILED my: seed is valid (search-seed): seed is invalid" in lines
+    assert "    FAILED my: seed is valid (search-seed on search-screen): seed is invalid" in lines
     assert "  preflight    a run would end INADMISSIBLE at these checks; the pilot did not run" in lines
+
+
+class _Holder:
+    def method(self):
+        return CheckResult(True, "")
+
+
+def test_check_takes_only_a_def_or_a_partial_of_one() -> None:
+    for callable_ in (lambda: CheckResult(True, ""), _Holder().method, HookAdapter({})):
+        with pytest.raises(TypeError, match="write the check as a def"):
+            check("my: not a def")(callable_)
+    check("my: partial")(functools.partial(_over, 1))
+
+
+def test_dict_order_enters_the_hash() -> None:
+    first = _study(_capture({"one": (1,), "two": (-1,)})[0]).spec_hash()
+
+    assert first != _study(_capture({"two": (-1,), "one": (1,)})[0]).spec_hash()
+
+
+def test_a_value_that_becomes_unhashable_mid_run_ends_inadmissible_before_the_split_opens(tmp_path) -> None:
+    state = [1]
+
+    @check("my: state")
+    def allowed():
+        return CheckResult(state[0] > 0, "")
+
+    def evaluate(candidate, context):
+        if context.rung.role == "screen" and candidate > 0:
+            state[0] = object()
+        return _score(candidate, context)
+
+    study = replace(_study(allowed), evaluator=evaluate)
+    result = run_study(study, tmp_path)
+    ledger = Ledger.open(tmp_path / "ledger.jsonl")
+
+    assert result.verdict is Verdict.INADMISSIBLE
+    assert result.reason.startswith("spec can no longer be hashed: check 'my: state' captured 'state'")
+    assert ledger.sealed_open_count() == 0
+
+
+def test_an_old_form_hook_adapter_check_keeps_its_fingerprint() -> None:
+    class Legacy(HookAdapter):
+        def __call__(self, candidate, context):
+            return self.call("preflight", candidate)
+
+    adapter = Legacy({"preflight": lambda candidate: CheckResult(candidate >= 0, "")})
+    study = replace(_study(), checks=None, preflight=(PreflightCheck("legacy", adapter),))
+
+    assert study.spec_payload()["preflight"][0]["check"]["config"] is None
+
+
+def test_a_regular_package_in_a_namespace_package_is_named_as_python_imports_it(tmp_path, monkeypatch) -> None:
+    (tmp_path / "ns_pkg" / "nested").mkdir(parents=True)
+    (tmp_path / "ns_pkg" / "nested" / "__init__.py").write_text("")
+    (tmp_path / "ns_pkg" / "nested" / "launch.py").write_text("")
+    monkeypatch.syspath_prepend(str(tmp_path / "ns_pkg" / "nested"))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    script = ModuleType("__main__")
+    script.__file__ = str(tmp_path / "ns_pkg" / "nested" / "launch.py")
+    script.__spec__ = None
+
+    assert list(harness_modules([script])) == ["ns_pkg.nested.launch"]

@@ -1,3 +1,7 @@
+Note (2026-12-12): recorded before the claim, metric, and preflight lines existed. A current run
+also prints `claim` and `metric` lines under the study name and a `preflight` line before the pilot;
+regenerating it needs the local model for the pilot, so the recorded output below is unchanged.
+
 SST-2 properly sized plan: study.check() output
 Command: .venv-dspy-study/bin/python -m examples.dspy_study.sentiment.study --check
 

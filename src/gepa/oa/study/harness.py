@@ -70,16 +70,14 @@ def _label(module: ModuleType, path: Path) -> str:
     parts, parent = [path.stem], path.parent
     while (parent / "__init__.py").is_file():
         parts, parent = [parent.name, *parts], parent.parent
-    if len(parts) > 1:
-        return ".".join(parts)
     for entry in sys.path:
         root = Path(entry or ".").resolve()
         if root == path.parent or not path.is_relative_to(root):
             continue
         relative = path.with_suffix("").relative_to(root).parts
-        if all(part.isidentifier() for part in relative):
+        if all(part.isidentifier() for part in relative) and relative[-len(parts) :] == tuple(parts):
             return ".".join(relative)
-    return path.stem
+    return ".".join(parts)
 
 
 def harness_modules(roots: Iterable[Any]) -> dict[str, Path]:
