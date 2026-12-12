@@ -187,7 +187,8 @@ back to before its held-out opening is refused the same way. A run directory ins
 even without `campaign=`. Outside every campaign, `run_study(study, run_dir)` works as before: one
 directory holds one study and refuses a changed spec, and no other directory is checked. A run directory
 takes one process at a time, with or without a campaign; a second process is refused at once. On Windows
-no lock is taken, so run one process at a time there.
+neither lock is taken, so use one process per campaign, even when the processes would write to different
+run directories, and one process per run directory outside a campaign.
 
 ## Read the verdict
 

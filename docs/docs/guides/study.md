@@ -348,10 +348,11 @@ record. Any other damage stops the run with an error, and nothing is written to 
 directory outside every campaign is unchanged: the spec hash, the ledger, and resume are as before, and
 no other directory is checked.
 
-A run directory takes one process at a time, with or without a campaign. A second `run_study` or
-`open_confirm_split` on the same directory is refused at once, with an error that names the directory.
+A run directory takes one process at a time, with or without a campaign. A second `run_study`,
+`open_confirm_split`, or `register_study` on the same directory is refused at once, with an error that names the directory.
 A campaign record is locked the same way, and a second process on it waits its turn. On Windows neither
-lock is taken, so run one process at a time in a campaign or a run directory there.
+lock is taken, so use one process per campaign, even when the processes would write to different run
+directories, and one process per run directory outside a campaign.
 
 ### Register without running
 
