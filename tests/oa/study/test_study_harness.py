@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 from dataclasses import replace
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -75,7 +76,8 @@ def test_an_imported_helper_nobody_listed_is_hashed_and_an_edit_is_caught(tmp_pa
 
 def test_a_listed_data_file_is_pinned_and_an_edit_is_caught(tmp_path: Path, monkeypatch) -> None:
     evaluator, _ = _evaluator(tmp_path, monkeypatch)
-    data = tmp_path / "items.csv"
+    monkeypatch.chdir(tmp_path)
+    data = Path("items.csv")
     data.write_text("id\n1\n")
     study = _study(evaluator, harness=[data])
     data.write_text("id\n2\n")
@@ -83,7 +85,70 @@ def test_a_listed_data_file_is_pinned_and_an_edit_is_caught(tmp_path: Path, monk
     result = run_study(study, tmp_path / "run")
 
     assert result.verdict is Verdict.INADMISSIBLE
-    assert f"core: {data} unchanged failed" in result.reason
+    assert "core: items.csv unchanged failed" in result.reason
+    with pytest.raises(ValueError, match="is absolute"):
+        _study(evaluator, harness=[tmp_path / "items.csv"])
+
+
+def test_a_listed_file_named_like_an_imported_module_is_refused(tmp_path: Path, monkeypatch) -> None:
+    evaluator, _ = _evaluator(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    Path(f"harness_{tmp_path.name}.helper").write_text("config=1\n")
+
+    with pytest.raises(ValueError, match="same name as the imported module"):
+        _study(evaluator, harness=[f"harness_{tmp_path.name}.helper"])
+
+
+def test_a_file_edited_between_runs_is_caught_on_resume_before_any_training(tmp_path: Path, monkeypatch) -> None:
+    inner, _ = _evaluator(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    data = Path("items.csv")
+    data.write_text("id\n1\n")
+    calls: list[str] = []
+
+    def evaluate(candidate, context):
+        calls.append(context.rung.label)
+        if len(calls) == 1:
+            raise KeyboardInterrupt
+        return inner(candidate, context)
+
+    study = _study(evaluate, harness=[data])
+    with pytest.raises(KeyboardInterrupt):
+        run_study(study, tmp_path / "run")
+    data.write_text("id\n2\n")
+
+    result = run_study(study, tmp_path / "run")
+
+    assert result.verdict is Verdict.INADMISSIBLE
+    assert "core: items.csv unchanged failed" in result.reason
+    assert calls == ["screen"]
+
+
+def test_a_script_run_by_path_is_named_like_its_module(tmp_path: Path) -> None:
+    package = tmp_path / "scripts_pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "run.py").write_text("")
+    script = ModuleType("__main__")
+    script.__file__ = str(package / "run.py")
+    script.__spec__ = None
+
+    assert list(harness_modules([script])) == ["scripts_pkg.run"]
+
+
+def test_the_dry_run_runs_the_preflights_and_skips_the_pilot_when_one_fails(tmp_path: Path, monkeypatch) -> None:
+    evaluator, _ = _evaluator(tmp_path, monkeypatch)
+
+    @check("my: fails")
+    def fails():
+        return CheckResult(False, "intentional failure")
+
+    report = _study(evaluator, checks=(fails,)).check()
+    passing = str(_study(evaluator, checks=()).check())
+
+    assert "    FAILED my: fails (baseline): intentional failure" in str(report)
+    assert report.metrics == {}
+    assert "  preflight    3 checks passed for each arm on screen" in passing
 
 
 def test_the_core_checks_run_beside_the_authors_own(tmp_path: Path, monkeypatch) -> None:
@@ -163,3 +228,19 @@ def test_installed_packages_are_left_out_wherever_they_live(tmp_path: Path, monk
 
     assert vendored.stem not in with_vendored
     assert len(names) == 3
+
+
+def _threshold(limit, reference):
+    @check("my: threshold")
+    def threshold():
+        return CheckResult(limit > 0 and reference is not None, f"limit {limit}")
+
+    return threshold
+
+
+def test_a_plain_value_a_check_closes_over_changes_the_spec_hash(tmp_path: Path, monkeypatch) -> None:
+    evaluator, _ = _evaluator(tmp_path, monkeypatch)
+    positive = _study(evaluator, checks=(_threshold(1, object()),))
+
+    assert positive.spec_hash() != _study(evaluator, checks=(_threshold(-1, object()),)).spec_hash()
+    assert positive.spec_hash() == _study(evaluator, checks=(_threshold(1, object()),)).spec_hash()

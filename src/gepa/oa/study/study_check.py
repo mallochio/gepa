@@ -10,6 +10,7 @@ from gepa.oa.study.item_baseline import CHECK_NOTE
 from gepa.oa.study.item_power import assumption_line, items_floor, planning_item_sd, too_few_items_lines
 from gepa.oa.study.ladder_power import PowerPlan, ladder_power, required_seeds
 from gepa.oa.study.pilot import metric_lines, pilot_run
+from gepa.oa.study.preflight_run import preflight_lines
 from gepa.oa.study.stats import required_sample_size
 from gepa.oa.study.t_test import one_sided_null_rate
 from gepa.oa.study.trend import GrowthPower, growth_power
@@ -280,7 +281,9 @@ def check_study(study: Study, *, pilot: bool = True) -> StudyCheck:
     lines.extend(_split_lines(study))
     metrics: dict[str, dict[str, float]] = {}
     observed = None
-    if pilot:
+    preflight, passed = preflight_lines(study)
+    lines.extend(preflight)
+    if pilot and passed:
         metrics, observed, pilot_lines = pilot_run(study)
         lines.extend(pilot_lines)
         lines.extend(metric_lines(study, metrics))

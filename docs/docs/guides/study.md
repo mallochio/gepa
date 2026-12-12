@@ -598,6 +598,8 @@ reads `context.split`.
 | `    dev <n>, held-out <m>` | The two split sizes. |
 | `    <label>  uses <x> of <y>  SHORT: split has <y>` | The rung asks for more items than its split has. Fix the rung or the split before running; the check only flags it. |
 | `    warning: <n> held-out items match development items once case and whitespace are ignored, ...` | Likely copies across the splits. The constructor warns too; exact copies are refused. Keep each item in one split. |
+| `  preflight    <n> checks passed for each arm on <rung>` | Every preflight check passed on the first rung's development split. |
+| `  preflight    a run would end INADMISSIBLE before training; the pilot did not run` | Followed by one `FAILED <check> (<arm>): <detail>` line per failure. Fix them; `run_study` would stop at the same checks. |
 | `  pilot  <n> paired seeds <a>-<b> on <rung>; observed paired SD <s>` | The pilot ran. The SD is the sample SD of the paired differences across the pilot seeds. Compare it with `expected_seed_sd`. |
 | `  pilot seeds  warning: each arm scored the same at seeds <a>-<b>, ...` | A hint that the evaluator ignores `context.seed`; an evaluator that uses the seed coarsely can trigger it by chance. Pass it to training and sampling. A deterministic evaluator is fine, but its seed-only interval has no noise in it, so set `Claim(covers="seeds_and_items")`. The run summary's `Seed warning` is a separate test: it fires when each arm scored the same at every seed of the last rung run. |
 | `  pilot split  warning: the baseline scored the second half of dev the same as all of it, ...` | A hint that the evaluator reads data other than `context.split`, so the confirm rung would score the wrong items. Read them from `context.split.items`. Two halves with the same mean score also trigger it by chance. |
@@ -612,8 +614,8 @@ reads `context.split`.
 | `  reachable    CONFIRMED, REFUTED, INCONCLUSIVE, KILLED, UNPROMISING, UNAFFORDABLE, INADMISSIBLE` | The verdicts a study can return. |
 
 `study.check(pilot=False)` skips the pilot and is appropriate for an expensive evaluator. It still
-prints everything else. The check is a dry run, not a preflight: it does not write the ledger, run
-your preflight checks, or reserve the held-out split.
+prints everything else. The check runs every preflight check once per arm at the first rung, as the
+run will, and skips the pilot when one fails. It does not write the ledger or reserve the held-out split.
 
 ## Preflight checks
 
@@ -637,8 +639,9 @@ print(learning_rate_positive.run({"lr": 0.01}, None))
 The function takes no arguments, the arm's settings (its `Arm` candidate), or the settings and the
 run context, and returns a `CheckResult` with `passed` and `detail`. The run context has `seed=0`
 and the development split, including before confirm opens the held-out split. An exception inside
-a check becomes a failure with the exception's type and message. The function's own source enters
-the spec hash, so an edit to its body changes the spec. `@check` returns a `PreflightCheck`, which
+a check becomes a failure with the exception's type and message. The function's own source and any
+numbers, strings, or lists of them it closes over enter the spec hash, so editing either changes the
+spec. An object it closes over, such as a model or dataset, does not: hash its file instead. `@check` returns a `PreflightCheck`, which
 goes in `checks=`.
 
 The older form still works: a `PreflightCheck(name, fn)` whose `fn` takes `(candidate, context)`.
@@ -671,13 +674,16 @@ and adds a check named `core: <module> unchanged` for each project source file i
 hash is taken when the Study is built and enters the spec hash. A changed file then records
 `INADMISSIBLE` before the next rung trains, and a rebuilt Study is refused in the old run directory.
 
-**Automatic hashing stops at Python source reached through module globals.** It skips installed
-packages, the standard library, and Gauntlet itself, and it cannot see data files, config files,
-files opened by path, a module imported only inside a function, or a package's version. List those
-under `harness=`, such as `harness=["data/train.jsonl", "configs/run.yaml"]`. A mapping pins each hash in the commit, for a study registered before it runs:
-`harness={"data/train.jsonl": "dd110b38..."}`. A listed path enters the spec hash as written, so write
-it relative to where you run the study. Files are named by import name, so the spec hash is the same
-in every clone.
+**Automatic hashing stops at Python source reached through module globals.** It skips packages
+installed normally into `site-packages`, the standard library, and Gauntlet itself; a package
+installed with `pip install -e` is your source, so it is hashed. It cannot see data files, config
+files, files opened by path, a module imported only inside a function, or a package's version. List
+those under `harness=`, such as `harness=["data/train.jsonl", "configs/run.yaml"]`. A mapping pins
+each hash in the commit, for a study registered before it runs: `harness={"data/train.jsonl":
+"dd110b38..."}`. Write listed paths relative to where you run the study, so the spec hash is the
+same in every clone; an absolute path is refused, and so is a listed file named like an imported
+module. Modules are named by import name, so `python -m pkg.study` and `python pkg/study.py` give
+the same hash. A file-hash check runs again whenever a run resumes.
 
 The older form still works: `preflight=(evaluation_harness_unchanged(path, file_sha256(path)), ...)`
 from `gepa.oa.study.preflight.core` hashes one file per check, and the calibration study uses it with
