@@ -36,7 +36,7 @@ study = Study(
 print(study.check(pilot=False))
 ```
 
-`Study` has eleven fields. A Study that leaves `why` and `population` empty, and arms without `change`, has the same spec hash as before these fields existed, so older ledgers still resume.
+`Study` has thirteen fields. A Study that leaves `why` and `population` empty, and arms without `change`, has the same spec hash as before these fields existed, so older ledgers still resume.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -49,6 +49,8 @@ print(study.check(pilot=False))
 | `claim` | `Claim` | `Claim()` | The metric, effect size, error rate, power, noise prior, and guards. |
 | `ladder` | `Ladder` | `Ladder()` | The rungs, their compute scales and costs, the seed range, and the budget. |
 | `preflight` | tuple of `PreflightCheck` | `()` | Checks that run before each rung. When empty, the split-disjointness check is added automatically. |
+| `checks` | tuple of checks | `None` | Your own preflight checks. Passing it, even `checks=()`, turns on the core checks: the split check and one hash check per harness file. Use it instead of `preflight`, not with it. |
+| `harness` | list of paths, or a mapping of path to SHA-256 | `()` | Files to hash beside the ones Gauntlet finds, such as data files. A mapping pins each hash in the commit. Passing it also turns on the core checks. |
 | `why` | `str` | `""` | Why the study exists, in your words. Printed by `study.check()` and in the summary, and hashed when set. |
 | `population` | `str` | `""` | What the result speaks for, such as "a tiny character model learning addition". Printed and hashed like `why`. |
 
@@ -640,41 +642,38 @@ role.
 
 `core_pack(harness_path=..., expected_hash=..., evaluator=...)` returns the first three checks. The
 constructor refuses overlapping splits whatever `preflight` holds; `split_disjointness_check()` only
-records the same test in the ledger, and is added for you when `Study.preflight` is empty.
+records the same test in the ledger. It is added for you when a Study has `checks=` or `harness=`, or
+an empty `preflight`.
 
 ### Hash every file that scores a run
 
 `Study.spec_hash()` covers the Study fields, the evaluator's source text, the split fingerprints,
-and the preflight names and fingerprints. It does not follow imports. If `metrics.py`, `data.py`,
-`model.py`, or a training helper changes, the spec hash does not move unless you hash that file.
+and the preflight names and fingerprints. It does not follow imports by itself, so the harness
+checks do.
+
+When a Study has `checks=` or `harness=`, Gauntlet starts at the modules that define the evaluator
+and each check, follows every module, function, and class in their globals into further modules,
+and adds a check named `core: <module> unchanged` for each project source file it reaches. Each
+hash is taken when the Study is built and enters the spec hash. A changed file then records
+`INADMISSIBLE` before the next rung trains, and a rebuilt Study is refused in the old run directory.
+
+**Automatic hashing stops at Python source reached through module globals.** It skips installed
+packages, the standard library, and Gauntlet itself, and it cannot see data files, config files,
+files opened by path, a module imported only inside a function, or a package's version. List those
+under `harness=`:
 
 ```python
-from pathlib import Path
-
-from gepa.oa.study.preflight.core import evaluation_harness_unchanged, file_sha256
-
-DATA = Path("examples/study/calibration/data.py")
-TRAIN = Path("examples/study/calibration/train.py")
-METRICS = Path("examples/study/calibration/metrics.py")
-
-data_hash = file_sha256(DATA)
-preflight = (
-    evaluation_harness_unchanged(DATA, data_hash),
-    evaluation_harness_unchanged(TRAIN, file_sha256(TRAIN)),
-    evaluation_harness_unchanged(METRICS, file_sha256(METRICS)),
-)
-print(data_hash)
-print([check.name for check in preflight])
+harness=["data/train.jsonl", "configs/run.yaml"]
 ```
 
-Hash the data loader, the model builder, the training loop, the loss, the metric, and the checks.
-The calibration study hashes `data.py`, `model.py`, `train.py`, `metrics.py`, and `checks.py`. Its
-`--hashes` flag prints the digests it registers.
+A mapping pins each hash in the commit, for a study registered before it runs:
+`harness={"data/train.jsonl": "dd110b38..."}`. A listed path enters the spec hash as written, so write
+it relative to where you run the study. Files are named by import name, so the spec hash is the same
+in every clone.
 
-A hash mismatch fails the check and records `INADMISSIBLE`. Fix the file, commit it, and start a new
-registration in a new run directory. Do not edit a hashed file and resume the old ledger. When the
-expected hash comes from `file_sha256` at build time, as in the template, any edit to the file, even
-a docstring, changes the spec, and the old run directory refuses it with `SpecChangedError`.
+The older form still works: `preflight=(evaluation_harness_unchanged(path, file_sha256(path)), ...)`
+from `gepa.oa.study.preflight.core` hashes one file per check, and the calibration study uses it with
+pinned hashes. A Study passes `checks=` and `harness=`, or `preflight=`, not both.
 
 ### Write a check for your own training code
 
@@ -849,8 +848,9 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
   same spec in a new directory, and misses a held-out split with one item changed. It catches the
   same items reordered or renamed only when both studies ran with the guard at the same Gauntlet version; it
   counts a torn opening line as an opening.
-- **No magic file tracking.** Hash what your evaluator imports. The spec hash cannot see a notebook,
-  a config file, or a module you forgot.
+- **File tracking stops at Python source.** With `checks=` or `harness=`, Gauntlet hashes the project
+  modules your evaluator and checks reach through their globals. A notebook, a data or config file,
+  or a module imported inside a function changes silently unless you list it under `harness=`.
 - **The ledger stores `info`.** Do not put secrets or restricted data in `EvaluationResult.info`; it
   is written to disk.
 - **A verdict is not a proof.** It is a decision under the declared model, data, and file hashes. It

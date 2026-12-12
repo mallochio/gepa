@@ -10,7 +10,9 @@ detect a changed spec at resume or verdict time.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from gepa.oa.study.entities import (
@@ -27,6 +29,7 @@ from gepa.oa.study.entities import (
     default_rungs,
 )
 from gepa.oa.study.fingerprint import callable_fingerprint, canonical_json, stable_value
+from gepa.oa.study.harness import harness_checks
 from gepa.oa.study.preflight import PreflightCheck, split_disjointness_check
 from gepa.oa.study.search import Search
 from gepa.oa.study.study_check import check_study
@@ -50,6 +53,19 @@ __all__ = [
     "Study",
     "default_rungs",
 ]
+
+
+class _Composed(tuple):
+    """The preflight a Study built from ``checks`` and ``harness``, rebuilt rather than kept by ``replace``."""
+
+
+def _compose(study: Study) -> tuple[PreflightCheck, ...]:
+    """Return the core checks, one hash check per harness file, and the study's own checks, in that order."""
+    if study.preflight and not isinstance(study.preflight, _Composed):
+        raise ValueError("pass checks= and harness=, or preflight=, not both; checks= already adds the core checks")
+    own = tuple(study.checks or ())
+    roots = [study.evaluator, *(getattr(check.check, "_check", check.check) for check in own)]
+    return _Composed((split_disjointness_check(), *harness_checks(roots, study.harness), *own))
 
 
 def _preflight_payload(checks: tuple[PreflightCheck, ...]) -> list[dict[str, Any]]:
@@ -121,6 +137,8 @@ class Study:
     preflight: tuple[PreflightCheck, ...] = ()
     why: str = ""
     population: str = ""
+    checks: Sequence[PreflightCheck] | None = None
+    harness: Sequence[str | Path] | Mapping[str | Path, str] = ()
 
     def __post_init__(self) -> None:
         """Reject an unnamed study, a duplicate arm, or an impossible plan."""
@@ -130,7 +148,9 @@ class Study:
             raise ValueError("study hypothesis must not be empty")
         if self.baseline.name == self.treatment.name:
             raise ValueError("baseline and treatment arms must have different names")
-        if not self.preflight:
+        if self.checks is not None or self.harness:
+            object.__setattr__(self, "preflight", _compose(self))
+        elif not self.preflight:
             object.__setattr__(self, "preflight", (split_disjointness_check(),))
         if isinstance(self.treatment, Search):
             rungs = {rung.label: rung for rung in self.ladder.rungs}
