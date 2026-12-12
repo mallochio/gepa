@@ -27,13 +27,18 @@ from urllib.request import urlopen
 import datasets
 import dspy
 
-from gepa.adapters.dspy_study import Claim, Ladder, Split, Splits, Study, run_study
+from gepa.adapters.dspy_study import Arm, Claim, Ladder, Split, Splits, Study, run_study
 from gepa.oa.study import Rung
 
 STUDY_NAME = "sst2-bootstrap-fewshot-sized"
 HYPOTHESIS = (
     "Compiling sentence -> sentiment with BootstrapFewShot raises exact-match accuracy "
     "by at least 10 points over the uncompiled program on SST-2."
+)
+WHY = "Tells whether compiling with BootstrapFewShot is worth its model calls for this small local classifier."
+POPULATION = (
+    "Movie-review sentences from SST-2: 60 labeled validation sentences to compile from, and "
+    "670 development and 670 held-out sentences from the SST-2 train split."
 )
 TRAIN_SIZE = 60
 DEV_SIZE = 670
@@ -96,6 +101,15 @@ def _data() -> tuple[list[dspy.Example], list[dspy.Example], list[dspy.Example]]
     )
 
 
+def _treatment() -> Arm:
+    """Return the BootstrapFewShot arm and what it changes."""
+    return Arm(
+        "fewshot",
+        dspy.BootstrapFewShot(metric=sentiment_match, max_bootstrapped_demos=4, max_labeled_demos=4, max_rounds=1),
+        change="Compiles the program with BootstrapFewShot: up to 4 labeled and 4 bootstrapped demonstrations.",
+    )
+
+
 def build_study() -> Study:
     """Return the frozen SST-2 study sized for 80% power at an item SD of 0.65.
 
@@ -114,13 +128,14 @@ def build_study() -> Study:
     return Study(
         name=STUDY_NAME,
         hypothesis=HYPOTHESIS,
+        why=WHY,
+        population=POPULATION,
         program=dspy.Predict(Sentiment),
         metric=sentiment_match,
         train=train,
         splits=Splits(dev=Split("dev", dev), held_out=Split("held-out", held_out)),
-        treatment=dspy.BootstrapFewShot(
-            metric=sentiment_match, max_bootstrapped_demos=4, max_labeled_demos=4, max_rounds=1
-        ),
+        baseline=Arm("uncompiled", change="Nothing; the program runs with no demonstrations."),
+        treatment=_treatment(),
         claim=Claim(
             metric="score",
             direction="higher",

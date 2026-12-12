@@ -121,6 +121,66 @@ def test_check_explains_what_a_rung_means() -> None:
     assert "model calls for compile plus evaluation" in text
 
 
+def test_why_population_and_arm_change_are_optional_and_enter_the_spec_only_when_set() -> None:
+    with dspy.settings.context(lm=_lm()):
+        plain = _study()
+        stated = _study(
+            why="Does few-shot help?", population="Dev sentences.", baseline=Arm("uncompiled", change="None.")
+        )
+        reworded = _study(
+            why="Does few-shot help a little?", population="Dev sentences.", baseline=Arm("uncompiled", change="None.")
+        )
+
+    assert "why" not in plain.spec_payload() and "population" not in plain.spec_payload()
+    assert "change" not in plain.core.baseline.payload()
+    assert stated.spec_payload()["why"] == "Does few-shot help?"
+    assert stated.spec_payload()["population"] == "Dev sentences."
+    assert stated.core.baseline.payload()["change"] == "None."
+    assert stated.spec_hash() != plain.spec_hash()
+    assert reworded.spec_hash() != stated.spec_hash()
+
+
+def test_check_prints_why_population_and_each_arm_change() -> None:
+    with dspy.settings.context(lm=_lm()):
+        study = _study(
+            why="Does few-shot help?",
+            population="Dev sentences.",
+            baseline=Arm("uncompiled", change="No demonstrations."),
+            treatment=Arm(
+                "fewshot",
+                dspy.BootstrapFewShot(metric=_metric, max_bootstrapped_demos=2),
+                change="Adds two demonstrations.",
+            ),
+        )
+        text = str(study.check(pilot=False))
+
+    assert "Does few-shot help?" in text
+    assert "Dev sentences." in text
+    assert "uncompiled: No demonstrations." in text
+    assert "fewshot: Adds two demonstrations." in text
+
+
+def test_verdict_summary_prints_why_population_and_each_arm_change(tmp_path: Path) -> None:
+    with dspy.settings.context(lm=_lm()):
+        result = run_study(
+            _study(
+                why="Does few-shot help?",
+                population="Dev sentences.",
+                baseline=Arm("uncompiled", change="No demonstrations."),
+                treatment=Arm(
+                    "fewshot",
+                    dspy.BootstrapFewShot(metric=_metric, max_bootstrapped_demos=2),
+                    change="Adds two demonstrations.",
+                ),
+            ),
+            tmp_path,
+        )
+
+    assert "Why this study: Does few-shot help?" in result.summary
+    assert "Population: Dev sentences." in result.summary
+    assert "Arms: uncompiled (No demonstrations.); fewshot (Adds two demonstrations.)" in result.summary
+
+
 def test_spec_hash_tracks_optimizer_settings_but_not_object_identity() -> None:
     with dspy.settings.context(lm=_lm()):
         first = _study()
