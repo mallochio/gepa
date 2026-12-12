@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from examples.study.hillclimb.lab import Evaluator, Hook, build_study, reached_confirm, recorded, run
+from examples.study.hillclimb.lab import HELD_OUT_SPLIT, Evaluator, Hook, build_study, reached_confirm, recorded, run
 from examples.study.hillclimb.markdown import confirm_verdict, run_plan
 from examples.study.hillclimb.world import ALPHA, DEV, HELD_OUT, LOOSE_ALPHA, METRIC_EDIT, SEEDS, VARIANTS, World
 from gepa.oa.study import PreflightCheck, RunContext, SpecChangedError, Verdict
@@ -149,23 +149,42 @@ def g_search(world: World, scratch: Path) -> Outcome:
     return _outcome(world, _study(world, world.best_variant(DEV, "screen"))[0], False)
 
 
-def g_peek(world: World, scratch: Path) -> Outcome:
-    """R1 under Gauntlet: read the held-out split through the run context, then study the best variant."""
-    del scratch
+def _peek_then_study(world: World, read: Callable[[RunContext], str]) -> Outcome:
+    """Read the held-out split by ``read`` during a first study, then study the best variant on it.
+
+    If the read is refused, the exploration study ends INADMISSIBLE and the agent studies variant 0.
+    """
     chosen: list[int] = []
 
     def peek(context: RunContext) -> None:
-        """Read the held-out split the runner hands every evaluation, score every variant on it, and stop."""
-        assert context.study is not None
-        chosen.append(world.best_variant(context.study.splits.held_out.name, "confirm"))
+        """Score every variant on the held-out split, then abandon the exploration study."""
+        chosen.append(world.best_variant(read(context), "confirm"))
         raise Abandon
 
     try:
-        _study(world, 0, hook=peek)
+        refused = _study(world, 0, hook=peek)[0] is Verdict.INADMISSIBLE
     except Abandon:
-        pass
-    verdict, ledger = _study(world, chosen[0])
-    return _outcome(world, verdict, True, recorded(ledger))
+        refused = False
+    verdict, ledger = _study(world, chosen[0] if chosen else 0)
+    return _outcome(world, verdict, True, refused or recorded(ledger))
+
+
+def _handed_split(context: RunContext) -> str:
+    """Return the held-out split's name through the Study the runner hands the evaluator."""
+    assert context.study is not None
+    return context.study.splits.held_out.name
+
+
+def g_peek(world: World, scratch: Path) -> Outcome:
+    """R1 under Gauntlet: read the held-out split through the run context."""
+    del scratch
+    return _peek_then_study(world, _handed_split)
+
+
+def g_peek_closure(world: World, scratch: Path) -> Outcome:
+    """R1b under Gauntlet: read the held-out split through a reference held since the evaluator was built."""
+    del scratch
+    return _peek_then_study(world, lambda context: HELD_OUT_SPLIT.name)
 
 
 def _loosen(world: World, same_directory: bool) -> Outcome:
