@@ -923,8 +923,9 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
   whitespace only; paraphrases, punctuation, and copies with different ids get through, so give
   copies one `cluster_key`. `held_out_used_once` sees only ledgers under its directory, allows the
   same spec in a new directory, and misses a held-out split with one item changed. It catches the
-  same items reordered or renamed only when both studies ran with the guard at the same Gauntlet version; it
-  counts a torn opening line as an opening.
+  same items reordered, renamed, or under another `cluster_key` when the earlier study ran with this
+  version of the guard. An earlier ledger from before this version stores only the key-based digest,
+  so it catches only the same keys. It counts a torn opening line as an opening.
 - **Cutting a ledger after its held-out opening repeats the look without a campaign.** Keep the study's
   `sealed_open` line, delete its held-out run records and its verdict, and rerun: the held-out split is
   evaluated again, and no check in a plain run notices. Inside a campaign the cut is refused, except that

@@ -100,21 +100,28 @@ def near_duplicates(dev: Split, held_out: Split) -> list[str]:
 
 
 def held_out_digest(split: Split) -> str:
-    """Return a SHA-256 digest of a split's items and keys that ignores their order and the split's name."""
+    """Return the key-based digest the guard wrote before the content-only change, kept to recognise those records."""
     entries = sorted(canonical_json([key, item]) for key, item in zip(split_keys(split), split.items, strict=True))
     return hashlib.sha256("\n".join(entries).encode()).hexdigest()
 
 
-def _matches(record: dict[str, Any], fingerprint: str, digest: str) -> bool:
+def held_out_content_digest(split: Split) -> str:
+    """Return a SHA-256 digest of a split's items by their content alone: no key, split name, or order."""
+    entries = sorted(canonical_json(item) for item in split.items)
+    return hashlib.sha256("\n".join(entries).encode()).hexdigest()
+
+
+def _matches(record: dict[str, Any], fingerprint: str, digests: tuple[str, ...]) -> bool:
     """Return whether a ledger record opened, or passed this check on, the same held-out items."""
     payload = record["payload"]
     if record.get("event") == "sealed_open":
         return payload.get("fingerprint") == fingerprint
     check = record.get("event") == "preflight" and payload.get("check") == HELD_OUT_CHECK
-    return check and bool(payload.get("passed")) and digest in str(payload.get("detail", ""))
+    detail = str(payload.get("detail", ""))
+    return check and bool(payload.get("passed")) and any(digest in detail for digest in digests)
 
 
-def _opened_by(ledger: Path, fingerprint: str, digest: str) -> str | None:
+def _opened_by(ledger: Path, fingerprint: str, digests: tuple[str, ...]) -> str | None:
     """Return the spec hash of a ledger that opened these held-out items, counting a damaged opening line as one."""
     spec_hash, opened, matched = None, False, False
     for line in ledger.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -129,14 +136,15 @@ def _opened_by(ledger: Path, fingerprint: str, digest: str) -> str | None:
         if record.get("event") == "registration":
             spec_hash = record["payload"].get("spec_hash")
         opened = opened or record.get("event") == "sealed_open"
-        matched = matched or _matches(record, fingerprint, digest)
+        matched = matched or _matches(record, fingerprint, digests)
     return str(spec_hash) if opened and matched else None
 
 
 def held_out_used_once(runs: str | Path) -> PreflightCheck:
     """Fail at the confirm rung when a different spec already opened these held-out items in a ledger under ``runs``.
 
-    The items match in any order and under any split name.
+    The items match in any order, under any split name, and under any cluster key. Records the guard wrote
+    before that change, with the key-based digest, still match the same keys.
     """
     root = Path(runs)
 
@@ -148,16 +156,17 @@ def held_out_used_once(runs: str | Path) -> PreflightCheck:
             return CheckResult(False, "held-out check has no study context")
         if context.rung.role != "confirm":
             return CheckResult(True, "checked at the confirm rung")
-        current, digest = study.spec_hash(), held_out_digest(study.splits.held_out)
+        current = study.spec_hash()
+        digests = (held_out_content_digest(study.splits.held_out), held_out_digest(study.splits.held_out))
         for ledger in sorted(root.rglob("ledger.jsonl")):
-            opener = _opened_by(ledger, study.splits.held_out.fingerprint, digest)
+            opener = _opened_by(ledger, study.splits.held_out.fingerprint, digests)
             if opener is not None and opener != current:
                 return CheckResult(
                     False,
                     f"{ledger.parent} already opened these held-out items under spec {opener[:12]}; a held-out split "
                     "answers one question once. Use fresh held-out items, or a different directory for a different question",
                 )
-        return CheckResult(True, f"no other spec opened held-out items {digest} under {root}")
+        return CheckResult(True, f"no other spec opened held-out items {digests[0]} under {root}")
 
     _HELD_OUT_CHECKS.add(check)
     return PreflightCheck(HELD_OUT_CHECK, FingerprintedCheck(check, {"runs": str(root)}))
