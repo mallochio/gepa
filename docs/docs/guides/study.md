@@ -322,6 +322,23 @@ The ledger is append-only and hash-chained. Every `(arm, rung, seed)` run is rec
 `excluded`, or `crashed`. Resume skips counted and excluded runs and refuses a ledger with a crash.
 The run directory is the unit of resume. Use a new directory for a new registration.
 
+### Campaigns: every try at one question
+
+`run_study(study, campaign="runs/sft")` runs the study in `runs/sft/<first 12 characters of the spec
+hash>` and keeps `runs/sft/campaign.jsonl`, a hash-chained record of each study, each refusal, and each
+held-out opening with the hash of that study's `sealed_open` record. A `run_dir` under a directory
+that holds a `campaign.jsonl`, and `open_confirm_split` there, join the campaign too. Before a study
+runs, and again under a file lock before its held-out split opens, the campaign ends it `INADMISSIBLE`
+when:
+
+- another run directory in the campaign already opened the same held-out items, matched by content in
+  any order and under any split name, such as the same study rerun with a looser `alpha`; or
+- its ledger no longer holds an opening the campaign recorded, because it was cut back or deleted.
+
+Resuming, rerunning the same spec, and a fresh held-out split, even one that reuses item ids, all run.
+Without `campaign=`, nothing changes: the spec hash, the ledger, and resume are as before, and no
+other directory is checked.
+
 ### Register without running
 
 `register_study(study, run_dir)` writes the registration and returns the spec hash without running a
@@ -667,7 +684,7 @@ The older form still works: a `PreflightCheck(name, fn)` whose `fn` takes `(cand
 | `evaluation_harness_unchanged(path, expected_hash)` | The file's SHA-256 still matches. Returns a check named `core: evaluation harness unchanged`. |
 | `deterministic_replay(evaluator)` | Two identical evaluations at the same candidate, rung, and seed return equal results. |
 | `split_disjointness_check()` | The development and held-out splits do not overlap by `cluster_key`, or by `repr(item)` when no key is set. |
-| `held_out_used_once(runs)` | At the confirm rung, no ledger under the directory `runs` opened this held-out split under a different spec, such as the same study rerun with a looser `alpha`. Keep every run directory of one question under `runs`. |
+| `held_out_used_once(runs)` | At the confirm rung, no ledger under the directory `runs` opened this held-out split under a different spec. A campaign does this without a check, and also catches a cut-back ledger. |
 
 `core_pack(harness_path=..., expected_hash=..., evaluator=...)` returns the first three checks. The
 constructor refuses overlapping splits whatever `preflight` holds; `split_disjointness_check()` only
@@ -864,6 +881,10 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
   same spec in a new directory, and misses a held-out split with one item changed. It catches the
   same items reordered or renamed only when both studies ran with the guard at the same Gauntlet version; it
   counts a torn opening line as an opening.
+- **A campaign lives in a directory you control.** Deleting `campaign.jsonl`, cutting it back, starting a
+  second campaign, or never passing `campaign=` erases or skips what it saw, and a held-out split with
+  one item changed counts as fresh. Closing that needs a process that holds the record out of your
+  code's reach.
 - **File tracking stops at Python source.** With `checks=` or `harness=`, Gauntlet hashes the project
   modules your evaluator and checks reach through their globals. A notebook, a data or config file,
   or a module imported inside a function changes silently unless you list it under `harness=`.
