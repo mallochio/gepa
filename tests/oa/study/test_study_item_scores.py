@@ -147,3 +147,17 @@ def test_check_reports_the_pilot_baseline_and_warns_when_it_is_far_from_half() -
     assert "a baseline this far above 50%" in high and "refutes too often" in high
     assert "pilot items  the baseline got 50% of the 8 development items right" in middle
     assert "    warning:" not in middle
+
+
+def _nan_item(candidate: str, context: RunContext) -> EvaluationResult:
+    result = _mixed(candidate, context)
+    scores = {**result.info["item_scores"], 0: float("nan")}
+    return EvaluationResult(metrics=result.metrics, info={"item_scores": scores})
+
+
+def test_a_non_finite_item_score_refuses_the_run_because_the_interval_reads_it(tmp_path: Path) -> None:
+    claim = Claim(smallest_effect=0.3, expected_seed_sd=0.06, covers="seeds_and_items")
+    result = run_study(_study(_nan_item, claim), tmp_path)
+
+    assert result.verdict is Verdict.INADMISSIBLE
+    assert "item 0 score is nan for arm baseline at rung screen, seed 0" in result.reason

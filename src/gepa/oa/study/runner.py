@@ -21,7 +21,7 @@ from gepa.oa.study.gate_ledger import last_gate_payload, terminal_gate
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.registration import ensure_registration, exclusive_run, open_ledger
-from gepa.oa.study.run_result import result_problem
+from gepa.oa.study.run_result import result_problem, storable_info
 from gepa.oa.study.rung_gate import apply_gate
 from gepa.oa.study.search_runner import resolve_treatment
 from gepa.oa.study.spec import Arm, RunContext, RunExcludedError, Study, as_evaluation_result
@@ -157,7 +157,7 @@ def _record_counted(
 ) -> None:
     """Append one counted run to the ledger."""
     metrics = {metric: float(value) for metric, value in result.metrics.items()}
-    payload = _run_payload(key, arm, rung, seed, context, "counted", metrics=metrics, info=result.info)
+    payload = _run_payload(key, arm, rung, seed, context, "counted", metrics=metrics, info=storable_info(result.info))
     ledger.append("run", payload)
     existing[key] = payload
 

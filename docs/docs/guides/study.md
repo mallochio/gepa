@@ -248,6 +248,8 @@ An evaluator may return a plain metrics mapping or an `EvaluationResult`.
 | `metrics` | `dict[str, float]` | required | The claim metric and every guard metric must be present. Cannot be empty. |
 | `info` | `dict[str, Any]` | `{}` | Free-form run detail, such as loss curves, wall time, or a candidate recipe. It is stored in the ledger and passed to a search engine as side information. |
 
+Non-finite floats in `info`, at any depth, are stored as the strings `"nan"`, `"inf"`, or `"-inf"`, and any other value the ledger cannot write is stored as its `repr`, so the run keeps its metrics and verdict. A non-finite item score under `Claim(covers="seeds_and_items")` is different: the interval reads it, so that run is recorded as crashed.
+
 A returned mapping is converted to `EvaluationResult` with empty `info`. A missing claim or guard
 metric records a crashed run and makes the study `INADMISSIBLE`, before a gate decision. An
 exception in the evaluator does the same. A metric that is NaN, infinite, or not a number does the

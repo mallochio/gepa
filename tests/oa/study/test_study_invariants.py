@@ -175,3 +175,23 @@ def test_non_finite_metric_is_a_crashed_run_with_a_verdict(tmp_path: Path, value
     assert ledger.sealed_open_count() == opened
     assert run_study(study, tmp_path).verdict is Verdict.INADMISSIBLE
     assert Ledger.open(tmp_path / "ledger.jsonl").sealed_open_count() == opened
+
+
+class _LoggedNonFinite(SyntheticArmEvaluator):
+    """Return the synthetic metrics with non-finite values nested in the run's info."""
+
+    def __call__(self, candidate: object, context: RunContext) -> EvaluationResult:
+        result = super().__call__(candidate, context)
+        info = {"curve": {"loss": [1.0, float("nan"), float("-inf")]}, "nested": [[float("inf")]]}
+        return EvaluationResult(metrics=result.metrics, info=info)
+
+
+def test_non_finite_info_is_stored_as_text_and_the_run_stands(tmp_path: Path) -> None:
+    effect = effect_for_sd_ratio(0.25, EffectType.CONSTANT, magnitude=0.2)
+    clean = run_study(_study(), tmp_path / "clean")
+    logged = run_study(replace(_study(), evaluator=_LoggedNonFinite(effect)), tmp_path / "logged")
+
+    assert logged.verdict is clean.verdict
+    assert logged.reason == clean.reason
+    run = next(iter(Ledger.open(tmp_path / "logged" / "ledger.jsonl").run_records().values()))
+    assert run["info"] == {"curve": {"loss": [1.0, "nan", "-inf"]}, "nested": [["inf"]]}
