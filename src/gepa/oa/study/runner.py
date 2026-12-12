@@ -266,6 +266,8 @@ def run_study(study: Study, run_dir: str | Path | None = None, *, campaign: str 
 
 def run_on_ledger(study: Study, ledger: Ledger, path: Path, campaign: Campaign | None = None) -> StudyResult:
     """Run or resume a study on an open ledger; ``path`` is where a search treatment keeps its files."""
+    if campaign is not None and ledger.last("verdict") is None:
+        campaign.verify()
     registration = ensure_registration(study, ledger)
     if registration is not None:
         return registration

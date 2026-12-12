@@ -27,6 +27,7 @@ from gepa.oa.study import (
     run_study,
     split_disjointness_check,
 )
+from gepa.oa.study.ledger import LedgerIntegrityError
 from gepa.oa.study.preflight.core import held_out_used_once
 
 DEV = tuple(f"d{index}" for index in range(120))
@@ -287,3 +288,49 @@ def test_a_campaign_matches_held_out_items_by_content_not_by_cluster_key(tmp_pat
     refused = run_study(second, campaign=tmp_path)
     assert refused.verdict is Verdict.INADMISSIBLE
     assert "already opened these held-out items" in refused.reason
+
+
+def test_a_campaign_drops_a_torn_last_line_and_carries_on(tmp_path: Path) -> None:
+    study = _study(_honest)
+    run_study(study, campaign=tmp_path)
+    record_file = tmp_path / "campaign.jsonl"
+    good = record_file.read_bytes()
+    record_file.write_bytes(good[:-15])
+    looser = replace(study, name="v2", claim=replace(study.claim, alpha=0.2))
+    refused = run_study(looser, campaign=tmp_path)
+    assert refused.verdict is Verdict.INADMISSIBLE
+    assert "already opened these held-out items" in refused.reason
+    record = Ledger.open(record_file)
+    assert len(record.events("torn_line_dropped")) == 1
+    assert [len(record.events(event)) for event in ("study", "opening_started", "refused")] == [2, 1, 1]
+
+
+def test_a_campaign_stops_on_a_damaged_record_before_writing_to_the_study(tmp_path: Path) -> None:
+    study = _study(_honest)
+    run_study(study, campaign=tmp_path)
+    record_file = tmp_path / "campaign.jsonl"
+    record_file.write_text(record_file.read_text().replace('"name":"mistakes"', '"name":"edited"', 1))
+    looser = replace(study, name="v2", claim=replace(study.claim, alpha=0.2))
+    with pytest.raises(LedgerIntegrityError, match=r"campaign\.jsonl.*restore"):
+        run_study(looser, campaign=tmp_path)
+    assert (tmp_path / looser.spec_hash()[:12] / "ledger.jsonl").read_text(encoding="utf-8") == ""
+
+
+def test_a_campaign_refuses_a_second_study_when_the_first_was_cut_off_at_its_opening(tmp_path: Path) -> None:
+    study = _study(_honest)
+    append = Ledger.append
+
+    def stop_after_opening(self: Ledger, event: str, payload: dict | None = None) -> dict:
+        record = append(self, event, payload)
+        if event == "sealed_open":
+            raise KeyboardInterrupt
+        return record
+
+    with patch.object(Ledger, "append", stop_after_opening), pytest.raises(KeyboardInterrupt):
+        run_study(study, campaign=tmp_path)
+    calls: list[str] = []
+    looser = replace(study, name="v2", claim=replace(study.claim, alpha=0.2), evaluator=_counting(calls))
+    refused = run_study(looser, campaign=tmp_path)
+    assert refused.verdict is Verdict.INADMISSIBLE
+    assert "already opened these held-out items" in refused.reason
+    assert calls == []

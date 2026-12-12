@@ -27,6 +27,9 @@ def open_confirm_split(study: Study, results_dir: str | Path) -> StudyResult | N
         assert error is not None
         return error
     finished = ledger.has("verdict")
+    campaign = Campaign.around(path)
+    if campaign is not None and not finished:
+        campaign.verify()
     if not finished or ledger.has("registration"):
         registration = ensure_registration(study, ledger)
         if registration is not None:
@@ -35,7 +38,6 @@ def open_confirm_split(study: Study, results_dir: str | Path) -> StudyResult | N
         raise ValueError(f"Cannot open the confirm split in {path}: the ledger already has a verdict.")
     if any(terminal_gate(ledger, rung) is not None for rung in study.ladder.rungs):
         raise ValueError(f"Cannot open the confirm split in {path}: a terminal gate already decided the study.")
-    campaign = Campaign.around(path)
     if campaign is None:
         return _open(study, ledger)
     return campaign.gate(study, ledger, lambda: _open(study, ledger))
