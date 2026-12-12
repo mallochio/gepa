@@ -177,7 +177,7 @@ Answer-only loss was better on the development split at 100 and 200 steps and wo
 split at 400. A comparison at 100 steps alone would have reported the opposite. The confirm rung
 changes both the compute and the split, so this verdict does not say which caused the reversal.
 
-**A campaign holds every try at one question.** One campaign is one research question and the held-out items that answer it; start a new one for a new question or for new held-out items. `run_study(study, campaign="runs/sft")` runs each
+**A campaign holds every try at one question.** One campaign is one research question and the held-out items that answer it; start a new one for a new question or for new held-out items. If results from a held-out set you already opened shaped the new question, confirm it on fresh held-out data, because a second campaign folder does not know what the first one saw. `run_study(study, campaign="runs/sft")` runs each
 spec in its own directory, named by the first 12 characters of its spec hash, and records each study
 and each held-out opening in `runs/sft/campaign.jsonl`. Rerunning the same command prints the stored
 verdict and runs nothing, and an interrupted run resumes where it stopped. A changed spec, even only
@@ -185,7 +185,9 @@ verdict and runs nothing, and an interrupted run resumes where it stopped. A cha
 held-out split already answered the question; a study with fresh held-out items runs. A ledger cut
 back to before its held-out opening is refused the same way. A run directory inside a campaign joins it
 even without `campaign=`. Outside every campaign, `run_study(study, run_dir)` works as before: one
-directory holds one study and refuses a changed spec, and no other directory is checked.
+directory holds one study and refuses a changed spec, and no other directory is checked. A run directory
+takes one process at a time, with or without a campaign; a second process is refused at once. On Windows
+no lock is taken, so run one process at a time there.
 
 ## Read the verdict
 

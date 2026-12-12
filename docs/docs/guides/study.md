@@ -326,13 +326,13 @@ The run directory is the unit of resume. Use a new directory for a new registrat
 
 ### Campaigns: every try at one question
 
-A campaign is one research question and the held-out items that answer it. Put every try at that question in one campaign, so those items get one look across all of them. Start a new campaign for a new question, or when you have new held-out items for the same question.
+A campaign is one research question and the held-out items that answer it. Put every try at that question in one campaign, so those items get one look across all of them. Start a new campaign for a new question, or when you have new held-out items for the same question. If results from a held-out set you already opened shaped the new question, confirm it on fresh held-out data, because a second campaign folder does not know what the first one saw.
 
 `run_study(study, campaign="runs/sft")` runs the study in `runs/sft/<first 12 characters of the spec
 hash>` and keeps `runs/sft/campaign.jsonl`, a hash-chained record of each study, each refusal, and each
 held-out opening with the hash of that study's `sealed_open` record. A `run_dir` under a directory
 that holds a `campaign.jsonl`, and `open_confirm_split` there, join the campaign too. Before a study
-runs, and again under a file lock before its held-out split opens, the campaign ends it `INADMISSIBLE`
+runs, and again under the campaign's lock before its held-out split opens, the campaign ends it `INADMISSIBLE`
 when:
 
 - another run directory in the campaign already opened the same held-out items, matched by content in
@@ -345,6 +345,11 @@ An incomplete last line of `campaign.jsonl`, left by a crash mid-write, is dropp
 record. Any other damage stops the run with an error, and nothing is written to the study. A run
 directory outside every campaign is unchanged: the spec hash, the ledger, and resume are as before, and
 no other directory is checked.
+
+A run directory takes one process at a time, with or without a campaign. A second `run_study` or
+`open_confirm_split` on the same directory is refused at once, with an error that names the directory.
+A campaign record is locked the same way, and a second process on it waits its turn. On Windows neither
+lock is taken, so run one process at a time in a campaign or a run directory there.
 
 ### Register without running
 
@@ -929,14 +934,16 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
   so it catches only the same keys. It counts a torn opening line as an opening.
 - **Cutting a ledger after its held-out opening repeats the look without a campaign.** Keep the study's
   `sealed_open` line, delete its held-out run records and its verdict, and rerun: the held-out split is
-  evaluated again, and no check in a plain run notices. Inside a campaign the cut is refused, except that
-  a crash after a held-out write and before its campaign record, followed by a cut of that ledger record,
-  still repeats the look.
+  evaluated again, and no check in a plain run notices. Inside a campaign the cut is refused: the campaign
+  records each held-out run and verdict on the confirm rung as the ledger writes it, whatever the split is
+  called. The exception is a crash after such a write and before its campaign record, followed by a cut of
+  that ledger record, which still repeats the look.
 - **A campaign lives in a directory you control.** It does not protect against a second campaign
   folder, a run directory outside every campaign, never passing `campaign=`, deleting or cutting the
   end of `campaign.jsonl`, or editing its last line and recomputing that hash. A held-out set with one
   item changed counts as fresh. Rerunning a finished study returns its stored verdict without reading
-  the record. Closing these needs a process that holds the record and the held-out items out of your
+  the record. A crash between a study write and its campaign record, followed by a cut of that entry, can
+  repeat a look. Closing these needs a process that holds the record and the held-out items out of your
   code's reach.
 - **File tracking stops at Python source.** With `checks=` or `harness=`, Gauntlet hashes the project
   modules your evaluator and checks reach through their globals. A notebook, a data or config file,

@@ -244,3 +244,5 @@ Each claim above was checked against the saved files. All four are wrong or over
 - **"Closes all three holes" holds only for identical held-out content inside one campaign.** R3c, R5c, and R8c reuse identical held-out items, and R5c cuts the ledger before its opening. At `d30f05b` the campaign's digest included each item's cluster key, so identical items under another key got through, a case these results do not cover. The content-only digest in `4ea644e` closes it. A cut after the held-out opening, which these runs did not test, still gets through.
 
 **Update, 2026-12-12:** since a write hook records each held-out run and verdict as the ledger writes it, a campaign refuses the cut above, except a record written just before a crash and cut back before the next run; without a campaign it still gets through.
+
+**Update, 2026-12-12 (later):** before `a03008e`, the write hook recorded only held-out runs whose split was named `held-out`, so a split under any other name (such as `test`) could be cut and rerun inside a campaign. From `a03008e`, it records each confirm-rung run and verdict whatever the split is called.
