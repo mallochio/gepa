@@ -33,6 +33,16 @@ class StudyCheck:
         return "\n".join(self.lines)
 
 
+def _purpose_lines(study: Study) -> list[str]:
+    """Return why the study exists, the population it speaks for, and what each arm changes, when stated."""
+    lines = [f"  {label:<12} {text}" for label, text in (("why", study.why), ("population", study.population)) if text]
+    arms = [(arm.name, getattr(arm, "change", "")) for arm in (study.baseline, study.treatment)]
+    if any(change for _, change in arms):
+        described = [f"{name}: {change or 'no change stated'}" for name, change in arms]
+        lines += [f"  arms         {described[0]}", f"               {described[1]}"]
+    return lines
+
+
 def _rung_lines(study: Study) -> list[str]:
     """Return one line per rung and the best and worst case cost."""
     lines = ["  ladder"]
@@ -260,6 +270,7 @@ def _split_lines(study: Study) -> list[str]:
 def check_study(study: Study, *, pilot: bool = True) -> StudyCheck:
     """Return a human-readable dry run, optionally with one pilot evaluation."""
     lines = [f"Study {study.name}"]
+    lines.extend(_purpose_lines(study))
     lines.extend(_rung_lines(study))
     lines.extend(_effect_lines(study))
     lines.extend(_extension_lines(study))

@@ -20,6 +20,10 @@ def _other_seed_count(study: Study) -> Study:
     return replace(study, ladder=replace(study.ladder, rungs=rungs))
 
 
+def _other_reason(study: Study) -> Study:
+    return replace(study, why="A reason written after the result.")
+
+
 def _finished(study: Study, run_dir: Path) -> StudyResult:
     return run_study(study, run_dir)
 
@@ -42,7 +46,7 @@ def _gated_without_verdict(study: Study, run_dir: Path) -> StudyResult:
     return result
 
 
-@pytest.mark.parametrize("change", [_other_claim, _other_seed_count])
+@pytest.mark.parametrize("change", [_other_claim, _other_seed_count, _other_reason])
 @pytest.mark.parametrize("state", [_finished, _interrupted, _gated_without_verdict])
 def test_changed_spec_is_refused_and_writes_nothing(tmp_path: Path, state, change) -> None:
     clean = run_study(make_study(), tmp_path / "clean")

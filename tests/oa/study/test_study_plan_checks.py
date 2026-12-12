@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from gepa.oa.study import (
@@ -16,6 +18,7 @@ from gepa.oa.study import (
     check_study,
     confirm,
     ladder,
+    run_study,
     scale,
     screen,
 )
@@ -174,3 +177,28 @@ def test_check_reports_cost_power_and_a_pilot() -> None:
     assert "one-sided null rate 0.025" in text
     assert report.observed_sd is not None
     assert "baseline" in text and "treatment" in text
+
+
+def test_a_spec_without_the_stated_reason_keeps_its_registered_hash() -> None:
+    assert _study().spec_hash() == "ed0b8f8f7fe2f0d1cd9d4a2ae956a222d807ac027eb0a85abb3a50bb37302283"
+
+
+def test_the_stated_reason_and_arm_changes_are_printed_and_hashed(tmp_path) -> None:
+    plain = _study()
+    stated = replace(
+        plain,
+        why="Copied prompt tokens may slow learning the answer.",
+        population="tiny character models learning addition",
+        treatment=Arm("treatment", "treatment", change="loss on answer tokens only"),
+    )
+
+    check = str(check_study(stated, pilot=False))
+    summary = run_study(stated, tmp_path).summary
+    assert "  why          Copied prompt tokens may slow learning the answer." in check
+    assert "  arms         baseline: no change stated" in check
+    assert "               treatment: loss on answer tokens only" in check
+    assert "Why this study: Copied prompt tokens may slow learning the answer." in summary
+    assert "Population: tiny character models learning addition" in summary
+    assert "Arms: baseline (no change stated); treatment (loss on answer tokens only)" in summary
+    assert "why" not in str(check_study(plain, pilot=False)).split("\n")[1]
+    assert len({plain.spec_hash(), stated.spec_hash(), replace(stated, why="Another reason.").spec_hash()}) == 3

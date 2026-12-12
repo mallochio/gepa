@@ -119,6 +119,8 @@ class Study:
     claim: Claim = field(default_factory=Claim)
     ladder: Ladder = field(default_factory=Ladder)
     preflight: tuple[PreflightCheck, ...] = ()
+    why: str = ""
+    population: str = ""
 
     def __post_init__(self) -> None:
         """Reject an unnamed study, a duplicate arm, or an impossible plan."""
@@ -143,8 +145,10 @@ class Study:
         return check_study(self, pilot=pilot)
 
     def spec_payload(self) -> dict[str, Any]:
-        """Return the complete, hashable payload of the frozen spec."""
+        """Return the complete, hashable payload of the frozen spec; ``why`` and ``population`` only when set."""
+        stated = {key: value for key, value in (("why", self.why), ("population", self.population)) if value}
         return {
+            **stated,
             "name": self.name,
             "hypothesis": self.hypothesis,
             "baseline": self.baseline.payload(),
