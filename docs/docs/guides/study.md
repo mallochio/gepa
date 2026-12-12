@@ -229,9 +229,12 @@ Every evaluation and preflight check receives a `RunContext`.
 | `seed` | `int` | The seed number. Preflight checks receive 0. |
 | `split` | `Split` | The held-out split for confirm evaluations after it opens; the development split otherwise. |
 | `example` | `Any` or `None` | One item, when a search engine evaluates a single example. The normal runner leaves this `None`. |
-| `study` | `Study` or `None` | `None` for evaluators and custom checks; only the built-in split and held-out reuse checks receive the study. |
 
-Before confirm, Gauntlet keeps held-out items out of the inputs it gives evaluators; it cannot stop code from loading them from a file or a module global.
+This is an input boundary, not a sandbox: before confirm Gauntlet keeps held-out items out of evaluator inputs, but code in the same process can still read files, module globals, or inspect Python frames and objects.
+
+Gauntlet no longer hands the full Study to evaluators or custom checks. Use `context.split`,
+`context.rung`, or `context.arm`, or close over the specific values you need when you build the
+evaluator or check. To check that the splits are disjoint, use `split_disjointness_check()`.
 
 `context.candidate` is a convenience property. There is no context method that streams metrics
 during a run in this version; return all metrics from the evaluator.
@@ -633,9 +636,10 @@ print(learning_rate_positive.run({"lr": 0.01}, None))
 
 The function takes no arguments, the arm's settings (its `Arm` candidate), or the settings and the
 run context, and returns a `CheckResult` with `passed` and `detail`. The run context has `seed=0`
-and the development split, including before confirm opens the held-out split. An exception inside a check becomes a failure with the
-exception's type and message. The function's own source enters the spec hash, so an edit to its body
-changes the spec. `@check` returns a `PreflightCheck`, which goes in `checks=`.
+and the development split, including before confirm opens the held-out split. An exception inside
+a check becomes a failure with the exception's type and message. The function's own source enters
+the spec hash, so an edit to its body changes the spec. `@check` returns a `PreflightCheck`, which
+goes in `checks=`.
 
 The older form still works: a `PreflightCheck(name, fn)` whose `fn` takes `(candidate, context)`.
 

@@ -226,19 +226,34 @@ class Ladder:
 
 @dataclass(frozen=True)
 class RunContext:
-    """One arm, rung, seed, and split; only internal checks get a study reference."""
+    """One arm, rung, seed, and split."""
 
     rung: Rung
     arm: Arm
     seed: int
     split: Split
     example: Any | None = None
-    study: Any | None = None
+
+    def __getattr__(self, name: str) -> Any:
+        """Explain how callers should migrate from the old study attribute."""
+        if name == "study":
+            raise AttributeError(
+                "Gauntlet no longer hands the Study to evaluators or checks. Use context.split, context.rung, "
+                "or context.arm, or close over the values you need when building your evaluator or check."
+            )
+        raise AttributeError(name)
 
     @property
     def candidate(self) -> Any:
         """Return the candidate for the selected arm."""
         return self.arm.candidate
+
+
+@dataclass(frozen=True, kw_only=True)
+class _StudyCheckContext(RunContext):
+    """A run context with the plan available to a built-in protocol check."""
+
+    study: Any
 
 
 @dataclass(frozen=True)

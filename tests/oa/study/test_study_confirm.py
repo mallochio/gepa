@@ -50,7 +50,7 @@ def test_evaluator_only_receives_held_out_items_at_confirm(tmp_path: Path) -> No
         ("confirm", True),
     }
     for context, opened in seen:
-        assert context.study is None and context.example is None
+        assert not hasattr(context, "study") and context.example is None
         assert not hasattr(context.rung, "study") and not hasattr(context.rung, "splits")
         assert context.split == (study.splits.held_out if opened else study.splits.dev)
 
@@ -74,11 +74,11 @@ def test_pilot_and_custom_preflight_only_receive_dev_items(tmp_path: Path) -> No
     study.check()
     dev = study.splits.dev.items
     assert {context.split.items for context in seen} == {dev, dev[len(dev) // 2 :]}
-    assert all(context.study is None for context in seen)
+    assert all(not hasattr(context, "study") for context in seen)
 
     assert run_study(study, tmp_path).verdict is Verdict.CONFIRMED
     assert {context.rung.role for context in checked} == {"screen", "scale", "confirm"}
-    assert all(context.study is None and context.split == study.splits.dev for context in checked)
+    assert all(not hasattr(context, "study") and context.split == study.splits.dev for context in checked)
 
 
 def test_confirm_run_registers_and_reads_the_verdict(tmp_path: Path) -> None:

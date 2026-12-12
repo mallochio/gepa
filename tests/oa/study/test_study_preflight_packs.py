@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from types import SimpleNamespace
 from pathlib import Path
+from types import SimpleNamespace
 
 from gepa.oa.study import (
     Arm,
@@ -21,8 +21,9 @@ from gepa.oa.study import (
     Verdict,
     run_study,
 )
+from gepa.oa.study.entities import _StudyCheckContext
 from gepa.oa.study.gates import EffectType
-from gepa.oa.study.preflight import HookAdapter, core, sft
+from gepa.oa.study.preflight import CheckResult, FingerprintedCheck, HookAdapter, PreflightCheck, core, sft
 from gepa.oa.study.simulation import default_ladder, effect_for_sd_ratio
 
 SEARCH_ITEMS = (
@@ -99,7 +100,7 @@ def _make_study(*, preflight: tuple = ()) -> Study:
 
 def _context(study: Study) -> RunContext:
     rung = study.ladder.rungs[0]
-    return RunContext(
+    return _StudyCheckContext(
         rung=rung,
         arm=study.baseline,
         seed=0,
@@ -142,7 +143,9 @@ def test_replay_and_split_checks_reject_changes() -> None:
             held_out=Split("confirm", SEARCH_ITEMS, cluster_key="id"),
         )
     )
-    context = RunContext(rung=context.rung, arm=context.arm, seed=0, split=overlapping.splits.search, study=overlapping)
+    context = _StudyCheckContext(
+        rung=context.rung, arm=context.arm, seed=0, split=overlapping.splits.search, study=overlapping
+    )
     assert not split_check.run("candidate", context).passed
 
 
@@ -196,6 +199,43 @@ def test_core_and_sft_packs_run_end_to_end(tmp_path: Path) -> None:
     assert preflight
     assert all(event["payload"]["passed"] for event in preflight)
     assert {event["payload"]["check"] for event in preflight} == EXPECTED_CHECKS
+
+
+def test_custom_check_cannot_inherit_held_out_access(tmp_path: Path) -> None:
+    def read_held_out(candidate: object, context: RunContext) -> CheckResult:
+        """Try to get held-out items through a normal check argument."""
+        del candidate
+        return CheckResult(True, str(context.study.splits.held_out.items[:3]))
+
+    wrapper = type(core.held_out_used_once(tmp_path))
+    study = _make_study(preflight=(wrapper("custom", read_held_out),))
+    result = run_study(study, tmp_path / "run")
+
+    assert result.verdict is Verdict.INADMISSIBLE
+    assert "Gauntlet no longer hands the Study to evaluators or checks" in result.summary
+
+
+def test_fingerprinted_split_check_still_runs(tmp_path: Path) -> None:
+    check = PreflightCheck("splits", FingerprintedCheck(core.split_disjointness, {"v": 1}))
+    result = run_study(_make_study(preflight=(check,)), tmp_path)
+
+    assert result.verdict is Verdict.CONFIRMED
+
+
+def test_evaluator_study_access_explains_how_to_migrate(tmp_path: Path) -> None:
+    def evaluate(candidate: object, context: RunContext) -> dict[str, float]:
+        """Use the old context API to name the score."""
+        del candidate
+        return {context.study.claim.metric: 0.5}
+
+    study = replace(_make_study(), evaluator=evaluate)
+    pilot = str(study.check())
+    result = run_study(study, tmp_path)
+
+    assert result.verdict is Verdict.INADMISSIBLE
+    for text in (pilot, result.summary):
+        assert "Gauntlet no longer hands the Study to evaluators or checks" in text
+        assert all(term in text for term in ("context.split", "context.rung", "context.arm", "close over"))
 
 
 def test_failing_sft_check_stops_the_rung_before_any_run(tmp_path: Path) -> None:

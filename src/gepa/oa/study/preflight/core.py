@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from types import FunctionType
 from typing import TYPE_CHECKING, Any
+from weakref import WeakSet
 
 from gepa.oa.study.fingerprint import canonical_json
 from gepa.oa.study.preflight._types import CheckResult, FingerprintedCheck, PreflightCheck
@@ -15,10 +17,7 @@ if TYPE_CHECKING:
     from gepa.oa.study.spec import RunContext, Split, Study
 
 HELD_OUT_CHECK = "core: held-out split used once"
-
-
-class HeldOutUseCheck(PreflightCheck):
-    """The built-in ledger check that needs access to the frozen study."""
+_HELD_OUT_CHECKS: WeakSet[Callable[[Any, RunContext], CheckResult]] = WeakSet()
 
 
 def file_sha256(path: str | Path) -> str:
@@ -160,7 +159,8 @@ def held_out_used_once(runs: str | Path) -> PreflightCheck:
                 )
         return CheckResult(True, f"no other spec opened held-out items {digest} under {root}")
 
-    return HeldOutUseCheck(HELD_OUT_CHECK, FingerprintedCheck(check, {"runs": str(root)}))
+    _HELD_OUT_CHECKS.add(check)
+    return PreflightCheck(HELD_OUT_CHECK, FingerprintedCheck(check, {"runs": str(root)}))
 
 
 def split_disjointness(candidate: Any, context: RunContext) -> CheckResult:
@@ -178,6 +178,16 @@ def split_disjointness(candidate: Any, context: RunContext) -> CheckResult:
 def split_disjointness_check() -> PreflightCheck:
     """Return the split-disjointness check as a reusable preflight check."""
     return PreflightCheck("core: splits disjoint", split_disjointness)
+
+
+def _study_check(check: PreflightCheck) -> Callable[[Any, RunContext], CheckResult] | None:
+    """Select the original built-in callable, never a wrapper or a user-defined dispatch method."""
+    callback = check.check
+    if type(callback) is FingerprintedCheck:
+        callback = callback._check
+    if callback is split_disjointness or (type(callback) is FunctionType and callback in _HELD_OUT_CHECKS):
+        return callback
+    return None
 
 
 def core_pack(

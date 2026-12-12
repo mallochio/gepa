@@ -95,7 +95,6 @@ def _context(study: Study) -> RunContext:
         arm=study.baseline,
         seed=0,
         split=study.splits.search,
-        study=study,
     )
 
 
