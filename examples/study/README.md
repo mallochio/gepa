@@ -323,7 +323,8 @@ SST-2 study on a local model.
   fresh), or rerunning a finished study, which returns its stored verdict without reading the record. Only
   a process that holds the record and the held-out items out of your code's reach could stop these. A cut
   of the ledger after its held-out opening repeats the look outside a campaign; inside one it is refused,
-  except a held-out run or verdict written just before a crash and cut back before the next run.
+  except that a crash after a held-out write and before its campaign record, followed by a cut of that
+  ledger record, still repeats the look.
 - **This is an input boundary, not a sandbox.** Gauntlet withholds held-out items from evaluator inputs before confirm. Code in the same process can still find them in files, module globals, or Python frames and objects.
 - **It runs your code in your process.** There is no scheduler, GPU provisioning, or retry. A long
   study is a series of runs on the same directory.

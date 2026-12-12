@@ -918,8 +918,9 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
   counts a torn opening line as an opening.
 - **Cutting a ledger after its held-out opening repeats the look without a campaign.** Keep the study's
   `sealed_open` line, delete its held-out run records and its verdict, and rerun: the held-out split is
-  evaluated again, and no check in a plain run notices. Inside a campaign the cut is refused, except for
-  a held-out run or verdict written just before a crash and cut back before the next run in the campaign.
+  evaluated again, and no check in a plain run notices. Inside a campaign the cut is refused, except that
+  a crash after a held-out write and before its campaign record, followed by a cut of that ledger record,
+  still repeats the look.
 - **A campaign lives in a directory you control.** It does not protect against a second campaign
   folder, a run directory outside every campaign, never passing `campaign=`, deleting or cutting the
   end of `campaign.jsonl`, or editing its last line and recomputing that hash. A held-out set with one
