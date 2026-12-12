@@ -226,7 +226,7 @@ class Ladder:
 
 @dataclass(frozen=True)
 class RunContext:
-    """Everything the evaluator needs to identify one arm, rung, and seed."""
+    """One arm, rung, seed, and split; only internal checks get a study reference."""
 
     rung: Rung
     arm: Arm

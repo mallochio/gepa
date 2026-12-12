@@ -36,7 +36,7 @@ def pilot_run(study: Study, seeds: int = 2) -> tuple[dict[str, dict[str, float]]
     first = study.ladder.first_seed + rung.cap
     for seed in range(seeds):
         for arm in arms:
-            context = RunContext(rung=rung, arm=arm, seed=first + seed, split=study.splits.dev, study=study)
+            context = RunContext(rung=rung, arm=arm, seed=first + seed, split=study.splits.dev)
             evaluated, problem = _pilot_result(study, arm, context)
             if evaluated is None:
                 return metrics, None, [f"  pilot        {problem}"]
@@ -75,7 +75,7 @@ def _split_lines(study: Study, seed: int, full: float | None) -> list[str]:
         return []
     half = Split(study.splits.dev.name, items[len(items) // 2 :], study.splits.dev.cluster_key)
     rung = study.ladder.rungs[0]
-    context = RunContext(rung=rung, arm=study.baseline, seed=seed, split=half, study=study)
+    context = RunContext(rung=rung, arm=study.baseline, seed=seed, split=half)
     evaluated, _ = _pilot_result(study, study.baseline, context)
     if evaluated is None or evaluated.metrics.get(study.claim.metric) != full:
         return []

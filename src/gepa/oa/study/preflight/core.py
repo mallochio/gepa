@@ -17,6 +17,10 @@ if TYPE_CHECKING:
 HELD_OUT_CHECK = "core: held-out split used once"
 
 
+class HeldOutUseCheck(PreflightCheck):
+    """The built-in ledger check that needs access to the frozen study."""
+
+
 def file_sha256(path: str | Path) -> str:
     """Return the SHA-256 digest of a file's bytes."""
     digest = hashlib.sha256()
@@ -156,7 +160,7 @@ def held_out_used_once(runs: str | Path) -> PreflightCheck:
                 )
         return CheckResult(True, f"no other spec opened held-out items {digest} under {root}")
 
-    return PreflightCheck(HELD_OUT_CHECK, FingerprintedCheck(check, {"runs": str(root)}))
+    return HeldOutUseCheck(HELD_OUT_CHECK, FingerprintedCheck(check, {"runs": str(root)}))
 
 
 def split_disjointness(candidate: Any, context: RunContext) -> CheckResult:

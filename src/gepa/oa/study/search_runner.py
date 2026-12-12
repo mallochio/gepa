@@ -17,23 +17,17 @@ from gepa.oa.study.verdict import StudyResult, record_verdict
 
 def _search_evaluator(study: Study, search: Search, rung: Rung) -> Callable[..., tuple[float, dict[str, Any]]]:
     """Adapt the study evaluator to optimize_anything's evaluator signature."""
+    evaluator, split = study.evaluator, study.splits.dev
+    metric, lower_is_better = study.claim.metric, study.claim.direction == "lower"
+    arm_name, seed = search.name, search.seed_number
 
     def evaluate(candidate: Any, example: Any | None = None, **kwargs: Any) -> tuple[float, dict[str, Any]]:
         """Score one search candidate on the search split."""
         del kwargs
-        context = RunContext(
-            rung=rung,
-            arm=Arm(search.name, candidate),
-            seed=search.seed_number,
-            split=study.splits.search,
-            example=example,
-            study=study,
-        )
-        result = as_evaluation_result(study.evaluator(candidate, context))
-        score = float(result.metrics[study.claim.metric])
-        if study.claim.direction == "lower":
-            score = -score
-        return score, {"metrics": result.metrics, **result.info}
+        context = RunContext(rung=rung, arm=Arm(arm_name, candidate), seed=seed, split=split, example=example)
+        result = as_evaluation_result(evaluator(candidate, context))
+        score = float(result.metrics[metric])
+        return (-score if lower_is_better else score), {"metrics": result.metrics, **result.info}
 
     return evaluate
 

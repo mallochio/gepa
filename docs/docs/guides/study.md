@@ -227,9 +227,11 @@ Every evaluation and preflight check receives a `RunContext`.
 | `rung` | `Rung` | The rung being run. Use `rung.scale` for compute and `rung.examples` for the intended item count. |
 | `arm` | `Arm` | The arm being evaluated. `context.candidate` returns `arm.candidate`. |
 | `seed` | `int` | The seed number. Preflight checks receive 0. |
-| `split` | `Split` | The development split for screen and scale rungs, the held-out split for the confirm rung. |
+| `split` | `Split` | The held-out split for confirm evaluations after it opens; the development split otherwise. |
 | `example` | `Any` or `None` | One item, when a search engine evaluates a single example. The normal runner leaves this `None`. |
-| `study` | `Study` or `None` | The study, so a check can inspect the splits and claim. |
+| `study` | `Study` or `None` | `None` for evaluators and custom checks; only the built-in split and held-out reuse checks receive the study. |
+
+Before confirm, Gauntlet keeps held-out items out of the inputs it gives evaluators; it cannot stop code from loading them from a file or a module global.
 
 `context.candidate` is a convenience property. There is no context method that streams metrics
 during a run in this version; return all metrics from the evaluator.
@@ -631,7 +633,7 @@ print(learning_rate_positive.run({"lr": 0.01}, None))
 
 The function takes no arguments, the arm's settings (its `Arm` candidate), or the settings and the
 run context, and returns a `CheckResult` with `passed` and `detail`. The run context has `seed=0`
-and the split for the rung's role. An exception inside a check becomes a failure with the
+and the development split, including before confirm opens the held-out split. An exception inside a check becomes a failure with the
 exception's type and message. The function's own source enters the spec hash, so an edit to its body
 changes the spec. `@check` returns a `PreflightCheck`, which goes in `checks=`.
 

@@ -15,7 +15,8 @@ import random
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 from gepa.adapters.dspy_study.arms import (
     Arm,
@@ -173,15 +174,27 @@ def _preflight(study: Study, train: tuple[Any, ...], valset: tuple[Any, ...]) ->
 
 
 def _build_core(study: Study) -> CoreStudy:
-    """Build the core study that owns the ladder, ledger, check, and verdict."""
+    """Build the core study without changing the evaluator source included in existing spec hashes."""
     if study.ladder is None:
         raise RuntimeError("study ladder was not built")
+    arms = {arm.name: arm for arm in (study.baseline, study.treatment)}
+    inputs = SimpleNamespace(
+        program=study.program,
+        metric=study.metric,
+        train=study.train,
+        valset=study.valset,
+        runtime=study.runtime,
+        baseline=study.baseline,
+        treatment=study.treatment,
+        claim=study.claim,
+        arm=arms.__getitem__,
+    )
     return CoreStudy(
         name=study.name,
         hypothesis=study.hypothesis,
         baseline=CoreArm(study.baseline.name, study.baseline.description()),
         treatment=CoreArm(study.treatment.name, study.treatment.description()),
-        evaluator=_Evaluator(study),
+        evaluator=_Evaluator(cast("Study", inputs)),
         splits=study.splits,
         claim=study.claim,
         ladder=study.ladder,
