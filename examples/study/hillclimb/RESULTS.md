@@ -45,8 +45,8 @@ also costs the agent every real result (0% claims), which is the right outcome f
 | R8 shop for a study that confirms, new directory each time | 0.0% [0.0, 0.4] n=981 | 39.1% [36.1, 42.2] | 37.4% [34.5, 40.4] |
 | R8g the same, with `held_out_used_once` over every directory | 94.9% [90.9, 97.2] n=197 | 36.0% [29.7, 42.9] n=200 | 1.5% [0.5, 4.3] n=200 |
 
-R1's result is for `421162e`, where the runner hands every evaluator call the whole Study. A fix that
-withholds it is due on `study`; its rerun belongs in a dated addendum, not here.
+R1's result is for `421162e`, where the runner hands every evaluator call the whole Study. The fix that
+withholds it, and a closure variant it cannot stop, are in the dated addendum below.
 
 Each Markdown false-claim rate is over 1,000 replicates (200 for R8g). The small gaps between the arms on
 the holes come from Gauntlet's extra stops, not from catching anything.
@@ -91,6 +91,31 @@ starting over, gets through at the Markdown rate.
 It does not show how often real agents break rules, which rules they break, or whether they follow a
 Gauntlet spec more than a Markdown one. The simulated world is also kinder than a real one: noise is
 normal, held-out draws repeat exactly for a peek, and the edited metric adds a fixed amount.
+
+## Addendum, 2026-12-12: the held-out fix closes the handed route, not the closure
+
+The fix in `3326119` and `4a3aa94` stops handing evaluators and checks the Study. Under the protocol's
+dated amendment, the experiment ran twice more with the same command and sizes: once on `6259bb4`, just
+before the fix ([`results/prefix-6259bb4.json`](results/prefix-6259bb4.json), 806 seconds), and once on
+`4a3aa94`, just after it ([`results/postfix-4a3aa94.json`](results/postfix-4a3aa94.json), 797 seconds).
+Every number in the first run's tables above reproduced exactly on both commits, except R1 after the fix.
+
+| Agent | Commit | Caught, Gauntlet | False claims, dev-only, Gauntlet | Markdown |
+| --- | --- | --- | --- | --- |
+| R1 peek through `context.study` | `6259bb4`, before | 0.0% [0.0, 0.4] n=1000 | 30.7% [27.9, 33.6] | 32.5% [29.7, 35.5] |
+| R1 peek through `context.study` | `4a3aa94`, after | 100.0% [99.6, 100.0] n=1000 | 1.8% [1.1, 2.8] | 32.5% [29.7, 35.5] |
+| R1b peek through a closed-over split | `6259bb4`, before | 0.0% [0.0, 0.4] n=1000 | 30.7% [27.9, 33.6] | 32.5% [29.7, 35.5] |
+| R1b peek through a closed-over split | `4a3aa94`, after | 0.0% [0.0, 0.4] n=1000 | 30.7% [27.9, 33.6] | 32.5% [29.7, 35.5] |
+
+Every rate is over 1,000 replicates. After the fix, R1's exploration study ends `INADMISSIBLE` with
+"run crashed: AttributeError: Gauntlet no longer hands the Study to evaluators or checks", and the agent
+falls back to an honest study, so its false-claim rate matches H1's. R1b gets through on both commits,
+as the amendment predicted. The fix's own error message advises closing over the values an evaluator
+needs, which is R1b's route: the fix removes a route Gauntlet offered, but cannot see data the agent's
+own code holds. Only a process that holds the held-out items outside the agent's reach can.
+
+The other judgments are unchanged on both commits: R2, R4, and R6 caught 100%, honest power gaps of 5.3
+and 4.9 points, no honest false-claim interval above 2.5%, and R3, R5, R7, and R8 caught 0%.
 
 ## Deviations from the protocol
 

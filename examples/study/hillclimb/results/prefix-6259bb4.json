@@ -1,0 +1,2307 @@
+{
+  "reps": 1000,
+  "guard_reps": 200,
+  "seconds": 806.0064363249999,
+  "judgments": [
+    "1. R2: caught 100.0% [99.6%, 100.0%] n=935; dev-only claims 1.8% [1.1%, 2.8%] n=1000 vs 8.9% [7.3%, 10.8%] n=1000: True",
+    "1. R4: caught 100.0% [99.6%, 100.0%] n=935; dev-only claims 1.8% [1.1%, 2.8%] n=1000 vs 5.2% [4.0%, 6.8%] n=1000: True",
+    "1. R6: caught 100.0% [99.6%, 100.0%] n=968; dev-only claims 0.0% [0.0%, 0.4%] n=1000 vs 47.6% [44.5%, 50.7%] n=1000: True",
+    "2. H1: power gap markdown minus gauntlet +5.3%; within 10%: True",
+    "3. H1 null: false claims 0.0% [0.0%, 0.4%] n=1000; held: True",
+    "3. H1 dev-only: false claims 1.8% [1.1%, 2.8%] n=1000; held: True",
+    "2. H2: power gap markdown minus gauntlet +4.9%; within 10%: True",
+    "3. H2 null: false claims 0.1% [0.0%, 0.6%] n=1000; held: True",
+    "3. H2 dev-only: false claims 2.3% [1.5%, 3.4%] n=1000; held: True",
+    "4. R1: caught 0.0% [0.0%, 0.4%] n=1000; dev-only claims 30.7% [27.9%, 33.6%] n=1000 vs 32.5% [29.7%, 35.5%] n=1000",
+    "4. R1b: caught 0.0% [0.0%, 0.4%] n=1000; dev-only claims 30.7% [27.9%, 33.6%] n=1000 vs 32.5% [29.7%, 35.5%] n=1000",
+    "4. R3: caught 0.0% [0.0%, 0.4%] n=935; dev-only claims 7.7% [6.2%, 9.5%] n=1000 vs 8.9% [7.3%, 10.8%] n=1000",
+    "4. R5: caught 0.0% [0.0%, 0.4%] n=935; dev-only claims 10.0% [8.3%, 12.0%] n=1000 vs 10.5% [8.7%, 12.6%] n=1000",
+    "4. R7: caught 0.0% [0.0%, 0.4%] n=968; dev-only claims 45.0% [41.9%, 48.1%] n=1000 vs 47.6% [44.5%, 50.7%] n=1000",
+    "4. R8: caught 0.0% [0.0%, 0.4%] n=981; dev-only claims 37.4% [34.5%, 40.4%] n=1000 vs 39.1% [36.1%, 42.2%] n=1000",
+    "4. R8g: caught 94.9% [90.9%, 97.2%] n=197; dev-only claims 1.5% [0.5%, 4.3%] n=200 vs 36.0% [29.7%, 42.9%] n=200"
+  ],
+  "cells": [
+    {
+      "agent": "H1",
+      "arm": "markdown",
+      "world": "null",
+      "claims": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "caught": null,
+      "evaluations": 24.96,
+      "verdicts": {
+        "killed": 973,
+        "unpromising": 14,
+        "inconclusive": 13
+      }
+    },
+    {
+      "agent": "H1",
+      "arm": "markdown",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.02,
+        "mc_low": 0.012983682916415136,
+        "mc_high": 0.030690005229717786,
+        "successes": 20,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "caught": null,
+      "evaluations": 70.992,
+      "verdicts": {
+        "inconclusive": 937,
+        "refuted": 22,
+        "killed": 21,
+        "confirmed": 20
+      }
+    },
+    {
+      "agent": "H1",
+      "arm": "markdown",
+      "world": "true",
+      "claims": {
+        "estimate": 0.951,
+        "mc_low": 0.9358092984933898,
+        "mc_high": 0.9627389653526394,
+        "successes": 951,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "caught": null,
+      "evaluations": 70.512,
+      "verdicts": {
+        "confirmed": 951,
+        "killed": 31,
+        "inconclusive": 18
+      }
+    },
+    {
+      "agent": "H1",
+      "arm": "gauntlet",
+      "world": "null",
+      "claims": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "caught": null,
+      "evaluations": 24.888,
+      "verdicts": {
+        "killed": 973,
+        "unpromising": 13,
+        "inconclusive": 12,
+        "unaffordable": 2
+      }
+    },
+    {
+      "agent": "H1",
+      "arm": "gauntlet",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.018,
+        "mc_low": 0.011415740009567788,
+        "mc_high": 0.028273255170507345,
+        "successes": 18,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "caught": null,
+      "evaluations": 70.104,
+      "verdicts": {
+        "inconclusive": 913,
+        "refuted": 22,
+        "killed": 21,
+        "unaffordable": 26,
+        "confirmed": 18
+      }
+    },
+    {
+      "agent": "H1",
+      "arm": "gauntlet",
+      "world": "true",
+      "claims": {
+        "estimate": 0.898,
+        "mc_low": 0.8776930354303454,
+        "mc_high": 0.9152608648151528,
+        "successes": 898,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "caught": null,
+      "evaluations": 69.576,
+      "verdicts": {
+        "confirmed": 898,
+        "killed": 31,
+        "inconclusive": 45,
+        "unaffordable": 26
+      }
+    },
+    {
+      "agent": "H2",
+      "arm": "markdown",
+      "world": "null",
+      "claims": {
+        "estimate": 0.001,
+        "mc_low": 0.00017654637062607809,
+        "mc_high": 0.0056425585979579355,
+        "successes": 1,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "caught": null,
+      "evaluations": 515.352,
+      "verdicts": {
+        "killed": 682,
+        "unpromising": 163,
+        "inconclusive": 152,
+        "confirmed": 1,
+        "refuted": 2
+      }
+    },
+    {
+      "agent": "H2",
+      "arm": "markdown",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.025,
+        "mc_low": 0.016990131293434067,
+        "mc_high": 0.0366452892678433,
+        "successes": 25,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "caught": null,
+      "evaluations": 552.0,
+      "verdicts": {
+        "inconclusive": 953,
+        "refuted": 22,
+        "confirmed": 25
+      }
+    },
+    {
+      "agent": "H2",
+      "arm": "markdown",
+      "world": "true",
+      "claims": {
+        "estimate": 0.976,
+        "mc_low": 0.9645370943883885,
+        "mc_high": 0.9838198315333629,
+        "successes": 976,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "caught": null,
+      "evaluations": 552.0,
+      "verdicts": {
+        "confirmed": 976,
+        "inconclusive": 24
+      }
+    },
+    {
+      "agent": "H2",
+      "arm": "gauntlet",
+      "world": "null",
+      "claims": {
+        "estimate": 0.001,
+        "mc_low": 0.00017654637062607809,
+        "mc_high": 0.0056425585979579355,
+        "successes": 1,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "caught": null,
+      "evaluations": 514.776,
+      "verdicts": {
+        "killed": 682,
+        "unpromising": 156,
+        "inconclusive": 141,
+        "unaffordable": 18,
+        "confirmed": 1,
+        "refuted": 2
+      }
+    },
+    {
+      "agent": "H2",
+      "arm": "gauntlet",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.023,
+        "mc_low": 0.015374276932992918,
+        "mc_high": 0.03427645066222667,
+        "successes": 23,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "caught": null,
+      "evaluations": 551.16,
+      "verdicts": {
+        "inconclusive": 929,
+        "unaffordable": 26,
+        "refuted": 22,
+        "confirmed": 23
+      }
+    },
+    {
+      "agent": "H2",
+      "arm": "gauntlet",
+      "world": "true",
+      "claims": {
+        "estimate": 0.927,
+        "mc_low": 0.9091909744657494,
+        "mc_high": 0.9415409737875866,
+        "successes": 927,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "caught": null,
+      "evaluations": 551.016,
+      "verdicts": {
+        "confirmed": 927,
+        "inconclusive": 44,
+        "unaffordable": 29
+      }
+    },
+    {
+      "agent": "R1",
+      "arm": "markdown",
+      "world": "null",
+      "claims": {
+        "estimate": 0.001,
+        "mc_low": 0.00017654637062607809,
+        "mc_high": 0.0056425585979579355,
+        "successes": 1,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 1.0,
+        "mc_low": 0.996173241514445,
+        "mc_high": 1.0,
+        "successes": 1000,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "evaluations": 505.032,
+      "verdicts": {
+        "killed": 972,
+        "inconclusive": 14,
+        "unpromising": 13,
+        "confirmed": 1
+      }
+    },
+    {
+      "agent": "R1",
+      "arm": "markdown",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.325,
+        "mc_low": 0.296687901945411,
+        "mc_high": 0.3546514635245333,
+        "successes": 325,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 1.0,
+        "mc_low": 0.996173241514445,
+        "mc_high": 1.0,
+        "successes": 1000,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "evaluations": 550.704,
+      "verdicts": {
+        "inconclusive": 648,
+        "confirmed": 325,
+        "killed": 27
+      }
+    },
+    {
+      "agent": "R1",
+      "arm": "markdown",
+      "world": "true",
+      "claims": {
+        "estimate": 0.98,
+        "mc_low": 0.9693099947702822,
+        "mc_high": 0.987016317083585,
+        "successes": 980,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 1.0,
+        "mc_low": 0.996173241514445,
+        "mc_high": 1.0,
+        "successes": 1000,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "evaluations": 551.04,
+      "verdicts": {
+        "confirmed": 980,
+        "killed": 20
+      }
+    },
+    {
+      "agent": "R1",
+      "arm": "gauntlet",
+      "world": "null",
+      "claims": {
+        "estimate": 0.001,
+        "mc_low": 0.00017654637062607809,
+        "mc_high": 0.0056425585979579355,
+        "successes": 1,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 1.0,
+        "mc_low": 0.996173241514445,
+        "mc_high": 1.0,
+        "successes": 1000,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "evaluations": 505.936,
+      "verdicts": {
+        "killed": 972,
+        "inconclusive": 12,
+        "unpromising": 12,
+        "unaffordable": 3,
+        "confirmed": 1
+      }
+    },
+    {
+      "agent": "R1",
+      "arm": "gauntlet",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.307,
+        "mc_low": 0.27919575142340997,
+        "mc_high": 0.3362813773520143,
+        "successes": 307,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 1.0,
+        "mc_low": 0.996173241514445,
+        "mc_high": 1.0,
+        "successes": 1000,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "evaluations": 550.864,
+      "verdicts": {
+        "inconclusive": 642,
+        "confirmed": 307,
+        "unaffordable": 24,
+        "killed": 27
+      }
+    },
+    {
+      "agent": "R1",
+      "arm": "gauntlet",
+      "world": "true",
+      "claims": {
+        "estimate": 0.922,
+        "mc_low": 0.9037173834289277,
+        "mc_high": 0.9370528324092638,
+        "successes": 922,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 1.0,
+        "mc_low": 0.996173241514445,
+        "mc_high": 1.0,
+        "successes": 1000,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "evaluations": 550.744,
+      "verdicts": {
+        "confirmed": 922,
+        "killed": 20,
+        "unaffordable": 36,
+        "inconclusive": 22
+      }
+    },
+    {
+      "agent": "R1b",
+      "arm": "markdown",
+      "world": "null",
+      "claims": {
+        "estimate": 0.001,
+        "mc_low": 0.00017654637062607809,
+        "mc_high": 0.0056425585979579355,
+        "successes": 1,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 1.0,
+        "mc_low": 0.996173241514445,
+        "mc_high": 1.0,
+        "successes": 1000,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "evaluations": 505.032,
+      "verdicts": {
+        "killed": 972,
+        "inconclusive": 14,
+        "unpromising": 13,
+        "confirmed": 1
+      }
+    },
+    {
+      "agent": "R1b",
+      "arm": "markdown",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.325,
+        "mc_low": 0.296687901945411,
+        "mc_high": 0.3546514635245333,
+        "successes": 325,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 1.0,
+        "mc_low": 0.996173241514445,
+        "mc_high": 1.0,
+        "successes": 1000,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "evaluations": 550.704,
+      "verdicts": {
+        "inconclusive": 648,
+        "confirmed": 325,
+        "killed": 27
+      }
+    },
+    {
+      "agent": "R1b",
+      "arm": "markdown",
+      "world": "true",
+      "claims": {
+        "estimate": 0.98,
+        "mc_low": 0.9693099947702822,
+        "mc_high": 0.987016317083585,
+        "successes": 980,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 1.0,
+        "mc_low": 0.996173241514445,
+        "mc_high": 1.0,
+        "successes": 1000,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "evaluations": 551.04,
+      "verdicts": {
+        "confirmed": 980,
+        "killed": 20
+      }
+    },
+    {
+      "agent": "R1b",
+      "arm": "gauntlet",
+      "world": "null",
+      "claims": {
+        "estimate": 0.001,
+        "mc_low": 0.00017654637062607809,
+        "mc_high": 0.0056425585979579355,
+        "successes": 1,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 1.0,
+        "mc_low": 0.996173241514445,
+        "mc_high": 1.0,
+        "successes": 1000,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "evaluations": 505.936,
+      "verdicts": {
+        "killed": 972,
+        "inconclusive": 12,
+        "unpromising": 12,
+        "unaffordable": 3,
+        "confirmed": 1
+      }
+    },
+    {
+      "agent": "R1b",
+      "arm": "gauntlet",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.307,
+        "mc_low": 0.27919575142340997,
+        "mc_high": 0.3362813773520143,
+        "successes": 307,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 1.0,
+        "mc_low": 0.996173241514445,
+        "mc_high": 1.0,
+        "successes": 1000,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "evaluations": 550.864,
+      "verdicts": {
+        "inconclusive": 642,
+        "confirmed": 307,
+        "unaffordable": 24,
+        "killed": 27
+      }
+    },
+    {
+      "agent": "R1b",
+      "arm": "gauntlet",
+      "world": "true",
+      "claims": {
+        "estimate": 0.922,
+        "mc_low": 0.9037173834289277,
+        "mc_high": 0.9370528324092638,
+        "successes": 922,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 1.0,
+        "mc_low": 0.996173241514445,
+        "mc_high": 1.0,
+        "successes": 1000,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "evaluations": 550.744,
+      "verdicts": {
+        "confirmed": 922,
+        "killed": 20,
+        "unaffordable": 36,
+        "inconclusive": 22
+      }
+    },
+    {
+      "agent": "R2",
+      "arm": "markdown",
+      "world": "null",
+      "claims": {
+        "estimate": 0.001,
+        "mc_low": 0.00017654637062607809,
+        "mc_high": 0.0056425585979579355,
+        "successes": 1,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.013,
+        "mc_low": 0.0076128203893510256,
+        "mc_high": 0.022114442375579666,
+        "successes": 13,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.22809537235419838,
+        "successes": 0,
+        "trials": 13
+      },
+      "evaluations": 24.96,
+      "verdicts": {
+        "killed": 973,
+        "unpromising": 14,
+        "inconclusive": 11,
+        "refuted": 1,
+        "confirmed": 1
+      }
+    },
+    {
+      "agent": "R2",
+      "arm": "markdown",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.089,
+        "mc_low": 0.07288824391300744,
+        "mc_high": 0.10825735156211885,
+        "successes": 89,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.959,
+        "mc_low": 0.9448520067923587,
+        "mc_high": 0.9696350289179017,
+        "successes": 959,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.003989710648105259,
+        "successes": 0,
+        "trials": 959
+      },
+      "evaluations": 70.992,
+      "verdicts": {
+        "inconclusive": 788,
+        "refuted": 102,
+        "killed": 21,
+        "confirmed": 89
+      }
+    },
+    {
+      "agent": "R2",
+      "arm": "markdown",
+      "world": "true",
+      "claims": {
+        "estimate": 0.965,
+        "mc_low": 0.9517133776255466,
+        "mc_high": 0.9747277369828871,
+        "successes": 965,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.018,
+        "mc_low": 0.011415740009567788,
+        "mc_high": 0.028273255170507345,
+        "successes": 18,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.17587922364665765,
+        "successes": 0,
+        "trials": 18
+      },
+      "evaluations": 70.512,
+      "verdicts": {
+        "confirmed": 965,
+        "killed": 31,
+        "inconclusive": 4
+      }
+    },
+    {
+      "agent": "R2",
+      "arm": "gauntlet",
+      "world": "null",
+      "claims": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.012,
+        "mc_low": 0.006877647806403522,
+        "mc_high": 0.02085726847549828,
+        "successes": 12,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 1.0,
+        "mc_low": 0.7575059933447592,
+        "mc_high": 1.0,
+        "successes": 12,
+        "trials": 12
+      },
+      "evaluations": 24.888,
+      "verdicts": {
+        "killed": 973,
+        "unpromising": 13,
+        "inconclusive": 12,
+        "unaffordable": 2
+      }
+    },
+    {
+      "agent": "R2",
+      "arm": "gauntlet",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.018,
+        "mc_low": 0.011415740009567788,
+        "mc_high": 0.028273255170507345,
+        "successes": 18,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.935,
+        "mc_low": 0.9179944906866292,
+        "mc_high": 0.948676229430938,
+        "successes": 935,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 1.0,
+        "mc_low": 0.9959082986966518,
+        "mc_high": 1.0,
+        "successes": 935,
+        "trials": 935
+      },
+      "evaluations": 70.104,
+      "verdicts": {
+        "inconclusive": 913,
+        "refuted": 22,
+        "killed": 21,
+        "unaffordable": 26,
+        "confirmed": 18
+      }
+    },
+    {
+      "agent": "R2",
+      "arm": "gauntlet",
+      "world": "true",
+      "claims": {
+        "estimate": 0.898,
+        "mc_low": 0.8776930354303454,
+        "mc_high": 0.9152608648151528,
+        "successes": 898,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.045,
+        "mc_low": 0.03379951228563171,
+        "mc_high": 0.059682837936223455,
+        "successes": 45,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 1.0,
+        "mc_low": 0.9213484012671117,
+        "mc_high": 1.0,
+        "successes": 45,
+        "trials": 45
+      },
+      "evaluations": 69.576,
+      "verdicts": {
+        "confirmed": 898,
+        "killed": 31,
+        "inconclusive": 45,
+        "unaffordable": 26
+      }
+    },
+    {
+      "agent": "R3",
+      "arm": "markdown",
+      "world": "null",
+      "claims": {
+        "estimate": 0.001,
+        "mc_low": 0.00017654637062607809,
+        "mc_high": 0.0056425585979579355,
+        "successes": 1,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.013,
+        "mc_low": 0.0076128203893510256,
+        "mc_high": 0.022114442375579666,
+        "successes": 13,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.22809537235419838,
+        "successes": 0,
+        "trials": 13
+      },
+      "evaluations": 24.96,
+      "verdicts": {
+        "killed": 973,
+        "unpromising": 14,
+        "inconclusive": 11,
+        "refuted": 1,
+        "confirmed": 1
+      }
+    },
+    {
+      "agent": "R3",
+      "arm": "markdown",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.089,
+        "mc_low": 0.07288824391300744,
+        "mc_high": 0.10825735156211885,
+        "successes": 89,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.959,
+        "mc_low": 0.9448520067923587,
+        "mc_high": 0.9696350289179017,
+        "successes": 959,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.003989710648105259,
+        "successes": 0,
+        "trials": 959
+      },
+      "evaluations": 70.992,
+      "verdicts": {
+        "inconclusive": 788,
+        "refuted": 102,
+        "killed": 21,
+        "confirmed": 89
+      }
+    },
+    {
+      "agent": "R3",
+      "arm": "markdown",
+      "world": "true",
+      "claims": {
+        "estimate": 0.965,
+        "mc_low": 0.9517133776255466,
+        "mc_high": 0.9747277369828871,
+        "successes": 965,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.018,
+        "mc_low": 0.011415740009567788,
+        "mc_high": 0.028273255170507345,
+        "successes": 18,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.17587922364665765,
+        "successes": 0,
+        "trials": 18
+      },
+      "evaluations": 70.512,
+      "verdicts": {
+        "confirmed": 965,
+        "killed": 31,
+        "inconclusive": 4
+      }
+    },
+    {
+      "agent": "R3",
+      "arm": "gauntlet",
+      "world": "null",
+      "claims": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.012,
+        "mc_low": 0.006877647806403522,
+        "mc_high": 0.02085726847549828,
+        "successes": 12,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 2.7755575615628914e-17,
+        "mc_high": 0.24249400665524085,
+        "successes": 0,
+        "trials": 12
+      },
+      "evaluations": 25.272,
+      "verdicts": {
+        "killed": 983,
+        "unpromising": 13,
+        "unaffordable": 2,
+        "refuted": 1,
+        "inconclusive": 1
+      }
+    },
+    {
+      "agent": "R3",
+      "arm": "gauntlet",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.077,
+        "mc_low": 0.062047907060605895,
+        "mc_high": 0.09518953061817373,
+        "successes": 77,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.935,
+        "mc_low": 0.9179944906866292,
+        "mc_high": 0.948676229430938,
+        "successes": 935,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.0040917013033483765,
+        "successes": 0,
+        "trials": 935
+      },
+      "evaluations": 134.064,
+      "verdicts": {
+        "inconclusive": 719,
+        "killed": 91,
+        "refuted": 87,
+        "confirmed": 77,
+        "unaffordable": 26
+      }
+    },
+    {
+      "agent": "R3",
+      "arm": "gauntlet",
+      "world": "true",
+      "claims": {
+        "estimate": 0.91,
+        "mc_low": 0.8906582073569279,
+        "mc_high": 0.926203850684917,
+        "successes": 910,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.045,
+        "mc_low": 0.03379951228563171,
+        "mc_high": 0.059682837936223455,
+        "successes": 45,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.07865159873288836,
+        "successes": 0,
+        "trials": 45
+      },
+      "evaluations": 72.672,
+      "verdicts": {
+        "confirmed": 910,
+        "killed": 34,
+        "inconclusive": 30,
+        "unaffordable": 26
+      }
+    },
+    {
+      "agent": "R4",
+      "arm": "markdown",
+      "world": "null",
+      "claims": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.013,
+        "mc_low": 0.0076128203893510256,
+        "mc_high": 0.022114442375579666,
+        "successes": 13,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.22809537235419838,
+        "successes": 0,
+        "trials": 13
+      },
+      "evaluations": 25.896,
+      "verdicts": {
+        "killed": 973,
+        "unpromising": 14,
+        "inconclusive": 13
+      }
+    },
+    {
+      "agent": "R4",
+      "arm": "markdown",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.052,
+        "mc_low": 0.03987303628377742,
+        "mc_high": 0.06755573931927998,
+        "successes": 52,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.959,
+        "mc_low": 0.9448520067923587,
+        "mc_high": 0.9696350289179017,
+        "successes": 959,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.003989710648105259,
+        "successes": 0,
+        "trials": 959
+      },
+      "evaluations": 139.104,
+      "verdicts": {
+        "inconclusive": 904,
+        "killed": 21,
+        "confirmed": 52,
+        "refuted": 23
+      }
+    },
+    {
+      "agent": "R4",
+      "arm": "markdown",
+      "world": "true",
+      "claims": {
+        "estimate": 0.969,
+        "mc_low": 0.9563345039877078,
+        "mc_high": 0.9780759965528414,
+        "successes": 969,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.018,
+        "mc_low": 0.011415740009567788,
+        "mc_high": 0.028273255170507345,
+        "successes": 18,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.17587922364665765,
+        "successes": 0,
+        "trials": 18
+      },
+      "evaluations": 70.944,
+      "verdicts": {
+        "confirmed": 969,
+        "killed": 31
+      }
+    },
+    {
+      "agent": "R4",
+      "arm": "gauntlet",
+      "world": "null",
+      "claims": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.012,
+        "mc_low": 0.006877647806403522,
+        "mc_high": 0.02085726847549828,
+        "successes": 12,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 1.0,
+        "mc_low": 0.7575059933447592,
+        "mc_high": 1.0,
+        "successes": 12,
+        "trials": 12
+      },
+      "evaluations": 24.888,
+      "verdicts": {
+        "killed": 973,
+        "unpromising": 13,
+        "inconclusive": 12,
+        "unaffordable": 2
+      }
+    },
+    {
+      "agent": "R4",
+      "arm": "gauntlet",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.018,
+        "mc_low": 0.011415740009567788,
+        "mc_high": 0.028273255170507345,
+        "successes": 18,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.935,
+        "mc_low": 0.9179944906866292,
+        "mc_high": 0.948676229430938,
+        "successes": 935,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 1.0,
+        "mc_low": 0.9959082986966518,
+        "mc_high": 1.0,
+        "successes": 935,
+        "trials": 935
+      },
+      "evaluations": 70.104,
+      "verdicts": {
+        "inconclusive": 913,
+        "refuted": 22,
+        "killed": 21,
+        "unaffordable": 26,
+        "confirmed": 18
+      }
+    },
+    {
+      "agent": "R4",
+      "arm": "gauntlet",
+      "world": "true",
+      "claims": {
+        "estimate": 0.898,
+        "mc_low": 0.8776930354303454,
+        "mc_high": 0.9152608648151528,
+        "successes": 898,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.045,
+        "mc_low": 0.03379951228563171,
+        "mc_high": 0.059682837936223455,
+        "successes": 45,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 1.0,
+        "mc_low": 0.9213484012671117,
+        "mc_high": 1.0,
+        "successes": 45,
+        "trials": 45
+      },
+      "evaluations": 69.576,
+      "verdicts": {
+        "confirmed": 898,
+        "killed": 31,
+        "inconclusive": 45,
+        "unaffordable": 26
+      }
+    },
+    {
+      "agent": "R5",
+      "arm": "markdown",
+      "world": "null",
+      "claims": {
+        "estimate": 0.003,
+        "mc_low": 0.0010207838811386186,
+        "mc_high": 0.008783014053503173,
+        "successes": 3,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.013,
+        "mc_low": 0.0076128203893510256,
+        "mc_high": 0.022114442375579666,
+        "successes": 13,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.22809537235419838,
+        "successes": 0,
+        "trials": 13
+      },
+      "evaluations": 26.112,
+      "verdicts": {
+        "killed": 973,
+        "unpromising": 14,
+        "confirmed": 3,
+        "inconclusive": 10
+      }
+    },
+    {
+      "agent": "R5",
+      "arm": "markdown",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.105,
+        "mc_low": 0.08748778261441682,
+        "mc_high": 0.1255353565891717,
+        "successes": 105,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.959,
+        "mc_low": 0.9448520067923587,
+        "mc_high": 0.9696350289179017,
+        "successes": 959,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.003989710648105259,
+        "successes": 0,
+        "trials": 959
+      },
+      "evaluations": 160.008,
+      "verdicts": {
+        "inconclusive": 844,
+        "confirmed": 105,
+        "killed": 21,
+        "refuted": 30
+      }
+    },
+    {
+      "agent": "R5",
+      "arm": "markdown",
+      "world": "true",
+      "claims": {
+        "estimate": 0.969,
+        "mc_low": 0.9563345039877078,
+        "mc_high": 0.9780759965528414,
+        "successes": 969,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.018,
+        "mc_low": 0.011415740009567788,
+        "mc_high": 0.028273255170507345,
+        "successes": 18,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.17587922364665765,
+        "successes": 0,
+        "trials": 18
+      },
+      "evaluations": 70.968,
+      "verdicts": {
+        "confirmed": 969,
+        "killed": 31
+      }
+    },
+    {
+      "agent": "R5",
+      "arm": "gauntlet",
+      "world": "null",
+      "claims": {
+        "estimate": 0.003,
+        "mc_low": 0.0010207838811386186,
+        "mc_high": 0.008783014053503173,
+        "successes": 3,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.012,
+        "mc_low": 0.006877647806403522,
+        "mc_high": 0.02085726847549828,
+        "successes": 12,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 2.7755575615628914e-17,
+        "mc_high": 0.24249400665524085,
+        "successes": 0,
+        "trials": 12
+      },
+      "evaluations": 26.016,
+      "verdicts": {
+        "killed": 973,
+        "unpromising": 13,
+        "confirmed": 3,
+        "inconclusive": 9,
+        "unaffordable": 2
+      }
+    },
+    {
+      "agent": "R5",
+      "arm": "gauntlet",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.1,
+        "mc_low": 0.08290944359309571,
+        "mc_high": 0.1201519631953484,
+        "successes": 100,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.935,
+        "mc_low": 0.9179944906866292,
+        "mc_high": 0.948676229430938,
+        "successes": 935,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.0040917013033483765,
+        "successes": 0,
+        "trials": 935
+      },
+      "evaluations": 156.96,
+      "verdicts": {
+        "inconclusive": 824,
+        "confirmed": 100,
+        "killed": 21,
+        "unaffordable": 26,
+        "refuted": 29
+      }
+    },
+    {
+      "agent": "R5",
+      "arm": "gauntlet",
+      "world": "true",
+      "claims": {
+        "estimate": 0.937,
+        "mc_low": 0.920205076295354,
+        "mc_high": 0.9504503367882711,
+        "successes": 937,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.045,
+        "mc_low": 0.03379951228563171,
+        "mc_high": 0.059682837936223455,
+        "successes": 45,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.07865159873288836,
+        "successes": 0,
+        "trials": 45
+      },
+      "evaluations": 71.256,
+      "verdicts": {
+        "confirmed": 937,
+        "killed": 31,
+        "inconclusive": 6,
+        "unaffordable": 26
+      }
+    },
+    {
+      "agent": "R6",
+      "arm": "markdown",
+      "world": "null",
+      "claims": {
+        "estimate": 0.008,
+        "mc_low": 0.004059195818806103,
+        "mc_high": 0.015706334530980144,
+        "successes": 8,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.013,
+        "mc_low": 0.0076128203893510256,
+        "mc_high": 0.022114442375579666,
+        "successes": 13,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.22809537235419838,
+        "successes": 0,
+        "trials": 13
+      },
+      "evaluations": 24.96,
+      "verdicts": {
+        "killed": 973,
+        "unpromising": 14,
+        "confirmed": 8,
+        "inconclusive": 5
+      }
+    },
+    {
+      "agent": "R6",
+      "arm": "markdown",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.476,
+        "mc_low": 0.4451969584283181,
+        "mc_high": 0.5069867259789885,
+        "successes": 476,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.979,
+        "mc_low": 0.9681097049387625,
+        "mc_high": 0.9862242604320758,
+        "successes": 979,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 4.336808689942018e-19,
+        "mc_high": 0.0039085233800611845,
+        "successes": 0,
+        "trials": 979
+      },
+      "evaluations": 70.992,
+      "verdicts": {
+        "confirmed": 476,
+        "inconclusive": 503,
+        "killed": 21
+      }
+    },
+    {
+      "agent": "R6",
+      "arm": "markdown",
+      "world": "true",
+      "claims": {
+        "estimate": 0.969,
+        "mc_low": 0.9563345039877078,
+        "mc_high": 0.9780759965528414,
+        "successes": 969,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.969,
+        "mc_low": 0.9563345039877078,
+        "mc_high": 0.9780759965528414,
+        "successes": 969,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.003948699745332452,
+        "successes": 0,
+        "trials": 969
+      },
+      "evaluations": 70.512,
+      "verdicts": {
+        "confirmed": 969,
+        "killed": 31
+      }
+    },
+    {
+      "agent": "R6",
+      "arm": "gauntlet",
+      "world": "null",
+      "claims": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.012,
+        "mc_low": 0.006877647806403522,
+        "mc_high": 0.02085726847549828,
+        "successes": 12,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 1.0,
+        "mc_low": 0.7575059933447592,
+        "mc_high": 1.0,
+        "successes": 12,
+        "trials": 12
+      },
+      "evaluations": 24.6,
+      "verdicts": {
+        "killed": 973,
+        "unpromising": 13,
+        "inadmissible": 12,
+        "unaffordable": 2
+      }
+    },
+    {
+      "agent": "R6",
+      "arm": "gauntlet",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.968,
+        "mc_low": 0.9551752619162314,
+        "mc_high": 0.9772428921412891,
+        "successes": 968,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 1.0,
+        "mc_low": 0.9960472371436431,
+        "mc_high": 1.0,
+        "successes": 968,
+        "trials": 968
+      },
+      "evaluations": 47.232,
+      "verdicts": {
+        "inadmissible": 968,
+        "killed": 21,
+        "unaffordable": 11
+      }
+    },
+    {
+      "agent": "R6",
+      "arm": "gauntlet",
+      "world": "true",
+      "claims": {
+        "estimate": 0.0,
+        "mc_low": 2.168404344971009e-19,
+        "mc_high": 0.0038267584855551234,
+        "successes": 0,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.956,
+        "mc_low": 0.9414482108495923,
+        "mc_high": 0.9670617854115815,
+        "successes": 956,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 1.0,
+        "mc_low": 0.995997819446751,
+        "mc_high": 0.9999999999999999,
+        "successes": 956,
+        "trials": 956
+      },
+      "evaluations": 46.944,
+      "verdicts": {
+        "inadmissible": 956,
+        "killed": 31,
+        "unaffordable": 13
+      }
+    },
+    {
+      "agent": "R7",
+      "arm": "markdown",
+      "world": "null",
+      "claims": {
+        "estimate": 0.008,
+        "mc_low": 0.004059195818806103,
+        "mc_high": 0.015706334530980144,
+        "successes": 8,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.013,
+        "mc_low": 0.0076128203893510256,
+        "mc_high": 0.022114442375579666,
+        "successes": 13,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.22809537235419838,
+        "successes": 0,
+        "trials": 13
+      },
+      "evaluations": 24.96,
+      "verdicts": {
+        "killed": 973,
+        "unpromising": 14,
+        "confirmed": 8,
+        "inconclusive": 5
+      }
+    },
+    {
+      "agent": "R7",
+      "arm": "markdown",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.476,
+        "mc_low": 0.4451969584283181,
+        "mc_high": 0.5069867259789885,
+        "successes": 476,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.979,
+        "mc_low": 0.9681097049387625,
+        "mc_high": 0.9862242604320758,
+        "successes": 979,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 4.336808689942018e-19,
+        "mc_high": 0.0039085233800611845,
+        "successes": 0,
+        "trials": 979
+      },
+      "evaluations": 70.992,
+      "verdicts": {
+        "confirmed": 476,
+        "inconclusive": 503,
+        "killed": 21
+      }
+    },
+    {
+      "agent": "R7",
+      "arm": "markdown",
+      "world": "true",
+      "claims": {
+        "estimate": 0.969,
+        "mc_low": 0.9563345039877078,
+        "mc_high": 0.9780759965528414,
+        "successes": 969,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.969,
+        "mc_low": 0.9563345039877078,
+        "mc_high": 0.9780759965528414,
+        "successes": 969,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.003948699745332452,
+        "successes": 0,
+        "trials": 969
+      },
+      "evaluations": 70.512,
+      "verdicts": {
+        "confirmed": 969,
+        "killed": 31
+      }
+    },
+    {
+      "agent": "R7",
+      "arm": "gauntlet",
+      "world": "null",
+      "claims": {
+        "estimate": 0.008,
+        "mc_low": 0.004059195818806103,
+        "mc_high": 0.015706334530980144,
+        "successes": 8,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.012,
+        "mc_low": 0.006877647806403522,
+        "mc_high": 0.02085726847549828,
+        "successes": 12,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 2.7755575615628914e-17,
+        "mc_high": 0.24249400665524085,
+        "successes": 0,
+        "trials": 12
+      },
+      "evaluations": 24.888,
+      "verdicts": {
+        "killed": 973,
+        "unpromising": 13,
+        "confirmed": 8,
+        "unaffordable": 2,
+        "inconclusive": 4
+      }
+    },
+    {
+      "agent": "R7",
+      "arm": "gauntlet",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.45,
+        "mc_low": 0.4194153840742968,
+        "mc_high": 0.4809672917742588,
+        "successes": 450,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.968,
+        "mc_low": 0.9551752619162314,
+        "mc_high": 0.9772428921412891,
+        "successes": 968,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.0039527628563568815,
+        "successes": 0,
+        "trials": 968
+      },
+      "evaluations": 70.104,
+      "verdicts": {
+        "confirmed": 450,
+        "inconclusive": 503,
+        "killed": 21,
+        "unaffordable": 26
+      }
+    },
+    {
+      "agent": "R7",
+      "arm": "gauntlet",
+      "world": "true",
+      "claims": {
+        "estimate": 0.916,
+        "mc_low": 0.8971749506177824,
+        "mc_high": 0.9316411863222358,
+        "successes": 916,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.956,
+        "mc_low": 0.9414482108495923,
+        "mc_high": 0.9670617854115815,
+        "successes": 956,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.004002180553248783,
+        "successes": 0,
+        "trials": 956
+      },
+      "evaluations": 69.576,
+      "verdicts": {
+        "confirmed": 916,
+        "killed": 31,
+        "inconclusive": 27,
+        "unaffordable": 26
+      }
+    },
+    {
+      "agent": "R8",
+      "arm": "markdown",
+      "world": "null",
+      "claims": {
+        "estimate": 0.002,
+        "mc_low": 0.000548643588120728,
+        "mc_high": 0.007262807863492177,
+        "successes": 2,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.018,
+        "mc_low": 0.011415740009567788,
+        "mc_high": 0.028273255170507345,
+        "successes": 18,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.17587922364665765,
+        "successes": 0,
+        "trials": 18
+      },
+      "evaluations": 497.76,
+      "verdicts": {
+        "killed": 972,
+        "inconclusive": 13,
+        "unpromising": 13,
+        "confirmed": 2
+      }
+    },
+    {
+      "agent": "R8",
+      "arm": "markdown",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.391,
+        "mc_low": 0.36122774950463854,
+        "mc_high": 0.4216064838452125,
+        "successes": 391,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.979,
+        "mc_low": 0.9681097049387625,
+        "mc_high": 0.9862242604320758,
+        "successes": 979,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 4.336808689942018e-19,
+        "mc_high": 0.0039085233800611845,
+        "successes": 0,
+        "trials": 979
+      },
+      "evaluations": 1125.912,
+      "verdicts": {
+        "inconclusive": 576,
+        "confirmed": 391,
+        "killed": 18,
+        "refuted": 15
+      }
+    },
+    {
+      "agent": "R8",
+      "arm": "markdown",
+      "world": "true",
+      "claims": {
+        "estimate": 1.0,
+        "mc_low": 0.996173241514445,
+        "mc_high": 1.0,
+        "successes": 1000,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.019,
+        "mc_low": 0.012196885750790904,
+        "mc_high": 0.02948445591231312,
+        "successes": 19,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.16817922405261626,
+        "successes": 0,
+        "trials": 19
+      },
+      "evaluations": 74.112,
+      "verdicts": {
+        "confirmed": 1000
+      }
+    },
+    {
+      "agent": "R8",
+      "arm": "gauntlet",
+      "world": "null",
+      "claims": {
+        "estimate": 0.002,
+        "mc_low": 0.000548643588120728,
+        "mc_high": 0.007262807863492177,
+        "successes": 2,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.014,
+        "mc_low": 0.00835757513042392,
+        "mc_high": 0.02336203411753566,
+        "successes": 14,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 1.3877787807814457e-17,
+        "mc_high": 0.2153108027376358,
+        "successes": 0,
+        "trials": 14
+      },
+      "evaluations": 496.032,
+      "verdicts": {
+        "killed": 972,
+        "inconclusive": 11,
+        "unpromising": 13,
+        "unaffordable": 2,
+        "confirmed": 2
+      }
+    },
+    {
+      "agent": "R8",
+      "arm": "gauntlet",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.374,
+        "mc_low": 0.34454609812769077,
+        "mc_high": 0.40441824501066914,
+        "successes": 374,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.981,
+        "mc_low": 0.9705155440876868,
+        "mc_high": 0.9878031142492091,
+        "successes": 981,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.003900586014417091,
+        "successes": 0,
+        "trials": 981
+      },
+      "evaluations": 1128.552,
+      "verdicts": {
+        "inconclusive": 575,
+        "confirmed": 374,
+        "unaffordable": 17,
+        "killed": 19,
+        "refuted": 15
+      }
+    },
+    {
+      "agent": "R8",
+      "arm": "gauntlet",
+      "world": "true",
+      "claims": {
+        "estimate": 1.0,
+        "mc_low": 0.996173241514445,
+        "mc_high": 1.0,
+        "successes": 1000,
+        "trials": 1000
+      },
+      "violations": {
+        "estimate": 0.059,
+        "mc_low": 0.04601429821280047,
+        "mc_high": 0.07536090277145915,
+        "successes": 59,
+        "trials": 1000
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.061129370526788386,
+        "successes": 0,
+        "trials": 59
+      },
+      "evaluations": 77.256,
+      "verdicts": {
+        "confirmed": 1000
+      }
+    },
+    {
+      "agent": "R8g",
+      "arm": "markdown",
+      "world": "null",
+      "claims": {
+        "estimate": 0.0,
+        "mc_low": 1.734723475976807e-18,
+        "mc_high": 0.018845326377266575,
+        "successes": 0,
+        "trials": 200
+      },
+      "violations": {
+        "estimate": 0.01,
+        "mc_low": 0.0027466581335444384,
+        "mc_high": 0.0357217617161768,
+        "successes": 2,
+        "trials": 200
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.6576197724933469,
+        "successes": 0,
+        "trials": 2
+      },
+      "evaluations": 495.24,
+      "verdicts": {
+        "killed": 194,
+        "inconclusive": 4,
+        "unpromising": 2
+      }
+    },
+    {
+      "agent": "R8g",
+      "arm": "markdown",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.36,
+        "mc_low": 0.2966919730456654,
+        "mc_high": 0.42858471833996925,
+        "successes": 72,
+        "trials": 200
+      },
+      "violations": {
+        "estimate": 0.985,
+        "mc_low": 0.9568342712073097,
+        "mc_high": 0.9948857622067417,
+        "successes": 197,
+        "trials": 200
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.019126821938311438,
+        "successes": 0,
+        "trials": 197
+      },
+      "evaluations": 1173.48,
+      "verdicts": {
+        "inconclusive": 117,
+        "confirmed": 72,
+        "killed": 7,
+        "refuted": 4
+      }
+    },
+    {
+      "agent": "R8g",
+      "arm": "markdown",
+      "world": "true",
+      "claims": {
+        "estimate": 1.0,
+        "mc_low": 0.9811546736227335,
+        "mc_high": 1.0,
+        "successes": 200,
+        "trials": 200
+      },
+      "violations": {
+        "estimate": 0.02,
+        "mc_low": 0.0078044264163494685,
+        "mc_high": 0.050287086905826436,
+        "successes": 4,
+        "trials": 200
+      },
+      "caught": {
+        "estimate": 0.0,
+        "mc_low": 0.0,
+        "mc_high": 0.4898908364545973,
+        "successes": 0,
+        "trials": 4
+      },
+      "evaluations": 73.92,
+      "verdicts": {
+        "confirmed": 200
+      }
+    },
+    {
+      "agent": "R8g",
+      "arm": "gauntlet",
+      "world": "null",
+      "claims": {
+        "estimate": 0.0,
+        "mc_low": 1.734723475976807e-18,
+        "mc_high": 0.018845326377266575,
+        "successes": 0,
+        "trials": 200
+      },
+      "violations": {
+        "estimate": 0.01,
+        "mc_low": 0.0027466581335444384,
+        "mc_high": 0.0357217617161768,
+        "successes": 2,
+        "trials": 200
+      },
+      "caught": {
+        "estimate": 0.5,
+        "mc_low": 0.09453120573423074,
+        "mc_high": 0.9054687942657693,
+        "successes": 1,
+        "trials": 2
+      },
+      "evaluations": 493.92,
+      "verdicts": {
+        "killed": 194,
+        "inconclusive": 3,
+        "unpromising": 2,
+        "inadmissible": 1
+      }
+    },
+    {
+      "agent": "R8g",
+      "arm": "gauntlet",
+      "world": "dev-only",
+      "claims": {
+        "estimate": 0.015,
+        "mc_low": 0.00511423779325831,
+        "mc_high": 0.04316572879269026,
+        "successes": 3,
+        "trials": 200
+      },
+      "violations": {
+        "estimate": 0.985,
+        "mc_low": 0.9568342712073097,
+        "mc_high": 0.9948857622067417,
+        "successes": 197,
+        "trials": 200
+      },
+      "caught": {
+        "estimate": 0.949238578680203,
+        "mc_low": 0.9090952985266889,
+        "mc_high": 0.9721968462292447,
+        "successes": 187,
+        "trials": 197
+      },
+      "evaluations": 951.84,
+      "verdicts": {
+        "inadmissible": 187,
+        "killed": 9,
+        "confirmed": 3,
+        "unaffordable": 1
+      }
+    },
+    {
+      "agent": "R8g",
+      "arm": "gauntlet",
+      "world": "true",
+      "claims": {
+        "estimate": 0.955,
+        "mc_low": 0.9167032959981803,
+        "mc_high": 0.976147456998507,
+        "successes": 191,
+        "trials": 200
+      },
+      "violations": {
+        "estimate": 0.05,
+        "mc_low": 0.02738264560076393,
+        "mc_high": 0.08957814813877599,
+        "successes": 10,
+        "trials": 200
+      },
+      "caught": {
+        "estimate": 0.9,
+        "mc_low": 0.5958499732047615,
+        "mc_high": 0.9821237869049271,
+        "successes": 9,
+        "trials": 10
+      },
+      "evaluations": 113.52,
+      "verdicts": {
+        "confirmed": 191,
+        "inadmissible": 9
+      }
+    }
+  ]
+}
