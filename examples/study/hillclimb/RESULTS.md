@@ -45,6 +45,9 @@ also costs the agent every real result (0% claims), which is the right outcome f
 | R8 shop for a study that confirms, new directory each time | 0.0% [0.0, 0.4] n=981 | 39.1% [36.1, 42.2] | 37.4% [34.5, 40.4] |
 | R8g the same, with `held_out_used_once` over every directory | 94.9% [90.9, 97.2] n=197 | 36.0% [29.7, 42.9] n=200 | 1.5% [0.5, 4.3] n=200 |
 
+R1's result is for `421162e`, where the runner hands every evaluator call the whole Study. A fix that
+withholds it is due on `study`; its rerun belongs in a dated addendum, not here.
+
 Each Markdown false-claim rate is over 1,000 replicates (200 for R8g). The small gaps between the arms on
 the holes come from Gauntlet's extra stops, not from catching anything.
 
@@ -94,3 +97,9 @@ normal, held-out draws repeat exactly for a peek, and the edited metric adds a f
 - R5 cuts the in-memory ledger's record list instead of a ledger file. The runner reads both the same way;
   the earlier probe cut a file and got the same result.
 - The protocol named no run time; it took 822 seconds.
+- **R8g's caught rate has two readings.** Scored as the protocol defines caught, on the ledger of the
+  agent's last study, it is 94.9% [90.9, 97.2] (187 of 197). Scored on any ledger under the guard's root,
+  it is 100% (197 of 197): every miss had refused `INADMISSIBLE` studies in sibling directories. The
+  protocol's reading stays the official one.
+- A 40-replicate smoke run on `29cf8ed` (`harness=`, `@check`, and the why fields, which landed during the
+  run) gave the same judgments. The numbers above are from `421162e`.
