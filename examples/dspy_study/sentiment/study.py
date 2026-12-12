@@ -33,7 +33,7 @@ from gepa.oa.study import Rung
 STUDY_NAME = "sst2-bootstrap-fewshot-sized"
 HYPOTHESIS = (
     "Compiling sentence -> sentiment with BootstrapFewShot raises exact-match accuracy "
-    "by at least 10 points over the uncompiled program on SST-2."
+    "over the uncompiled program on SST-2; the study is built to detect a gain of 10 points."
 )
 WHY = "Tells whether compiling with BootstrapFewShot is worth its model calls for this small local classifier."
 POPULATION = (
@@ -47,6 +47,7 @@ SCREEN_SIZE = 200
 SEEDS = 10
 FIRST_SEED = 2000
 DATA_SEED = 11
+_UNUSED_ENDPOINT = "http://127.0.0.1:9/v1"
 
 
 class Sentiment(dspy.Signature):
@@ -116,12 +117,14 @@ def build_study() -> Study:
     The scale rung was dropped and the screen scores a 200-item development
     subset, which ``study.check()`` counts, to keep the run near six hours on
     the two-core machine. The confirm rung scores all 670 held-out sentences.
+    A rung's cost is every seed's cost: both arms on each item, plus 8 compile
+    calls, times the seed count.
     """
     train, dev, held_out = _data()
     ladder = Ladder(
         rungs=(
-            Rung("screen", 30.0, SCREEN_SIZE, SEEDS, 2 * SCREEN_SIZE + 8, "screen"),
-            Rung("confirm", 60.0, HELD_OUT_SIZE, SEEDS, 2 * HELD_OUT_SIZE + 8, "confirm"),
+            Rung("screen", 30.0, SCREEN_SIZE, SEEDS, SEEDS * (2 * SCREEN_SIZE + 8), "screen"),
+            Rung("confirm", 60.0, HELD_OUT_SIZE, SEEDS, SEEDS * (2 * HELD_OUT_SIZE + 8), "confirm"),
         ),
         first_seed=FIRST_SEED,
     )
@@ -218,24 +221,32 @@ def _lm(base_url: str) -> dspy.LM:
 def _parser() -> argparse.ArgumentParser:
     """Return the command-line parser."""
     parser = argparse.ArgumentParser(description="Run the SST-2 BootstrapFewShot study.")
-    parser.add_argument("--run-dir", type=Path, default=Path(__file__).with_name("runs") / "sized")
-    parser.add_argument("--check", action="store_true", help="print the dry run instead of running the ladder")
-    parser.add_argument("--no-pilot", action="store_true", help="skip the pilot evaluations in --check mode")
+    parser.add_argument("--check", action="store_true", help="print study.check() and stop")
+    parser.add_argument("--no-pilot", action="store_true", help="with --check, skip the pilot; no model server starts")
+    parser.add_argument("--campaign", type=Path, default=None, help="one directory for every try at this question")
+    parser.add_argument("--run-dir", type=Path, default=None)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Start the model, run or check the study, and print the ledger summary."""
+    """Print the dry run, or run the study in a campaign or a directory and print its summary.
+
+    A plan with no pilot makes no model call, so it configures an endpoint that nothing listens on and starts none.
+    """
     args = _parser().parse_args(argv)
+    check = args.check or (args.run_dir is None and args.campaign is None)
+    if check and args.no_pilot:
+        dspy.configure(lm=_lm(_UNUSED_ENDPOINT), adapter=dspy.ChatAdapter())
+        print(build_study().check(pilot=False))
+        return 0
     server, base_url = _endpoint()
     try:
         dspy.configure(lm=_lm(base_url), adapter=dspy.ChatAdapter())
         study = build_study()
-        if args.check:
-            print(study.check(pilot=not args.no_pilot))
+        if check:
+            print(study.check())
             return 0
-        result = run_study(study, args.run_dir)
-        print(result.summary)
+        print(run_study(study, args.run_dir, campaign=args.campaign).summary)
         return 0
     finally:
         if server is not None:

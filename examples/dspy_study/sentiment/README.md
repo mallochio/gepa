@@ -20,9 +20,11 @@ resized.
   train split, shuffled with seed 11, after dropping every training sentence and
   every sentence the recorded run used. The development split is used by the
   screen. The held-out split is opened once, by the confirm rung.
-- **Claim:** exact-match accuracy, higher is better; `smallest_effect=0.1`,
-  `expected_seed_sd=0.06`, `expected_item_sd=0.65` (measured on the 24-sentence
-  rerun); alpha 0.05; power 0.8.
+- **Plan:** sized for 10 points of exact-match accuracy (`smallest_effect=0.1`), with
+  `expected_seed_sd=0.06` (the seed-to-seed spread the plan assumes) and
+  `expected_item_sd=0.65` (measured on the 24-sentence rerun); alpha 0.05; power 0.8.
+  The study is built to detect a gain of 10 points. A positive lower bound can confirm
+  a smaller gain than that.
 - **Ladder:** two rungs, ten seeds (2000-2009) at each.
 
 | Rung | Training examples | Evaluation items | Split |
@@ -45,6 +47,12 @@ whole-ladder power at ten seeds and says the plan reaches the target. Its pilot
 found the baseline right on 54% of 200 development items, inside the 35% to 65%
 range where the item interval holds its error rate.
 
+Note (2026-12-12): the saved dry run above predates the fix that counts every seed
+in a rung's cost. A current `--check --no-pilot` prints the screen at cost 4080, the
+confirm at cost 13480, and a worst case of 17560 model calls, where the saved file
+shows 408, 1348, and 1756. The power lines are unchanged. The saved file is kept as it
+was recorded.
+
 No sized run is recorded yet. When one finishes, its ledger and summary belong
 in `results/` and `RESULTS.md`.
 
@@ -62,26 +70,28 @@ uv pip install --python .venv-dspy-study/bin/python --no-deps -e .
 
 Print the plan first. `--check` shows the ladder, the power arithmetic, the
 split sizes, and a two-seed pilot on the screen's 200 items. The pilot alone is
-about 800 evaluation calls; `--no-pilot` skips it:
+about 800 evaluation calls. `--check --no-pilot` prints the plan with no pilot: it
+makes no model call and does not start the local model.
 
 ```bash
 .venv-dspy-study/bin/python -m examples.dspy_study.sentiment.study --check
 .venv-dspy-study/bin/python -m examples.dspy_study.sentiment.study --check --no-pilot
 ```
 
-Then run the study. The script starts the bundled local model server, runs or
-resumes the ladder in `examples/dspy_study/sentiment/runs/sized`, stops the
-server, and prints the ledger verdict:
+Then run the study. `--campaign` runs or resumes the ladder in one directory for this
+question; the spec's own directory is created inside it. The script starts the bundled
+local model server, stops it afterwards, and prints the ledger verdict. Without
+`--campaign` or `--run-dir`, the script only prints the plan.
 
 ```bash
-.venv-dspy-study/bin/python -m examples.dspy_study.sentiment.study
+.venv-dspy-study/bin/python -m examples.dspy_study.sentiment.study --campaign examples/dspy_study/sentiment/runs
 ```
 
 The first run downloads about 1 GB of model weights and the SST-2 data. The plan
 is estimated at about seven hours on two CPU cores. The screen is roughly a quarter
 of the model calls, so a study killed at the screen stops much sooner.
-Re-running the same directory resumes from the ledger, so an interrupted run
-loses only the evaluation in flight. Pass `--run-dir` to use another directory.
+Re-running the same campaign resumes from the ledger, so an interrupted run
+loses only the evaluation in flight. Pass `--run-dir` to use one directory instead.
 
 ## Use a hosted model instead
 
@@ -92,10 +102,10 @@ started when `DSPY_STUDY_API_BASE` is set:
 export DSPY_STUDY_API_BASE=https://api.openai.com/v1
 export DSPY_STUDY_LM=openai/gpt-5-mini
 export DSPY_STUDY_API_KEY=...
-.venv-dspy-study/bin/python -m examples.dspy_study.sentiment.study
+.venv-dspy-study/bin/python -m examples.dspy_study.sentiment.study --campaign examples/dspy_study/sentiment/runs
 ```
 
-This spends money at the provider, and the sized plan makes about 18,000 calls.
+This spends money at the provider, and the sized plan makes at most 17,560 calls.
 The local model is the default because it is free. A different model changes the
 registered spec, so it is a new study with its own run directory.
 
@@ -161,7 +171,7 @@ Read it with three cautions.
 ### Why the plan was resized
 
 `study.check()` says the 24-sentence plan is too small to plan on. With an item
-SD of 0.5 it prints:
+SD of 0.5, a seed SD of 0.06 (`expected_seed_sd`), and the 60 training examples, it prints:
 
 ```text
     whole ladder at 6 seeds: about 10% power (600 simulated studies); no seed count up to 64 reaches the target
