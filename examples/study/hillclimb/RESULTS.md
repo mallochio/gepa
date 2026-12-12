@@ -233,3 +233,12 @@ as the amendment defines; R8 counts studies that reached the confirm rung, which
 does. In the null world that makes R8c's violation count 198 against R8's 14. The run that checks the
 pushed code kept its scratch directories in memory, so its run-time comparison is not the one the
 amendment fixed; the amendment's judgment uses the run on disk. The amendment named no run time.
+
+## Correction, 2026-12-12: four claims in the addendum
+
+Each claim above was checked against the saved files. All four are wrong or overstated as written.
+
+- **"Each prediction held" overstates.** The amendment predicts that H1c and H2c end with the same verdict as H1 and H2 "in every replicate" ([`PROTOCOL.md`](PROTOCOL.md)). The saved cells hold verdict tallies per cell, not each replicate's verdict, so the replicate-level match was never checked. The tallies agree.
+- **The run-time judgment failed on the pushed code.** The run on `d30f05b` reads `H1c 29s vs H1d 22s: +29.5%; within 10%: False` ([`results/campaign-d30f05b.json`](results/campaign-d30f05b.json)). The addendum gives that figure but does not say the judgment failed. The protocol says every Gauntlet cell writes its ledgers to disk, so the disk run is the one the judgment uses, and it passed at +8.9% ([`results/campaign-disk.json`](results/campaign-disk.json)).
+- **"The amendment named no run time" is wrong.** The amendment predicts a relative run time: H1c's run time within 10% of H1d's ([`PROTOCOL.md`](PROTOCOL.md)). It names no absolute time.
+- **"Closes all three holes" holds only for identical held-out content inside one campaign.** R3c, R5c, and R8c reuse identical held-out items, and R5c cuts the ledger before its opening. At `d30f05b` the campaign's digest included each item's cluster key, so identical items under another key got through, a case these results do not cover. The content-only digest in `4ea644e` closes it. A cut after the held-out opening, which these runs did not test, still gets through.
