@@ -580,9 +580,9 @@ study needs fresh held-out data. A study killed at a screen never opened it. On 
 
 `study.check(pilot=True)` returns a `StudyCheck`; `print(study.check())` shows it. It writes no
 ledger and opens no held-out data. The pilot uses two seeds per arm on the first rung's development
-split, starting at `first_seed + seed_cap`, so it cannot collide with the registered seeds. It also
-scores the baseline once on the second half of the development split, to see whether the evaluator
-reads `context.split`.
+split. Its seeds start at `first_seed` plus the largest seed cap of any rung, so no rung can run
+them. It also scores the baseline once on the second half of the development split, to see whether
+the evaluator reads `context.split`.
 
 | Line | Meaning |
 | --- | --- |
@@ -628,7 +628,7 @@ reads `context.split`.
 | `  preflight    a run would end INADMISSIBLE at its first failing check; the pilot did not run` | A check the run reaches whatever the earlier rungs do has failed: one on the first rung, or a `Search` treatment's `search-seed` check (its seed, at its search rung), which runs before the ladder. Followed by one `FAILED <check> (<arm> on <rung>): <detail>` line per failure. Fix them. |
 | `  preflight    a check fails on a later rung; a run ends INADMISSIBLE there unless an earlier rung ends the study first` | Only checks on later rungs have failed, so the pilot still runs. Followed by the `FAILED` lines. A run reaches each one only if no earlier rung ends the study first, for example by `KILLED` at the screen. |
 | `  pilot  <n> paired seeds <a>-<b> on <rung>; observed paired SD <s>` | The pilot ran. The SD is the sample SD of the paired differences across the pilot seeds. Compare it with `expected_seed_sd`. |
-| `  pilot seeds  warning: each arm scored the same at seeds <a>-<b>, ...` | A hint that the evaluator ignores `context.seed`; an evaluator that uses the seed coarsely can trigger it by chance. Pass it to training and sampling. A deterministic evaluator is fine, but its seed-only interval has no noise in it, so set `Claim(covers="seeds_and_items")`. The run summary's `Seed warning` is a separate test: it fires when each arm scored the same at every seed of the last rung run. |
+| `  pilot seeds  warning: each arm scored the same at seeds <a>-<b>, ...` | A hint that the evaluator ignores `context.seed`; an evaluator that uses the seed coarsely can trigger it by chance. Pass it to training and sampling. A deterministic evaluator is fine, but its seed-only interval has no noise in it, so set `Claim(covers="seeds_and_items")`; the hint leaves that advice out when the claim already sets it. The run summary's `Seed warning` is a separate test: it fires when each arm scored the same at every seed of the last rung run. |
 | `  pilot split  warning: the baseline scored the second half of dev the same as all of it, ...` | A hint that the evaluator reads data other than `context.split`, so the confirm rung would score the wrong items. Read them from `context.split.items`. Two halves with the same mean score also trigger it by chance. |
 | `  pilot items  the baseline got <p> of the <n> development items right` | The pilot's runs returned `item_scores` and every score was 0 or 1. For graded scores the line gives the baseline's mean score. |
 | `    warning: with right-or-wrong scores and a baseline this far below 50%, ...` | The pilot's baseline was right on fewer than 35% or more than 65% of the items. The interval that counts items then confirms (low baseline) or refutes (high baseline) more often than `alpha / 2`. |

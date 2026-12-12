@@ -33,7 +33,7 @@ def pilot_run(study: Study, seeds: int = 2) -> tuple[dict[str, dict[str, float]]
     items: dict[str, list[dict[str, float]]] = {arm.name: [] for arm in arms}
     scores: dict[str, list[float | None]] = {arm.name: [] for arm in arms}
     deltas: list[float] = []
-    first = study.ladder.first_seed + rung.cap
+    first = study.ladder.first_seed + max(step.cap for step in study.ladder.rungs)
     for seed in range(seeds):
         for arm in arms:
             context = RunContext(rung=rung, arm=arm, seed=first + seed, split=study.splits.dev)
@@ -50,18 +50,26 @@ def pilot_run(study: Study, seeds: int = 2) -> tuple[dict[str, dict[str, float]]
     span = f"{first}-{first + seeds - 1}"
     subject = f"{seeds} paired seeds {span} on {rung.label}; observed paired SD {observed or 0:.4g}"
     line = f"  pilot        {subject}" if len(arms) == 2 else "  pilot        search treatment resolved at run"
-    canaries = [*_seed_lines(scores, span), *_split_lines(study, first, scores[study.baseline.name][0])]
+    canaries = [
+        *_seed_lines(scores, span, study.claim.covers),
+        *_split_lines(study, first, scores[study.baseline.name][0]),
+    ]
     return metrics, observed, [line, *canaries, *pilot_lines(study, items)]
 
 
-def _seed_lines(scores: dict[str, list[float | None]], span: str) -> list[str]:
+def _seed_lines(scores: dict[str, list[float | None]], span: str, covers: str) -> list[str]:
     """Return a hint when every arm scored the claim metric the same at every pilot seed."""
     if any(len(runs) < 2 or len(set(runs)) > 1 for runs in scores.values()):
         return []
+    advice = (
+        ""
+        if covers == "seeds_and_items"
+        else "; if the evaluator is deterministic, the seed-only interval has no noise in it, "
+        'so use Claim(covers="seeds_and_items")'
+    )
     return [
         f"  pilot seeds  warning: each arm scored the same at seeds {span}, so the evaluator may ignore the seed. "
-        "Pass context.seed to training and sampling; if the evaluator is deterministic, the seed-only interval has "
-        'no noise in it, so use Claim(covers="seeds_and_items")'
+        f"Pass context.seed to training and sampling{advice}"
     ]
 
 

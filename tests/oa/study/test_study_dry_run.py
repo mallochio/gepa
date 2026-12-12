@@ -4,7 +4,20 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from gepa.oa.study import Arm, CheckResult, Claim, Search, Split, Splits, Study, check, confirm, ladder, screen
+from gepa.oa.study import (
+    Arm,
+    CheckResult,
+    Claim,
+    EvaluationResult,
+    Search,
+    Split,
+    Splits,
+    Study,
+    check,
+    confirm,
+    ladder,
+    screen,
+)
 
 
 def _score(candidate, context):
@@ -51,3 +64,22 @@ def test_a_check_that_fails_only_at_confirm_is_named_by_its_rung_and_the_pilot_s
         report
     )
     assert set(report.metrics) == {"baseline", "treatment"}
+
+
+def _seedless_items(candidate, context) -> EvaluationResult:
+    return EvaluationResult(metrics={"score": candidate}, info={"item_scores": {"d0": candidate}})
+
+
+def _seed_hints(study: Study) -> list[str]:
+    return [line for line in str(study.check()).splitlines() if "pilot seeds  warning" in line]
+
+
+def test_seed_hint_offers_seeds_and_items_only_when_the_claim_does_not_use_it() -> None:
+    [plain] = _seed_hints(_study())
+    assert 'Claim(covers="seeds_and_items")' in plain
+
+    items = replace(_study(), evaluator=_seedless_items)
+    items = replace(items, claim=replace(items.claim, covers="seeds_and_items"))
+    [hint] = _seed_hints(items)
+    assert "Pass context.seed to training and sampling" in hint
+    assert 'covers="seeds_and_items"' not in hint

@@ -116,6 +116,27 @@ def test_ladder_seed_offset_controls_the_seeds_actually_run(tmp_path: Path) -> N
     assert {payload["seed"] for payload in records.values()} == {1000, 1001, 1002, 1003}
 
 
+def test_check_pilot_starts_after_the_largest_seed_cap_of_any_rung() -> None:
+    study = Study(
+        name="pilot-cap",
+        hypothesis="The treatment improves the score.",
+        baseline=Arm("baseline", "baseline"),
+        treatment=Arm("treatment", "treatment"),
+        evaluator=SyntheticArmEvaluator(effect_for_sd_ratio(0.25, EffectType.CONSTANT, magnitude=0.2)),
+        splits=Splits(Split("search", tuple(range(120))), Split("confirm", tuple(range(120, 240)))),
+        claim=Claim(metric="score", smallest_effect=0.05, expected_seed_sd=0.02),
+        ladder=Ladder(
+            rungs=(
+                Rung("screen", 1.0, 120, 4, 1.0, "screen"),
+                Rung("scale", 2.0, 120, 4, 2.0, "scale", seed_cap=8),
+                Rung("confirm", 4.0, 120, 4, 4.0, "confirm"),
+            )
+        ),
+    )
+
+    assert "pilot        2 paired seeds 8-9 on screen" in str(study.check())
+
+
 def test_check_pilot_uses_seeds_outside_the_registered_range() -> None:
     study = _study()
     object.__setattr__(study, "ladder", Ladder(rungs=study.ladder.rungs, first_seed=1000, budget=3.0))
