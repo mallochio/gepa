@@ -45,13 +45,17 @@ def confirm(
     return RungStep("confirm", compute, label, cost, items)
 
 
-def _rung(step: RungStep, seeds: int, items: int, first: float) -> Rung:
-    """Return the written-out Rung for one named rung, refusing anything else."""
+def _check_step(step: object) -> None:
+    """Refuse anything but a named rung, before any step's fields are read."""
     if not isinstance(step, RungStep):
         raise TypeError(
             f"ladder() takes screen(), scale(), and confirm() rungs, got {type(step).__name__}; "
             "a rung that needs seed_cap is written out as Ladder(rungs=(Rung(...), ...))"
         )
+
+
+def _rung(step: RungStep, seeds: int, items: int, first: float) -> Rung:
+    """Return the written-out Rung for one named rung."""
     return Rung(
         step.role if step.label is None else step.label,
         step.compute,
@@ -76,6 +80,8 @@ def ladder(
     A rung's label defaults to its role, and its cost to its compute divided by the first rung's.
     Compute and cost enter the spec hash exactly as written, so ``300`` and ``300.0`` differ.
     """
+    for step in steps:
+        _check_step(step)
     first = steps[0].compute if steps else 1.0
     rungs = tuple(_rung(step, seeds, items, first) for step in steps)
     return Ladder(

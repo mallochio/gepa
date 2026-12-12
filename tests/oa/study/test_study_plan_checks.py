@@ -160,6 +160,8 @@ def test_named_rungs_keep_the_ladder_rules() -> None:
         screen(1, label="")
     with pytest.raises(TypeError, match="seed_cap is written out as Ladder"):
         ladder(screen(1), Rung("confirm", 2, 8, 2, 2, "confirm"), seeds=2, items=8)
+    with pytest.raises(TypeError, match="seed_cap is written out as Ladder"):
+        ladder(Rung("screen", 1, 8, 2, 1, "screen"), confirm(2), seeds=2, items=8)
 
 
 def test_unsupported_confirm_test_is_rejected() -> None:
