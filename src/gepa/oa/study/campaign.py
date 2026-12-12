@@ -120,6 +120,13 @@ class Campaign:
         with self._record():
             pass
 
+    def catch_up(self, study: Study, ledger: Ledger) -> None:
+        """Record the confirm-rung runs, verdict, and openings of a finished study that a failed write left out."""
+        with self._record() as record:
+            run = ledger.path.parent.resolve().relative_to(self.root.resolve()).as_posix()
+            _record_writes(record, run, study, ledger)
+            _record_openings(record, run, _content_digest(study.splits.held_out), ledger)
+
     def _note_write(self, run: str, study: Study, record: dict[str, Any]) -> None:
         """Record the hash of a confirm-rung run or a verdict as the study's ledger writes it."""
         if _recorded(study, record):

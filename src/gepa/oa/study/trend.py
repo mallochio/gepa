@@ -54,7 +54,17 @@ class TrendFit:
 
 
 def _weighted_slope(xs: Sequence[float], ys: Sequence[float], ses: Sequence[float]) -> tuple[float, float]:
-    """Return the weighted least-squares slope and its standard error."""
+    """Return the weighted least-squares slope and its standard error.
+
+    The standard errors are first scaled by a power of two, which is exact, so their squares cannot underflow.
+    """
+    shift = -math.frexp(max(ses))[1]
+    slope, standard_error = _scaled_slope(xs, ys, [math.ldexp(se, shift) for se in ses])
+    return slope, math.ldexp(standard_error, -shift)
+
+
+def _scaled_slope(xs: Sequence[float], ys: Sequence[float], ses: Sequence[float]) -> tuple[float, float]:
+    """Return the weighted least-squares slope and its standard error for standard errors near one."""
     weights = [1.0 / (se * se) for se in ses]
     total = math.fsum(weights)
     xbar = math.fsum(weight * x for weight, x in zip(weights, xs, strict=True)) / total

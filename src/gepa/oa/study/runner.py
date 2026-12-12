@@ -140,6 +140,8 @@ def run_on_ledger(study: Study, ledger: Ledger, path: Path, campaign: Campaign |
     if registration is not None:
         return registration
     if ledger.last("verdict") is not None:
+        if campaign is not None:
+            campaign.catch_up(study, ledger)
         return result_from_ledger(ledger)
     refused = campaign.gate(study, ledger) if campaign is not None else None
     if refused is not None:

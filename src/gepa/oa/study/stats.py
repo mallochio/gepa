@@ -25,6 +25,8 @@ from collections.abc import Hashable, Sequence
 
 from gepa.oa.study.estimates import EffectEstimate
 
+MAX_SAMPLE_SIZE = 10_000_000
+
 _NORMAL = statistics.NormalDist()
 
 
@@ -201,6 +203,10 @@ def wilson_interval(successes: int, trials: int, z: float = 1.959963984540054) -
     return max(0.0, center - half_width), min(1.0, center + half_width)
 
 
+class SampleSizeTooLargeError(ValueError):
+    """Raised when the sample size a test needs is more than ``max_n``."""
+
+
 def power_of_test(effect: float, sd: float, n: int, alpha: float = 0.05) -> float:
     """Power of a two-sided one-sample z-test.
 
@@ -236,7 +242,7 @@ def required_sample_size(
     *,
     alpha: float = 0.05,
     target_power: float = 0.8,
-    max_n: int = 10_000_000,
+    max_n: int = MAX_SAMPLE_SIZE,
 ) -> int:
     """Smallest independent-unit sample size reaching ``target_power``.
 
@@ -260,5 +266,20 @@ def required_sample_size(
     while n <= max_n and power_of_test(effect, sd, n, alpha) < target_power:
         n += 1
     if n > max_n:
-        raise ValueError(f"required sample size exceeds max_n={max_n}")
+        raise SampleSizeTooLargeError(f"required sample size exceeds max_n={max_n}")
     return n
+
+
+def seeds_for_power(effect: float, sd: float, *, alpha: float, target_power: float) -> int:
+    """Return :func:`required_sample_size`, or ``MAX_SAMPLE_SIZE + 1`` when it is more than that."""
+    try:
+        return required_sample_size(effect, sd, alpha=alpha, target_power=target_power)
+    except SampleSizeTooLargeError:
+        return MAX_SAMPLE_SIZE + 1
+
+
+def power_needs(required: int, effect: float, sd: float) -> str:
+    """Return how many seeds a power check needs, with the SD and effect when it is more than any plan can run."""
+    if required <= MAX_SAMPLE_SIZE:
+        return f"{required} seeds"
+    return f"more than {MAX_SAMPLE_SIZE:,} seeds, because the seed SD {sd:.4g} is {sd / effect:,.0f} times the smallest effect {effect:.4g}"

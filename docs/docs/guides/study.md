@@ -286,6 +286,8 @@ return. With the default `covers="seeds"`, the summary says why it printed no it
 If every counted run at a rung returns a numeric `info["cost"]`, the gate charges their sum as the
 rung's compute instead of the declared `Rung.cost`. Use this for measured model calls or GPU
 seconds. A run with a missing or non-numeric cost makes the rung fall back to the declared estimate.
+A numeric cost that is negative, NaN, infinite, or larger than 1e50 is a crashed run, because the
+gate adds it to the budget.
 
 ## `Search`
 
@@ -404,7 +406,7 @@ hash. Running the same Study in the same directory later resumes from that regis
 | `INCONCLUSIVE` | The confirm interval includes zero. For a growing claim, the effect was real but the slope interval included zero, or the slope could not be measured. Or the interval excluded zero but a few seeds differed sharply from the rest, so the skew check withheld the verdict. Or, with `covers="seeds_and_items"`, the effect was clear on the items that were run but not once the choice of items was counted. | Report the interval and the per-seed differences. A larger study, more seeds, or a different scale may answer it, but that is a new registration with fresh data if the held-out split was opened. |
 | `KILLED` | A constant effect's first-screen upper bound stayed below `smallest_effect` (with `covers="seeds_and_items"` that bound also counts the development items); a guard got worse than allowed at any rung; or a growing claim's slope upper bound was at or below zero at a later development rung. | The cheapest question was answered negatively. Keep the ledger. The held-out split is unopened if the study never reached confirm. |
 | `UNPROMISING` | A screen or scale rung measured no gain: its point estimate was zero or negative. The study stops before the larger rungs. | This is an early stop, not a refutation: the interval may still include `smallest_effect`. Report the rung's interval. The held-out split is unopened. |
-| `UNAFFORDABLE` | The next rung's cost exceeds the remaining budget; the power check needs more seeds than the rung's cap; a later screen's power is short and there is no affordable next rung; the confirm power check needs more seeds than the confirm rung has; a rung has fewer than two complete seed pairs; or a search plus the ladder exceeds the budget. | The plan cannot answer the question at this budget. Report the stop. A larger study is a new registration. |
+| `UNAFFORDABLE` | The next rung's cost exceeds the remaining budget; the power check needs more seeds than the rung's cap, including more than 10,000,000 when one seed's measured spread dwarfs the smallest effect, which the reason states; a later screen's power is short and there is no affordable next rung; the confirm power check needs more seeds than the confirm rung has; a rung has fewer than two complete seed pairs; or a search plus the ladder exceeds the budget. | The plan cannot answer the question at this budget. Report the stop. A larger study is a new registration. |
 | `INADMISSIBLE` | The ledger chain is broken; the ledger has events but no registration; the spec hash changed between registration and the verdict; a preflight check failed; an evaluator run crashed; a previous run crashed; the held-out split was opened twice or the wrong split was opened; a required metric was missing; a claim with `covers="seeds_and_items"` got a run without `item_scores`, with a list in place of a mapping by item id, or with item ids that differ from the other runs at that rung; the evaluator returned the wrong type; or a search failed or produced no candidate. | Fix the defect and start a new registration in a new run directory. Do not edit the old ledger. |
 | `FAILED` | Nothing. No code path returns it; the name is kept so older code that mentions it still imports. | Not applicable. |
 
@@ -437,7 +439,9 @@ The interval treats seeds and items as two crossed sources of variation: varianc
 over the seed count, plus variance of the item means over the item count, minus the residual
 variance they share. It is a Student t interval, not clipped to the metric's range, whose degrees of
 freedom come from Satterthwaite's formula: they weigh how much data stands behind each of the three
-terms. It is never narrower than the seed-only interval.
+terms. It is never narrower than the seed-only interval. It is computed on the improvements scaled to
+about one and scaled back, so multiplying every score by a constant multiplies its bounds by the same
+constant, and it never shrinks to a single point when the improvements differ.
 
 #### Let the items decide the verdict
 

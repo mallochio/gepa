@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 
-from gepa.oa.study.stats import EffectEstimate, power_of_test, required_sample_size
+from gepa.oa.study.stats import EffectEstimate, power_needs, power_of_test, seeds_for_power
 from gepa.oa.study.trend import TrendPoint, fit_trend
 
 
@@ -161,13 +161,13 @@ def _power_gate(
 ) -> tuple[GateDecision | None, float, int]:
     """Return an unaffordable decision if the seed cap cannot reach power."""
     power = power_of_test(expected, sd, analysis.n_units, config.alpha)
-    required = required_sample_size(expected, sd, alpha=config.alpha, target_power=config.target_power)
+    required = seeds_for_power(expected, sd, alpha=config.alpha, target_power=config.target_power)
     max_seeds = config.max_seeds if config.max_seeds is not None else analysis.n_units
     if required > max_seeds:
         decision = GateDecision(
             GateAction.UNAFFORDABLE,
             Verdict.UNAFFORDABLE,
-            f"power check needs {required} seeds, cap is {max_seeds}",
+            f"power check needs {power_needs(required, expected, sd)}, cap is {max_seeds}",
             expected,
             threshold,
             power,

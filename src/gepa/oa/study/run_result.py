@@ -43,6 +43,17 @@ def _usable(value: Any) -> bool:
         return False
 
 
+def _cost_problem(info: Any) -> str | None:
+    """Return why a numeric ``info["cost"]`` cannot be charged to the budget, if it cannot."""
+    cost = info.get("cost") if isinstance(info, dict) else None
+    if not isinstance(cost, (int, float)) or isinstance(cost, bool) or (_usable(cost) and cost >= 0):
+        return None
+    return (
+        f"info['cost'] is {shown(cost, limit=REASON_TEXT_LIMIT)}; the gate charges a numeric cost to the budget, "
+        f"so return a number from 0 to {SCORE_LIMIT:g}, or a non-number when the cost was not measured"
+    )
+
+
 def result_problem(study: Study, result: Any, rung: str, runs: dict[str, dict[str, Any]]) -> str | None:
     """Return why an evaluator result is unusable, if it is."""
     if not isinstance(result, EvaluationResult):
@@ -58,6 +69,9 @@ def result_problem(study: Study, result: Any, rung: str, runs: dict[str, dict[st
                 f"return a finite score no larger than {SCORE_LIMIT:g} in size, for example a capped loss, "
                 "if divergence should count"
             )
+    cost = _cost_problem(result.info)
+    if cost is not None:
+        return cost
     if study.claim.covers == "seeds_and_items":
         scores = result.info.get("item_scores") if isinstance(result.info, dict) else None
         for item, score in scores.items() if isinstance(scores, Mapping) else ():

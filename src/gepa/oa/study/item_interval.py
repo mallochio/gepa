@@ -27,7 +27,7 @@ from __future__ import annotations
 import math
 import statistics
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from gepa.oa.study.item_scores import item_improvements
@@ -90,19 +90,34 @@ def interval_from_terms(
 
 
 def seed_item_interval(rows: Sequence[Sequence[float]], *, confidence: float = 0.95) -> ItemInterval | None:
-    """Return the seed-and-item interval for per-seed rows of per-item improvements, or None for a ragged table."""
+    """Return the seed-and-item interval for per-seed rows of per-item improvements, or None for a ragged table.
+
+    The table is first scaled by a power of two so its largest value lies in [0.5, 1), which is exact in floating
+    point, and the bounds are scaled back. Scores of any size then give the same interval up to that scale, and
+    squared terms cannot underflow to zero or overflow. When the variance estimate is still zero although the
+    improvements differ, the interval uses the sum of the three terms instead, so it never shrinks to a point.
+    """
     seeds = len(rows)
     items = len(rows[0]) if rows else 0
     if seeds < 2 or items < 2 or any(len(row) != items for row in rows):
         return None
-    seed_means = [statistics.fmean(row) for row in rows]
-    item_means = [statistics.fmean(column) for column in zip(*rows, strict=True)]
+    largest = max(abs(value) for row in rows for value in row)
+    shift = -math.frexp(largest)[1] if largest > 0 else 0
+    scaled = [[math.ldexp(value, shift) for value in row] for row in rows]
+    seed_means = [statistics.fmean(row) for row in scaled]
+    item_means = [statistics.fmean(column) for column in zip(*scaled, strict=True)]
     terms = (
         statistics.variance(seed_means) / seeds,
         statistics.variance(item_means) / items,
-        _residual_variance(rows, seed_means, item_means) / (seeds * items),
+        _residual_variance(scaled, seed_means, item_means) / (seeds * items),
     )
-    return interval_from_terms(statistics.fmean(seed_means), terms, seeds, items, confidence=confidence)
+    if max(terms[0], terms[0] + terms[1] - terms[2]) <= 0.0 < sum(terms):
+        terms = (sum(terms), 0.0, 0.0)
+    interval = interval_from_terms(statistics.fmean(seed_means), terms, seeds, items, confidence=confidence)
+    low, estimate, high = (
+        math.ldexp(value, -shift) for value in (interval.ci_low, interval.estimate, interval.ci_high)
+    )
+    return replace(interval, estimate=estimate, ci_low=low, ci_high=high)
 
 
 def rung_item_interval(study: Study, ledger: Ledger, rung: Rung) -> ItemInterval | None:
