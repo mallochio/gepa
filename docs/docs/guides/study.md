@@ -615,19 +615,25 @@ failed check records `INADMISSIBLE` with the check's name and detail before the 
 compute. A resume does not rerun a check that passed, except at the confirm rung before the held-out
 split is opened, where every check runs again.
 
-A check is any callable with this shape:
+Write a check as a plain function and name it with `@check`:
 
 ```python
-from gepa.oa.study import CheckResult
+from gepa.oa.study import CheckResult, check
 
-def check(candidate, context) -> CheckResult:
-    return CheckResult(passed=True, detail="what was checked")
+@check("my: learning rate is positive")
+def learning_rate_positive(settings):
+    return CheckResult(settings["lr"] > 0, f"lr {settings['lr']}")
+
+print(learning_rate_positive.run({"lr": 0.01}, None))
 ```
 
-`PreflightCheck` has two fields: `name` and `check`. `CheckResult` has two fields: `passed` and
-`detail`. An exception inside a check becomes a failure with the exception's type and message. The
-check receives the arm's candidate and a `RunContext` with `seed=0` and the split for the rung's
-role.
+The function takes no arguments, the arm's settings (its `Arm` candidate), or the settings and the
+run context, and returns a `CheckResult` with `passed` and `detail`. The run context has `seed=0`
+and the split for the rung's role. An exception inside a check becomes a failure with the
+exception's type and message. The function's own source enters the spec hash, so an edit to its body
+changes the spec. `@check` returns a `PreflightCheck`, which goes in `checks=`.
+
+The older form still works: a `PreflightCheck(name, fn)` whose `fn` takes `(candidate, context)`.
 
 ### The core checks
 
@@ -683,51 +689,37 @@ the number you checked, so a failure is readable a month later.
 ```python
 import math
 
-from gepa.oa.study import CheckResult, PreflightCheck
-
 def initial_cross_entropy() -> float:
     return math.log(4.0)
 
-def initial_loss_near_uniform(check_candidate, context) -> CheckResult:
-    del check_candidate, context
-    loss = float(initial_cross_entropy())
-    expected = math.log(4.0)
-    passed = abs(loss - expected) <= 0.2
-    return CheckResult(passed, f"initial cross-entropy {loss:.4f}, expected about {expected:.4f}")
+@check("my: initial loss")
+def initial_loss_near_uniform():
+    loss, expected = initial_cross_entropy(), math.log(4.0)
+    return CheckResult(abs(loss - expected) <= 0.2, f"initial cross-entropy {loss:.4f}, expected about {expected:.4f}")
 
-preflight = (PreflightCheck("my: initial loss", initial_loss_near_uniform),)
-print(preflight[0].run({}, None))
-```
-
-`FingerprintedCheck` freezes the configuration a check reads, so the configuration joins the spec
-hash:
-
-```python
-from gepa.oa.study.preflight import FingerprintedCheck
-
-frozen = FingerprintedCheck(initial_loss_near_uniform, {"expected": math.log(4.0), "tolerance": 0.2})
-preflight = (PreflightCheck("my: initial loss", frozen),)
-print(preflight[0].run({}, None))
+print(initial_loss_near_uniform.run({}, None))
 ```
 
 For training code with several hooks, use `HookAdapter`:
 
 ```python
-from gepa.oa.study.preflight import CheckResult, HookAdapter, PreflightCheck
+from gepa.oa.study.preflight import HookAdapter
 
 hooks = HookAdapter({
     "loss": lambda batch, mask: 1.0,
 })
 
-def response_only_loss(candidate, context) -> CheckResult:
-    del candidate, context
+@check("my: response-token loss")
+def response_only_loss():
     full = hooks.call("loss", [0, 1, 2], mask="all")
     response = hooks.call("loss", [0, 1, 2], mask="response")
     return CheckResult(abs(full - response) < 1e-6, f"full {full:.6f}, response {response:.6f}")
 
-preflight = (PreflightCheck("my: response-token loss", response_only_loss),)
-print(preflight[0].run({}, None))
+print(response_only_loss.run({}, None))
 ```
+
+`FingerprintedCheck(fn, config)` freezes configuration a check reads into the spec hash, for checks
+built in a loop from settings.
 
 The optional packs in `gepa.oa.study.preflight` show the same pattern for common training regimes.
 They are examples, not built-in trainer integrations.

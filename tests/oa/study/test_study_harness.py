@@ -1,4 +1,4 @@
-"""The harness: files a study depends on are hashed without wiring, and the core checks always run."""
+"""The harness, the always-on core checks, and checks written as plain functions."""
 
 from __future__ import annotations
 
@@ -8,7 +8,21 @@ from pathlib import Path
 
 import pytest
 
-from gepa.oa.study import Arm, Claim, PreflightCheck, Split, Splits, Study, Verdict, confirm, ladder, run_study, screen
+from gepa.oa.study import (
+    Arm,
+    CheckResult,
+    Claim,
+    PreflightCheck,
+    Split,
+    Splits,
+    Study,
+    Verdict,
+    check,
+    confirm,
+    ladder,
+    run_study,
+    screen,
+)
 from gepa.oa.study.harness import harness_modules
 from gepa.oa.study.preflight import always_pass
 
@@ -95,6 +109,45 @@ def test_checks_and_preflight_together_are_refused_and_replace_rebuilds_the_chec
 
     assert [check.name for check in changed.preflight][-1] != "my: check"
     assert replace(study, why="").spec_hash() == study.spec_hash()
+
+
+@check("my: settings are positive")
+def _settings_positive(settings):
+    return CheckResult(settings >= 0, f"settings {settings}")
+
+
+@check("my: settings are positive")
+def _settings_positive_edited(settings):
+    return CheckResult(settings >= -1, f"settings {settings}")
+
+
+@check("my: run sees its split")
+def _run_sees_split(settings, run):
+    del settings
+    return CheckResult(len(run.split.items) == 8, f"{len(run.split.items)} items")
+
+
+def test_a_plain_check_runs_with_the_arguments_it_takes(tmp_path: Path, monkeypatch) -> None:
+    evaluator, _ = _evaluator(tmp_path, monkeypatch)
+    study = _study(evaluator, checks=(_settings_positive, _run_sees_split))
+    failing = replace(study, baseline=Arm("baseline", -0.5))
+
+    assert run_study(study, tmp_path / "run").verdict is Verdict.CONFIRMED
+    result = run_study(failing, tmp_path / "failing")
+    assert result.verdict is Verdict.INADMISSIBLE
+    assert "my: settings are positive failed: settings -0.5" in result.reason
+
+
+def test_an_edit_to_a_checks_body_changes_the_spec_hash(tmp_path: Path, monkeypatch) -> None:
+    evaluator, _ = _evaluator(tmp_path, monkeypatch)
+    first = _study(evaluator, checks=(_settings_positive, _run_sees_split))
+    edited = _study(evaluator, checks=(_settings_positive_edited, _run_sees_split))
+
+    assert first.spec_hash() != edited.spec_hash()
+    payloads = [study.spec_payload()["preflight"] for study in (first, edited)]
+    assert payloads[0][-1] == payloads[1][-1]
+    with pytest.raises(TypeError, match=r"\(settings, run\)"):
+        check("my: too many")(lambda settings, run, extra: CheckResult(True, ""))
 
 
 def test_installed_packages_are_left_out_wherever_they_live(tmp_path: Path, monkeypatch) -> None:

@@ -25,6 +25,7 @@ from gepa.oa.study.preflight._types import (
     HookAdapter,
     PreflightAdapter,
     PreflightCheck,
+    check,
 )
 from gepa.oa.study.preflight.core import split_disjointness, split_disjointness_check
 
@@ -39,6 +40,7 @@ __all__ = [
     "PreflightAdapter",
     "PreflightCheck",
     "always_pass",
+    "check",
     "split_disjointness",
     "split_disjointness_check",
 ]

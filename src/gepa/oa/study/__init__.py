@@ -44,7 +44,7 @@ from gepa.oa.study.gates import (
 )
 from gepa.oa.study.ladders import RungStep, confirm, ladder, scale, screen
 from gepa.oa.study.ledger import Ledger, LedgerIntegrityError
-from gepa.oa.study.preflight import CheckResult, PreflightCheck, split_disjointness_check
+from gepa.oa.study.preflight import CheckResult, PreflightCheck, check, split_disjointness_check
 from gepa.oa.study.runner import StudyResult, run_study
 from gepa.oa.study.sealed import open_confirm_split
 from gepa.oa.study.search import Search
@@ -93,6 +93,7 @@ __all__ = [
     "Study",
     "StudyResult",
     "StudyCheck",
+    "check",
     "check_study",
     "SyntheticArmEvaluator",
     "EffectEstimate",
