@@ -41,6 +41,30 @@ def _content_digest(split: Split) -> str:
     return hashlib.sha256("\n".join(entries).encode()).hexdigest()
 
 
+def _verified(path: Path) -> Ledger:
+    """Open the campaign record, first dropping an incomplete last line that a crash cut short.
+
+    A record that fails its check raises before any study is written, with how to repair it.
+    """
+    data = path.read_bytes()
+    complete = data[: data.rfind(b"\n") + 1]
+    torn = len(data) - len(complete)
+    if torn:
+        with path.open("r+b") as handle:
+            handle.truncate(len(complete))
+    try:
+        record = Ledger.open(path)
+    except (LedgerIntegrityError, UnicodeDecodeError) as exc:
+        raise LedgerIntegrityError(
+            f"{path} fails its check ({exc}), so nothing was run or written to the study. To repair it, restore "
+            "campaign.jsonl from a backup. Without one, the held-out items it recorded are no longer protected: "
+            "move the folder aside and start a new campaign with fresh held-out items. Never edit it by hand."
+        ) from exc
+    if torn:
+        record.append("torn_line_dropped", {"bytes": torn})
+    return record
+
+
 class Campaign:
     """The directory that holds the run directories for one question, and its record."""
 
@@ -77,31 +101,37 @@ class Campaign:
 
     @contextmanager
     def _record(self) -> Iterator[Ledger]:
-        """Yield the campaign record, locked against other studies in the same campaign."""
+        """Yield the verified campaign record, locked against other studies in the same campaign."""
         self.root.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as handle:
             _lock(handle)
-            yield Ledger.open(self.path)
+            yield _verified(self.path)
+
+    def verify(self) -> None:
+        """Check the record now, so a damaged one stops a run before it writes anything to its study."""
+        with self._record():
+            pass
 
     def gate(
         self, study: Study, ledger: Ledger, open_split: Callable[[], StudyResult | None] = lambda: None
     ) -> StudyResult | None:
         """Refuse a study the campaign does not admit, else call ``open_split`` and record any opening."""
-        try:
-            with self._record() as record:
-                run = ledger.path.parent.resolve().relative_to(self.root.resolve()).as_posix()
-                digest = _content_digest(study.splits.held_out)
-                if not any(entry["payload"].get("run") == run for entry in record.events("study")):
-                    record.append("study", {"run": run, "name": study.name, "spec_hash": study.spec_hash()})
-                problem = _problem(record, run, digest, ledger)
-                if problem is not None:
-                    record.append("refused", {"run": run, "reason": problem})
-                    return record_verdict(study, ledger, Verdict.INADMISSIBLE, problem)
-                outcome = open_split()
-                _record_openings(record, run, digest, ledger)
-                return outcome
-        except LedgerIntegrityError as exc:
-            return record_verdict(study, ledger, Verdict.INADMISSIBLE, f"campaign record integrity failure: {exc}")
+        with self._record() as record:
+            run = ledger.path.parent.resolve().relative_to(self.root.resolve()).as_posix()
+            digest = _content_digest(study.splits.held_out)
+            if not any(entry["payload"].get("run") == run for entry in record.events("study")):
+                record.append("study", {"run": run, "name": study.name, "spec_hash": study.spec_hash()})
+            problem = _problem(record, run, digest, ledger)
+            if problem is not None:
+                record.append("refused", {"run": run, "reason": problem})
+                return record_verdict(study, ledger, Verdict.INADMISSIBLE, problem)
+            if ledger.sealed_open_count() == 0 and not any(
+                entry["payload"]["run"] == run for entry in record.events("opening_started")
+            ):
+                record.append("opening_started", {"run": run, "held_out": digest})
+            outcome = open_split()
+            _record_openings(record, run, digest, ledger)
+            return outcome
 
 
 def _problem(record: Ledger, run: str, digest: str, ledger: Ledger) -> str | None:
@@ -114,6 +144,8 @@ def _problem(record: Ledger, run: str, digest: str, ledger: Ledger) -> str | Non
                 f"the ledger no longer holds the held-out opening the campaign recorded ({opening['head'][:12]}); "
                 "it was cut back, deleted, or replaced"
             )
+    for entry in record.events("opening") + record.events("opening_started"):
+        opening = entry["payload"]
         if opening["run"] != run and opening["held_out"] == digest:
             return (
                 f"{opening['run']} already opened these held-out items in this campaign; a held-out set answers "
