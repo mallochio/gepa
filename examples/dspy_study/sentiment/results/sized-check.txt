@@ -8,6 +8,10 @@ Command: .venv-dspy-study/bin/python -m examples.dspy_study.sentiment.study --ch
     cost       model calls for compile plus evaluation; the ledger charges measured calls
     items      every run records one score per evaluation item; CONFIRMED and REFUTED are decided by the interval that counts both seeds and the choice of held-out items
 Study sst2-bootstrap-fewshot-sized
+  why          Tells whether compiling with BootstrapFewShot is worth its model calls for this small local classifier.
+  population   Movie-review sentences from SST-2: 60 labeled validation sentences to compile from, and 670 development and 670 held-out sentences from the SST-2 train split.
+  arms         uncompiled: Nothing; the program runs with no demonstrations.
+               fewshot: Compiles the program with BootstrapFewShot: up to 4 labeled and 4 bootstrapped demonstrations.
   ladder
     screen           10 seeds 2000-2009  cost 408  20 evaluations
     confirm          10 seeds 2000-2009  cost 1348  20 evaluations

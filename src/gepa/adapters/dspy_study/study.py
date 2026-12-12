@@ -192,13 +192,15 @@ def _build_core(study: Study) -> CoreStudy:
     return CoreStudy(
         name=study.name,
         hypothesis=study.hypothesis,
-        baseline=CoreArm(study.baseline.name, study.baseline.description()),
-        treatment=CoreArm(study.treatment.name, study.treatment.description()),
+        baseline=CoreArm(study.baseline.name, study.baseline.description(), change=study.baseline.change),
+        treatment=CoreArm(study.treatment.name, study.treatment.description(), change=study.treatment.change),
         evaluator=_Evaluator(cast("Study", inputs)),
         splits=study.splits,
         claim=study.claim,
         ladder=study.ladder,
         preflight=study.preflight,
+        why=study.why,
+        population=study.population,
     )
 
 
@@ -218,6 +220,8 @@ class Study:
     ladder: Ladder | None = None
     valset: Sequence[Any] = ()
     preflight: tuple[PreflightCheck, ...] = ()
+    why: str = ""
+    population: str = ""
     runtime: dict[str, Any] = field(init=False, repr=False, compare=False)
     core: CoreStudy = field(init=False, repr=False, compare=False)
 

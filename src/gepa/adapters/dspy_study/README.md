@@ -48,6 +48,11 @@ arithmetic, split sizes, pilot metrics, and the reachable verdicts. Configure th
 task LM and the DSPy adapter with `dspy.configure` before building the Study;
 both are part of the registered spec.
 
+A study can also say why it exists and who it speaks for. `why` and `population`
+are optional strings on `Study`, and `Arm("name", optimizer, change="...")` says
+what that arm changes. `check()` and the verdict print all three. Unset, they stay
+out of the spec, so a study that does not use them keeps its spec hash.
+
 ## A rung is a training-set size
 
 A DSPy optimizer has no shared "budget" argument: GEPA uses `max_metric_calls`,

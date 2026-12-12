@@ -79,6 +79,7 @@ class Arm:
     name: str
     optimizer: Any = None
     calls: int | None = None
+    change: str = ""
 
     def __post_init__(self) -> None:
         """Reject an unnamed arm or a negative call budget."""
