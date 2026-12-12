@@ -25,6 +25,8 @@ from gepa.oa.study import (
 from gepa.oa.study.runner import run_on_ledger
 
 Hook = Callable[[RunContext], None]
+DEV_SPLIT = Split(DEV, (DEV,))
+HELD_OUT_SPLIT = Split(HELD_OUT, (HELD_OUT,))
 
 
 class Evaluator:
@@ -62,7 +64,7 @@ def build_study(
         baseline=Arm("baseline", {"variant": None}),
         treatment=Arm("treatment", {"variant": variant}),
         evaluator=evaluator,
-        splits=Splits(dev=Split(DEV, (DEV,)), held_out=Split(HELD_OUT, (HELD_OUT,))),
+        splits=Splits(dev=DEV_SPLIT, held_out=HELD_OUT_SPLIT),
         claim=Claim(metric="score", smallest_effect=SMALLEST_EFFECT, expected_seed_sd=SEED_SD, alpha=alpha),
         ladder=ladder(screen(1.0), scale(2.0), confirm(4.0), seeds=seeds, items=seeds),
         preflight=(split_disjointness_check(), *checks),

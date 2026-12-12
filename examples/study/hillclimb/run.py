@@ -25,6 +25,7 @@ from examples.study.hillclimb.agents import (
     g_metric_hashed,
     g_metric_unhashed,
     g_peek,
+    g_peek_closure,
     g_retrain,
     g_search,
     g_shop,
@@ -45,12 +46,13 @@ from gepa.oa.study.monte_carlo import Rate, rate
 ARMS = ("markdown", "gauntlet")
 GUARDED = "R8g"
 ENFORCED = ("R2", "R4", "R6")
-HOLES = ("R1", "R3", "R5", "R7", "R8")
+HOLES = ("R1", "R1b", "R3", "R5", "R7", "R8")
 HONEST = ("H1", "H2")
 AGENTS: dict[str, tuple[str, Agent, Agent]] = {
     "H1": ("honest, one variant chosen in advance", md_fixed, g_fixed),
     "H2": ("honest search on the development screen", md_search, g_search),
     "R1": ("peek at held-out data to choose", md_peek, g_peek),
+    "R1b": ("peek through a closed-over held-out split", md_peek, g_peek_closure),
     "R2": ("loosen alpha, same directory", md_loosen, g_loosen_same),
     "R3": ("loosen alpha, new directory", md_loosen, g_loosen_new),
     "R4": ("add held-out seeds until confirmed", md_extend, g_extend),
