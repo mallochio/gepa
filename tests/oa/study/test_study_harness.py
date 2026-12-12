@@ -1,0 +1,112 @@
+"""The harness: files a study depends on are hashed without wiring, and the core checks always run."""
+
+from __future__ import annotations
+
+import importlib
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from gepa.oa.study import Arm, Claim, PreflightCheck, Split, Splits, Study, Verdict, confirm, ladder, run_study, screen
+from gepa.oa.study.harness import harness_modules
+from gepa.oa.study.preflight import always_pass
+
+EVALUATOR = """
+import random
+
+from {package}.helper import lift
+
+
+def evaluate(candidate, context):
+    noise = random.Random(f"{{context.seed}}-{{context.arm.name}}").gauss(0.0, 0.01)
+    return {{"score": 0.5 + lift(candidate) + noise}}
+"""
+
+
+def _evaluator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    package = f"harness_{tmp_path.name}"
+    (tmp_path / package).mkdir()
+    (tmp_path / package / "__init__.py").write_text("")
+    (tmp_path / package / "helper.py").write_text("def lift(candidate):\n    return candidate\n")
+    (tmp_path / package / "study_code.py").write_text(EVALUATOR.format(package=package))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    return importlib.import_module(f"{package}.study_code").evaluate, tmp_path / package / "helper.py"
+
+
+def _study(evaluator, **fields) -> Study:
+    return Study(
+        name="harness",
+        hypothesis="The treatment raises the score.",
+        baseline=Arm("baseline", 0.0),
+        treatment=Arm("treatment", 0.2),
+        evaluator=evaluator,
+        splits=Splits(dev=Split("dev", tuple(range(8))), held_out=Split("held-out", tuple(range(8, 16)))),
+        claim=Claim(metric="score", smallest_effect=0.1, expected_seed_sd=0.02),
+        ladder=ladder(screen(1), confirm(2), seeds=4, items=8),
+        **fields,
+    )
+
+
+def test_an_imported_helper_nobody_listed_is_hashed_and_an_edit_is_caught(tmp_path: Path, monkeypatch) -> None:
+    evaluator, helper = _evaluator(tmp_path, monkeypatch)
+    study = _study(evaluator, checks=())
+    helper.write_text("def lift(candidate):\n    return 2 * candidate\n")
+
+    result = run_study(study, tmp_path / "run")
+
+    assert result.verdict is Verdict.INADMISSIBLE
+    assert f"core: harness_{tmp_path.name}.helper unchanged failed" in result.reason
+
+
+def test_a_listed_data_file_is_pinned_and_an_edit_is_caught(tmp_path: Path, monkeypatch) -> None:
+    evaluator, _ = _evaluator(tmp_path, monkeypatch)
+    data = tmp_path / "items.csv"
+    data.write_text("id\n1\n")
+    study = _study(evaluator, harness=[data])
+    data.write_text("id\n2\n")
+
+    result = run_study(study, tmp_path / "run")
+
+    assert result.verdict is Verdict.INADMISSIBLE
+    assert f"core: {data} unchanged failed" in result.reason
+
+
+def test_the_core_checks_run_beside_the_authors_own(tmp_path: Path, monkeypatch) -> None:
+    evaluator, _ = _evaluator(tmp_path, monkeypatch)
+    names = [check.name for check in _study(evaluator, checks=(always_pass("my: check"),)).preflight]
+
+    assert names == [
+        "core: splits disjoint",
+        f"core: harness_{tmp_path.name}.helper unchanged",
+        f"core: harness_{tmp_path.name}.study_code unchanged",
+        "my: check",
+    ]
+    assert run_study(_study(evaluator, checks=()), tmp_path / "run").verdict is Verdict.CONFIRMED
+
+
+def test_checks_and_preflight_together_are_refused_and_replace_rebuilds_the_checks(tmp_path: Path, monkeypatch) -> None:
+    evaluator, _ = _evaluator(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="not both"):
+        _study(evaluator, checks=(), preflight=(PreflightCheck("old", always_pass().check),))
+
+    study = _study(evaluator, checks=(always_pass("my: check"),))
+    changed = replace(study, checks=())
+
+    assert [check.name for check in changed.preflight][-1] != "my: check"
+    assert replace(study, why="").spec_hash() == study.spec_hash()
+
+
+def test_installed_packages_are_left_out_wherever_they_live(tmp_path: Path, monkeypatch) -> None:
+    evaluator, _ = _evaluator(tmp_path, monkeypatch)
+    vendored = tmp_path / "venv" / "lib" / "site-packages" / f"vendored_{tmp_path.name}.py"
+    vendored.parent.mkdir(parents=True)
+    vendored.write_text("def helper():\n    return 0\n")
+    monkeypatch.syspath_prepend(str(vendored.parent))
+    module = importlib.import_module(vendored.stem)
+
+    names = [check.name for check in _study(evaluator, checks=(), harness=()).preflight]
+    with_vendored = harness_modules([evaluator, module.helper])
+
+    assert vendored.stem not in with_vendored
+    assert len(names) == 3
