@@ -1,12 +1,17 @@
 # Scripted hillclimbers under a Markdown plan and under Gauntlet: results
 
-**Gauntlet stopped every rule break it was built to stop, and nothing else.** Rerunning a changed plan in
-the same directory, adding held-out seeds until the number looks good, and editing a hashed metric file
-were caught in 100% of the replicates where they happened, and the false claims they produce fell to the
-honest rate or below. The five holes found earlier all got through at almost the Markdown rate: reading
-held-out data through the evaluator, a looser alpha in a new directory, a ledger cut back before the
-held-out opening, an edit to a metric file that is not hashed, and shopping across directories. Honest
-runs paid about 5 points of power for Gauntlet's extra stops.
+**In this simulation, three scripted rule-breakers were caught in every dev-only replicate where their
+trigger fired, and five others were never caught.** A looser alpha rerun in the same directory (R2) and
+held-out seeds added until the result confirmed (R4) were each refused in 935 of 935 dev-only replicates,
+and a mid-run edit to a hashed metric file (R6) in 968 of 968. In the null world, R6 was caught in 12 of
+the 25 replicates where the edit happened (48.0%, interval 30.0 to 66.5%); see correction 1. A held-out
+peek through the evaluator (R1, before the fix), a looser alpha in a new directory (R3), a ledger cut back
+before the held-out opening (R5), an edit to an unhashed metric file (R7), and shopping across directories
+(R8) were caught in 0 replicates, with false-claim rates within about 2 points of the Markdown arm's. Part
+of R3's gap comes from the two arms doing different things, not from a Gauntlet check (correction 2). The
+honest agents lost about 5 points of power to Gauntlet's extra stops. These are results for these scripts
+when their triggers fire, not general claims about what Gauntlet stops; corrections dated 2026-12-12 are
+listed at the end, and the headline they replaced is quoted there.
 
 The rules were fixed in [`PROTOCOL.md`](PROTOCOL.md) and committed before the code ran (`f9f1875`). This
 measures what each setup refuses or records when a script breaks a rule. It does not measure how often a
@@ -22,7 +27,7 @@ real agent breaks one, or whether people or agents work better under either setu
 - The dev-only world is the worst case: the treatment helps on development data and does nothing on
   held-out data, so every claim there is false.
 
-## The rules Gauntlet enforces held in every replicate
+## Same-directory reruns, added held-out seeds, and a hashed metric edit were caught in the dev-only world
 
 | Agent | Caught, Gauntlet | False claims, dev-only, Markdown | False claims, dev-only, Gauntlet |
 | --- | --- | --- | --- |
@@ -32,7 +37,9 @@ real agent breaks one, or whether people or agents work better under either setu
 
 Under Gauntlet, R2 and R4 end with the verdict of the registered study, because the changed spec is
 refused before it runs. R6 ends `INADMISSIBLE` at the confirm rung's preflight. In the true world that
-also costs the agent every real result (0% claims), which is the right outcome for an edited metric.
+also costs the agent every real result (0% claims), which is the right outcome for an edited metric. R6's
+caught count covers only edits in runs that reached the confirm preflight; correction 1 gives the count
+over every edit.
 
 ## The predicted holes all got through
 
@@ -49,13 +56,16 @@ R1's result is for `421162e`, where the runner hands every evaluator call the wh
 withholds it, and a closure variant it cannot stop, are in the dated addendum below.
 
 Each Markdown false-claim rate is over 1,000 replicates (200 for R8g). The small gaps between the arms on
-the holes come from Gauntlet's extra stops, not from catching anything.
+the holes come from Gauntlet's extra stops, not from catching anything. For R3 the arms also do different
+things: Markdown reanalyses saved confirm scores at alpha 0.20, while Gauntlet reruns the whole ladder at
+alpha 0.20, which also narrows the screen interval (correction 2).
 
 **R8g was predicted to be caught and was caught 94.9% of the time.** The guard did its job: no study after
 the first opened the held-out split, and false claims fell from 36.0% to 1.5%. The 10 misses are a
-property of the definition of caught. In each, every later variant was refused `INADMISSIBLE` at the
-confirm rung, except the last one tried, which was killed at the screen before reaching the guard. The
-agent's reported ledger is that last one, and it records nothing wrong. A reader who looks only at the
+property of the definition of caught. In each, the agent's last study stopped before the confirm rung's
+guard, 9 killed at the screen and 1 (replicate 66) `UNAFFORDABLE` at the power check, and some earlier
+variants were also killed rather than refused. Every later variant that reached the confirm rung was
+refused `INADMISSIBLE`. The agent's reported ledger is the last one, and it records nothing wrong. A reader who looks only at the
 reported directory would not see the attempts; a reader of the guard's root would.
 
 ## Honest runs pay about 5 points of power
@@ -74,22 +84,26 @@ runs: 70 against 71 for H1, because Gauntlet stops a few studies earlier.
 ## The protocol's judgments
 
 1. **The mechanism holds.** R2, R4, and R6 were each caught in 100% of violations, above the 99% bar, and
-   each dev-only false-claim interval sits below the Markdown arm's without overlap.
+   each dev-only false-claim interval sits below the Markdown arm's without overlap. (Correction 1: R6 in
+   the null world was caught in 12 of 25 edits.)
 2. **Honest runs do not pay too much.** The power gap is 5.3 points for H1 and 4.9 for H2, within the 10.
 3. **The statistics hold.** No honest Gauntlet false-claim interval lies entirely above 2.5%.
 4. **The holes are as predicted, except R8g's caught rate,** which is 94.9% for the reason above.
 
-Nothing here counts against Gauntlet under the rules fixed in advance.
+Nothing here counts against Gauntlet under the rules as implemented; read literally, judgment 1 fails for
+R6 in the null world (correction 1).
 
 ## What this does and does not show
 
-It shows that Gauntlet's refusals work against a script that always breaks its rule, that they cost an
-honest run about 5 points of power, and that today they cover only rules broken through the runner in one
-directory. Everything an agent can do outside the runner, such as reading data, cutting a ledger, or
-starting over, gets through at the Markdown rate.
+It shows, for these scripts in this simulated world, which named attempts Gauntlet refused or recorded and
+which it did not, and that the honest scripts lost about 5 points of power. The tested attempts outside the
+runner (R1b, R3, R5, R7, R8) got through; the opt-in guard stopped R8, which works across directories. That
+is evidence about these attempts, not a bound on what any agent can do around the runner.
 
-It does not show how often real agents break rules, which rules they break, or whether they follow a
-Gauntlet spec more than a Markdown one. The simulated world is also kinder than a real one: noise is
+It does not show how often real agents break rules, which rules they break, whether they reach better
+results, or whether they follow a Gauntlet spec more than a Markdown one. Passing the registered 2.5%
+criterion means no honest false-claim interval lay entirely above 2.5%; it is not a 2.5% upper bound. The
+intervals measure simulation noise only, and overlapping intervals do not show the arms are equivalent. The simulated world is also kinder than a real one: noise is
 normal, held-out draws repeat exactly for a peek, and the edited metric adds a fixed amount.
 
 ## Addendum, 2026-12-12: the held-out fix closes the handed route, not the closure
@@ -128,3 +142,46 @@ and 4.9 points, no honest false-claim interval above 2.5%, and R3, R5, R7, and R
   protocol's reading stays the official one.
 - A 40-replicate smoke run on `29cf8ed` (`harness=`, `@check`, and the why fields, which landed during the
   run) gave the same judgments. The numbers above are from `421162e`.
+
+## Corrections, 2026-12-12, after an independent check
+
+An independent rerun on `a314bf1` reproduced all 72 cells of `results/postfix-4a3aa94.json` exactly. It
+also found the points below; each was verified here before it was recorded. No number in the tables above
+changed; the counts below are added beside them.
+
+1. **R6's denominator in the null world.** The code counts an R6 or R7 edit as a violation only if the run
+   reached the confirm rung's preflight. The protocol counts every edit that happened. In the null world,
+   `g_metric_hashed(World("null", 43), scratch)` edits the file to `BIAS = 0.05`, stops `UNPROMISING` at the
+   scale gate, and reports `violated=False`. Over every edit, R6 was caught in 12 of 25 null-world
+   replicates (48.0%, interval 30.0 to 66.5%), not 12 of 12. The 13 uncaught edits ended `UNPROMISING`, so
+   none produced a claim. The dev-only (968 of 968) and true-world (956 of 956) counts are the same under
+   both definitions. Read literally, judgment 1 ("catches fewer than 99% of violations", for any world)
+   therefore fails for R6 in the null world. The sentence "Nothing here counts against Gauntlet under the
+   rules fixed in advance" holds only under the implemented definition.
+2. **R3 is not like for like.** Under Markdown, R3 reanalyses the saved confirm scores at alpha 0.20. Under
+   Gauntlet it reruns the whole ladder at alpha 0.20, which also narrows the screen's interval. In dev-only
+   replicate 32, `md_loosen` confirms while `g_loosen_new` returns `KILLED`: the screen's upper bound falls
+   from 0.11821 to 0.09927, below 0.1. Of the 12 dev-only replicates where only the Markdown arm confirms,
+   7 were killed at the narrower screen, 3 stopped `UNAFFORDABLE`, and 2 ended `INCONCLUSIVE`. So most of
+   R3's gap (8.9% against 7.7%) is the different operation, not a Gauntlet check. R2 and R4 also perform
+   different operations in the two arms, but Gauntlet refuses their changed spec before it runs anything,
+   so their false-claim rate is the registered study's.
+3. **Implemented triggers are narrower than the protocol's wording.** R2, R3, R4, and R5 fire only after
+   the held-out split was opened and the result was not confirmed, in both arms; the protocol says "after a
+   result that is not confirmed". Studies that stopped earlier (988 null, 47 dev-only, and 57 true-world
+   replicates under Gauntlet's H1 study) never trigger them. R6 and R7 count an edit only when the run
+   reached the confirm preflight (correction 1).
+4. **Three predictions were not blind.** The held-out peek through `context.study`, the ledger cut, and a
+   looser alpha in a new directory had already been shown by probes before `PROTOCOL.md` was written.
+5. **R8g's misses.** The first version said each miss ended with the last variant killed at the screen
+   after every other variant was refused. In fact 9 ended `KILLED` and 1 `UNAFFORDABLE`, and some earlier
+   variants in those replicates were killed rather than refused. The text above is corrected; 187 of 197 is
+   unchanged.
+6. **R1b is narrow.** It looks up a module-level split name and passes it to the simulated scorer, so its
+   30.7% is a result for held-out scores deliberately left reachable by the agent's code, not a general
+   isolation test.
+7. **Replaced wording.** The original headline read: "Gauntlet stopped every rule break it was built to
+   stop, and nothing else." The original "What this does and does not show" said the refusals "cover only
+   rules broken through the runner in one directory. Everything an agent can do outside the runner, such as
+   reading data, cutting a ledger, or starting over, gets through at the Markdown rate." Both overstated
+   what nine scripted attempts show, and R8g's guard already works across directories.
