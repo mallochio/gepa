@@ -854,7 +854,7 @@ broken harness before the expensive run, not to reproduce the run.
 
 ## Reading the ledger
 
-The ledger is a JSONL file. Use `Ledger` rather than parsing it by hand. `Ledger` is what `run_study`, `open_confirm_split`, and `register_study` use while they hold the run directory's lock. Code that calls `Ledger.open` or `Ledger.append` directly takes no lock, so write to a run directory only through those entry points. Reading a finished run with `Ledger.open`, as below, is fine. Run the quickstart with
+The ledger is a JSONL file. Use `Ledger` rather than parsing it by hand. `Ledger` is what `run_study`, `open_confirm_split`, and `register_study` use while they hold the run directory's lock. Code that calls `Ledger.open` or `Ledger.append` directly takes no lock, so write to a run directory only through those entry points. The supported way to write to a run directory is the names exported from `gepa.oa.study` itself; functions inside its submodules are internal and may change. Reading a finished run with `Ledger.open`, as below, is fine. Run the quickstart with
 `uv run python -m examples.study.quickstart --run` first. This reads the run it writes to
 `runs/tiny-lift`:
 
