@@ -210,6 +210,8 @@ study = build_study(seeds=12)
 print(Ledger.open(f"runs/sft/{study.spec_hash()[:12]}/ledger.jsonl").sealed_open_count())
 ```
 
+Reading a finished run with `Ledger.open` is fine. To write to a run directory, use `run_study`, `open_confirm_split`, or `register_study`: `Ledger.open` and `Ledger.append` take no lock.
+
 | Verdict | Meaning | What to do next |
 | --- | --- | --- |
 | `CONFIRMED` | The confirm rung's interval is entirely above zero. | Report the interval, not only the word: a confirmed effect can be smaller than `smallest_effect`. |
