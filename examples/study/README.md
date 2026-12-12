@@ -93,11 +93,11 @@ def build_study(seeds: int = 6) -> Study:
   room to spare or pass round `cost=` values. A rung that needs `seed_cap` uses a written-out `Ladder`.
 - **`checks`** adds core checks to yours: the splits do not overlap, and each project Python file
   your evaluator and checks import, here `template.py` and `lm_toy.py`, keeps the hash it had when
-  the study was built. List data and config files under `harness=["data/train.jsonl"]`. To guard the
-  held-out split across run directories, add `held_out_used_once("runs/sft")` from
-  `gepa.oa.study.preflight.core` to `checks` and keep every run of this question under it, such as
-  `runs/sft/v1`; a second spec there, such as one with a looser `alpha`, then fails before it opens
-  the held-out split. The older `preflight=` form still works.
+  the study was built. List data and config files by relative path under
+  `harness=["data/train.jsonl"]`. To guard the held-out split across run directories, add
+  `held_out_used_once("runs/sft")` from `gepa.oa.study.preflight.core` to `checks` and keep every
+  run of this question under it; a second spec there, such as a looser `alpha`, then fails. The
+  older `preflight=` form still works.
 
 ### Run the dry run and act on it
 
@@ -105,14 +105,15 @@ def build_study(seeds: int = 6) -> Study:
 uv run python -m examples.study.template --check
 ```
 
-`study.check()` writes no ledger. It prints the plan, simulates the whole ladder to estimate power,
-and runs a pilot: your evaluator at the first rung for two seeds the study will not use, both arms,
-plus the baseline once on half the development split, so five real training runs. When those are
-expensive, `study.check(pilot=False)` prints everything except the pilot lines. The lines to read:
+`study.check()` writes no ledger. It prints the plan and simulated power, runs every preflight check
+once per arm, and, if they pass, runs a pilot: your evaluator at the first rung for two unused
+seeds, both arms, plus the baseline on half the development split, so five training runs.
+`study.check(pilot=False)` skips the pilot. The lines to read:
 
 ```text
     whole ladder at 6 seeds: about 25% power (600 simulated studies); needs 11 seeds for 80%
     this ladder is a screen: 6 seeds explore cheaply, but a confirmatory claim needs 11 seeds per rung
+  preflight    5 checks passed for each arm on screen
   pilot        2 paired seeds 6-7 on screen; observed paired SD 0.04151
     all-characters: loss=0.9756 (required metrics present)
     answer-only: loss=0.8538 (required metrics present)
@@ -185,8 +186,7 @@ The reference has [every cause of every verdict](../../docs/docs/guides/study.md
 
 ## Other language-model setups
 
-[`lm_setups.py`](lm_setups.py) holds three more studies on the same model and data, each under 15
-seconds on CPU. Each arm's `change` says what differs; compare the evaluators to see it in code.
+[`lm_setups.py`](lm_setups.py) holds three more studies on the same model, each under 15 seconds on CPU.
 
 | Setup | Claim | The arms differ in | Rung scale | Toy verdict |
 | --- | --- | --- | --- | --- |
@@ -283,8 +283,8 @@ SST-2 study on a local model.
   seed, and the constructor flags items that differ only in case or whitespace. Paraphrased copies,
   a split ignored only at confirm, and a held-out split reused without `held_out_used_once`, or
   after editing it, get through.
-- **It hashes Python, not data.** A data or config file, a notebook, or a module imported inside a
-  function changes silently unless it is listed under `harness=`.
+- **It hashes your Python, not data or packages.** A data or config file, a notebook, a module
+  imported inside a function, or a normal `pip install` changes silently unless listed under `harness=`.
 - **This is an input boundary, not a sandbox.** Gauntlet withholds held-out items from evaluator inputs before confirm. Code in the same process can still find them in files, module globals, or Python frames and objects.
 - **It runs your code in your process.** There is no scheduler, GPU provisioning, or retry. A long
   study is a series of runs on the same directory.

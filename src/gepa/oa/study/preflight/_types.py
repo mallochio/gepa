@@ -105,15 +105,43 @@ class _PlainCheck:
         return callable_fingerprint(self._check)
 
 
+def _closure(function: Callable[..., Any]) -> dict[str, Any]:
+    """Return the variables a function closes over from an enclosing function, by name."""
+    cells = getattr(function, "__closure__", None) or ()
+    names = getattr(getattr(function, "__code__", None), "co_freevars", ())
+    values: dict[str, Any] = {}
+    for name, cell in zip(names, cells, strict=False):
+        try:
+            values[name] = cell.cell_contents
+        except ValueError:
+            continue
+    return values
+
+
+def _plain(value: Any) -> bool:
+    """Return whether a value is plain data whose text form is the same in every run: numbers, text, and their containers."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return True
+    if isinstance(value, (list, tuple)):
+        return all(_plain(item) for item in value)
+    if isinstance(value, dict):
+        return all(isinstance(key, str) and _plain(item) for key, item in value.items())
+    return False
+
+
 def check(name: str) -> Callable[[Callable[..., CheckResult]], PreflightCheck]:
     """Turn a plain function into a named preflight check.
 
     The function takes no arguments, the arm's settings, or the settings and the run context, and
-    returns a :class:`CheckResult`. Its own source enters the spec hash.
+    returns a :class:`CheckResult`. Its own source and the plain values it closes over, such as numbers
+    and strings, enter the spec hash; a captured object does not.
     """
 
     def decorate(function: Callable[..., CheckResult]) -> PreflightCheck:
-        """Return the named check that runs ``function``."""
+        """Return the named check that runs ``function``, with its plain captured values in its fingerprint."""
+        captured = {key: value for key, value in _closure(function).items() if _plain(value)}
+        if captured:
+            function.__dict__["spec_fingerprint"] = lambda: {"captured": captured}
         return PreflightCheck(name, _PlainCheck(function))
 
     return decorate

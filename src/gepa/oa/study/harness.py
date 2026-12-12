@@ -61,11 +61,16 @@ def _own_source(module: ModuleType) -> Path | None:
 
 
 def _label(module: ModuleType, path: Path) -> str:
-    """Return a module's import name, which stays the same across clones; a script run by path uses its file name."""
+    """Return a module's import name, which stays the same across clones and for ``-m`` or a script path."""
     if module.__name__ != "__main__":
         return module.__name__
     spec = getattr(module, "__spec__", None)
-    return spec.name if spec is not None else path.name
+    if spec is not None:
+        return spec.name
+    parts, parent = [path.stem], path.parent
+    while (parent / "__init__.py").is_file():
+        parts, parent = [parent.name, *parts], parent.parent
+    return ".".join(parts)
 
 
 def harness_modules(roots: Iterable[Any]) -> dict[str, Path]:
@@ -109,11 +114,17 @@ def harness_checks(
 ) -> tuple[PreflightCheck, ...]:
     """Return one hash check per discovered module and per listed file; a mapping pins each listed file's hash."""
     pinned = dict(listed) if isinstance(listed, Mapping) else dict.fromkeys(listed)
+    for path in pinned:
+        if Path(path).is_absolute():
+            raise ValueError(f"harness path {path} is absolute; write it relative to where you run the study")
     files = {str(path): (Path(path).resolve(), expected) for path, expected in pinned.items()}
     taken = {path for path, _ in files.values()}
     for label, path in harness_modules(roots).items():
-        if path not in taken:
-            files[label] = (path, None)
+        if path in taken:
+            continue
+        if label in files:
+            raise ValueError(f"harness file {label!r} has the same name as the imported module {label} at {path}")
+        files[label] = (path, None)
     return tuple(
         file_unchanged(label, path, expected or file_sha256(path)) for label, (path, expected) in files.items()
     )

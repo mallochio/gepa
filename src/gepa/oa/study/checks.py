@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from gepa.oa.study.entities import _StudyCheckContext
 from gepa.oa.study.gate_ledger import charged_for_rung
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.preflight import CheckResult, PreflightCheck
-from gepa.oa.study.preflight.core import _study_check
-from gepa.oa.study.spec import Arm, RunContext, Study
+from gepa.oa.study.preflight_run import hashes_a_file, run_check
+from gepa.oa.study.spec import Arm, Study
 from gepa.oa.study.stats import required_sample_size
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.verdict import StudyResult, record_verdict
@@ -24,19 +23,6 @@ def _preflight_records(ledger: Ledger) -> dict[str, dict[str, Any]]:
         if isinstance(payload, dict) and isinstance(payload.get("key"), str):
             records[payload["key"]] = payload
     return records
-
-
-def _run_check(study: Study, rung: Rung, arm: Arm, check: PreflightCheck) -> CheckResult:
-    """Run one preflight check, turning exceptions into a failure."""
-    try:
-        split = study.splits.dev
-        internal = _study_check(check)
-        if internal is not None:
-            return internal(arm.candidate, _StudyCheckContext(rung=rung, arm=arm, seed=0, split=split, study=study))
-        context = RunContext(rung=rung, arm=arm, seed=0, split=split)
-        return check.run(context.candidate, context)
-    except Exception as exc:
-        return CheckResult(False, f"{type(exc).__name__}: {exc}")
 
 
 def _record_check(ledger: Ledger, rung: Rung, arm: Arm, check: PreflightCheck, result: CheckResult) -> None:
@@ -63,6 +49,7 @@ def run_preflight(study: Study, ledger: Ledger, rung: Rung, arm: Arm) -> StudyRe
     """Run and record the preflight checks for one arm and rung.
 
     A passed check is not rerun on resume, except at the confirm rung before the held-out split is opened.
+    A file-hash check reruns on every resume and is recorded again only when it fails.
     """
     existing = _preflight_records(ledger)
     recheck = rung.role == "confirm" and ledger.sealed_open_count() == 0
@@ -72,8 +59,14 @@ def run_preflight(study: Study, ledger: Ledger, rung: Rung, arm: Arm) -> StudyRe
         if previous is not None and not (recheck and previous.get("passed")):
             if not previous.get("passed"):
                 return _failed(study, ledger, check, str(previous.get("detail", "")))
-            continue
-        result = _run_check(study, rung, arm, check)
+            if not hashes_a_file(check):
+                continue
+            result = run_check(study, rung, arm, check)
+            if result.passed:
+                continue
+            _record_check(ledger, rung, arm, check, result)
+            return _failed(study, ledger, check, result.detail)
+        result = run_check(study, rung, arm, check)
         _record_check(ledger, rung, arm, check, result)
         if not result.passed:
             return _failed(study, ledger, check, result.detail)
