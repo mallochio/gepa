@@ -727,7 +727,7 @@ The older form still works: a `PreflightCheck(name, fn)` whose `fn` takes `(cand
 | `evaluation_harness_unchanged(path, expected_hash)` | The file's SHA-256 still matches. Returns a check named `core: evaluation harness unchanged`. |
 | `deterministic_replay(evaluator)` | Two identical evaluations at the same candidate, rung, and seed return equal results. |
 | `split_disjointness_check()` | The development and held-out splits do not overlap by `cluster_key`, or by `repr(item)` when no key is set. |
-| `held_out_used_once(runs)` | At the confirm rung, no ledger under the directory `runs` opened this held-out split under a different spec. A campaign does this without a check, and also catches a cut-back ledger. |
+| `held_out_used_once(runs)` | At the confirm rung, no ledger under the directory `runs` opened this held-out split under a different spec. A campaign does this without a check, and also catches a cut-back ledger. Records the guard wrote before the content-only change hold only the key-based digest, so reuse under a different cluster key against those older records is not caught. |
 
 `core_pack(harness_path=..., expected_hash=..., evaluator=...)` returns the first three checks. The
 constructor refuses overlapping splits whatever `preflight` holds; `split_disjointness_check()` only
