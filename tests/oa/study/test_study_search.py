@@ -155,6 +155,9 @@ def test_search_uses_only_the_search_split(tmp_path: Path, monkeypatch: pytest.M
     confirm_contexts = [context for context in contexts if context.split.name == "confirm"]
     assert optimizer_contexts
     assert {context.split.name for context in optimizer_contexts} == {"search"}
+    assert all(context.study is None for context in contexts)
+    assert all(context.split.items == SEARCH_ITEMS for context in optimizer_contexts)
+    assert all(context.split.items == CONFIRM_ITEMS for context in confirm_contexts)
     assert {context.seed for context in confirm_contexts} == set(range(6))
     assert {context.example["id"] for context in optimizer_contexts if context.example is not None} <= {
         item["id"] for item in SEARCH_ITEMS

@@ -76,6 +76,8 @@ def test_study_runs_to_a_ledger_verdict_with_measured_cost(tmp_path: Path) -> No
     ledger = Ledger.open(tmp_path / "ledger.jsonl")
     counted = [record for record in ledger.run_records().values() if record["status"] == "counted"]
 
+    bound_inputs = getattr(study.core.evaluator, "study", None)
+    assert getattr(bound_inputs, "splits", None) is None
     assert result.verdict is Verdict.KILLED
     assert ledger.last("verdict")["payload"]["verdict"] == "killed"
     assert counted

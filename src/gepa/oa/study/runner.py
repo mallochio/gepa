@@ -180,7 +180,7 @@ def _run_one(
     seen, outcome = previous_run(study, ledger, existing.get(key))
     if seen:
         return outcome
-    context = RunContext(rung=rung, arm=arm, seed=seed, split=_split_for_rung(study, rung), study=study)
+    context = RunContext(rung=rung, arm=arm, seed=seed, split=_split_for_rung(study, rung))
     result, error = _evaluate_arm(study, arm, context)
     if error is not None:
         return _handle_run_error(study, ledger, existing, key, arm, rung, seed, context, error)
