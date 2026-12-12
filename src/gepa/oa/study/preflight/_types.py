@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
+
+from gepa.oa.study.fingerprint import callable_fingerprint
 
 if TYPE_CHECKING:
     from gepa.oa.study.spec import RunContext
@@ -79,3 +82,38 @@ class PreflightCheck:
     def run(self, candidate: Any, context: RunContext) -> CheckResult:
         """Run the check against a candidate and run context."""
         return self.check(candidate, context)
+
+
+class _PlainCheck:
+    """Call a plain check function with as many of the arm's settings and the run context as it takes."""
+
+    def __init__(self, function: Callable[..., CheckResult]) -> None:
+        """Store the function and how many arguments it takes."""
+        params = list(inspect.signature(function).parameters.values())
+        plain = all(param.kind in (param.POSITIONAL_ONLY, param.POSITIONAL_OR_KEYWORD) for param in params)
+        if not plain or len(params) > 2:
+            raise TypeError("a check takes no arguments, (settings), or (settings, run)")
+        self._check = function
+        self._arity = len(params)
+
+    def __call__(self, candidate: Any, context: RunContext) -> CheckResult:
+        """Run the function on the arguments it takes."""
+        return self._check(*(candidate, context)[: self._arity])
+
+    def spec_fingerprint(self) -> dict[str, Any]:
+        """Return the function's own source, so an edit to its body changes the spec hash."""
+        return callable_fingerprint(self._check)
+
+
+def check(name: str) -> Callable[[Callable[..., CheckResult]], PreflightCheck]:
+    """Turn a plain function into a named preflight check.
+
+    The function takes no arguments, the arm's settings, or the settings and the run context, and
+    returns a :class:`CheckResult`. Its own source enters the spec hash.
+    """
+
+    def decorate(function: Callable[..., CheckResult]) -> PreflightCheck:
+        """Return the named check that runs ``function``."""
+        return PreflightCheck(name, _PlainCheck(function))
+
+    return decorate
