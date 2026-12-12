@@ -15,6 +15,7 @@ from typing import Any
 import dspy
 
 from gepa.adapters.dspy_study.compile_watch import CompileWatch
+from gepa.adapters.dspy_study.meter import note_compile_errors
 from gepa.oa.study.fingerprint import callable_fingerprint
 
 _SHORT_NAMES = {"GEPA": "gepa", "MIPROv2": "mipro", "BootstrapFewShot": "fewshot", "BootstrapFinetune": "finetune"}
@@ -118,7 +119,8 @@ class Arm:
     def run(self, program: Any, trainset: Sequence[Any], valset: Sequence[Any], seed: int, metric: Metric) -> Any:
         """Compile a fresh copy of the program with this arm, or return the copy uncompiled.
 
-        An item error during compile fails the compile, because the optimizer would otherwise log it and go on.
+        A metric error during compile fails the compile, and so does a program error outside the compile items. A
+        program error on a training or validation item is counted in the run's info, because the optimizer skips it.
         """
         fresh = program.deepcopy()
         if self.optimizer is None:
@@ -126,8 +128,13 @@ class Arm:
         watch = CompileWatch(type(program), {"train": trainset, "valset": valset})
         optimizer = _prepared(self.optimizer, seed, watch.metric(metric))
         with _seeded(seed), dspy.context(callbacks=[*dspy.settings.callbacks, watch]):
-            compiled = optimizer.compile(fresh, **_compile_kwargs(optimizer, trainset, valset, seed))
+            try:
+                compiled = optimizer.compile(fresh, **_compile_kwargs(optimizer, trainset, valset, seed))
+            except Exception as exc:
+                watch.raise_if_failed(self.name, stopped_by=exc)
+                raise
         watch.raise_if_failed(self.name)
+        note_compile_errors(watch.program_report())
         return compiled
 
 

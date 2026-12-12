@@ -116,13 +116,23 @@ optimizer to compare two optimizers; then both arms compile, and both costs incl
 
 ## An item that raises fails the run
 
-A study treats an item error in compile or evaluation as a failed run, and code that should tolerate an
-error must handle it inside the metric or the program. The verdict is `INADMISSIBLE`, and its reason names
-the item and the exception: `item 2 raised RuntimeError: ...` in evaluation, or `train item 0 raised ...`
-(or `valset item 0`) in compile, where the position counts from the slice that seed compiled on. The
-crashed row in the ledger names the rung, the seed, and the split. An item is never scored as a wrong
-answer. Running the same study again returns that stored verdict; a fixed program or metric is a new spec
-with its own hash.
+A study treats an item error in evaluation as a failed run, and so does a metric error during compile. Code
+that should tolerate an error must handle it inside the metric or the program. The verdict is `INADMISSIBLE`,
+and its reason names the item and the exception: `item 2 raised RuntimeError: ...` in evaluation, or
+`train item 0 raised ...` (or `valset item 0`) in compile, where the position counts from the slice that seed
+compiled on. The crashed row in the ledger names the rung, the seed, and the split. An item is never scored
+as a wrong answer. Running the same study again returns that stored verdict; a fixed program or metric is a
+new spec with its own hash.
+
+A program error on a training item during compile does not fail the run, because DSPy's optimizers skip that
+item themselves. The study counts it instead. The run's ledger record gets `compile_program_errors`, with the
+failed and attempted training items and the first error. When a program failed, the verdict output adds one
+line per compiled arm, such as `compile of arm 'fewshot': program failed on 3 of 120 training items across
+10 runs; first: ...`. A study compares whole pipelines, including which training examples each optimizer
+skipped. If one arm lost many more items than the other, the arms did not see comparable training data, so
+read the counts before trusting the verdict. Failures on validation items during compile appear in the ledger
+record only. DSPy stops a compile once its errors reach `max_errors` (10 by default); that run is
+`INADMISSIBLE` too, and its reason names the first error.
 
 ## The verdict counts seeds and items
 

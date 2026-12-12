@@ -30,6 +30,7 @@ from gepa.adapters.dspy_study.arms import (
     program_fingerprint,
     runtime_fingerprint,
 )
+from gepa.adapters.dspy_study.compile_watch import with_compile_lines
 from gepa.adapters.dspy_study.meter import Meter
 from gepa.adapters.dspy_study.plan import (
     arm_label,
@@ -41,9 +42,7 @@ from gepa.adapters.dspy_study.plan import (
     train_check,
     validate_ladder,
 )
-from gepa.oa.study import (
-    Arm as CoreArm,
-)
+from gepa.oa.study import Arm as CoreArm
 from gepa.oa.study import (
     Claim,
     EvaluationResult,
@@ -55,9 +54,7 @@ from gepa.oa.study import (
     StudyResult,
     check_study,
 )
-from gepa.oa.study import (
-    Study as CoreStudy,
-)
+from gepa.oa.study import Study as CoreStudy
 from gepa.oa.study import register_study as register_core_study
 from gepa.oa.study import run_study as run_core_study
 from gepa.oa.study.fingerprint import callable_fingerprint
@@ -289,7 +286,8 @@ def run_study(study: Study, run_dir: str | Path | None = None, *, campaign: str 
     """Run or resume a DSPy study in ``run_dir``, or in ``campaign`` for its spec, and return its ledger verdict."""
     if not isinstance(study, Study):
         raise TypeError("run_study expects a gepa.adapters.dspy_study.Study")
-    return call_with_runtime(study.runtime_objects, run_core_study, study.core, run_dir, campaign=campaign)
+    result = call_with_runtime(study.runtime_objects, run_core_study, study.core, run_dir, campaign=campaign)
+    return with_compile_lines(result, study)
 
 
 def register_study(study: Study, run_dir: str | Path) -> str:

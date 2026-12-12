@@ -85,9 +85,46 @@ def test_an_item_that_raises_fails_the_run_and_names_the_item(tmp_path: Path, fa
     assert any(record["status"] == "crashed" for record in runs)
 
 
-@pytest.mark.parametrize("failing", ["metric", "program"])
-def test_an_item_error_during_compile_fails_the_run_and_names_the_training_item(tmp_path: Path, failing: str) -> None:
-    class FlakyProgram(dspy.Module):
+def test_a_metric_error_during_compile_fails_the_run_and_names_the_training_item(tmp_path: Path) -> None:
+    def flaky_metric(gold: dspy.Example, pred: dspy.Prediction, trace: object = None) -> bool:
+        if gold.sentence.startswith("train") and trace is not None:
+            raise RuntimeError("transient metric failure")
+        return _metric(gold, pred, trace)
+
+    with dspy.settings.context(lm=DummyLM(GOOD)):
+        result = run_study(_study(metric=flaky_metric), tmp_path)
+
+    crashed = [r for r in Ledger.open(tmp_path / "ledger.jsonl").run_records().values() if r["status"] == "crashed"]
+    assert result.verdict is Verdict.INADMISSIBLE
+    assert "train item 0 raised RuntimeError: transient metric failure" in result.reason
+    assert crashed and crashed[0]["rung"] == "screen" and crashed[0]["split"] == "dev"
+
+
+def test_a_program_error_during_compile_is_counted_and_the_run_completes(tmp_path: Path) -> None:
+    class SkipsOneTrainingItem(dspy.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.predict = dspy.Predict("sentence -> sentiment")
+
+        def forward(self, sentence: str) -> dspy.Prediction:
+            if sentence == "train good 0":
+                raise RuntimeError("transient program failure")
+            return self.predict(sentence=sentence)
+
+    with dspy.settings.context(lm=DummyLM(GOOD)):
+        result = run_study(_study(program=SkipsOneTrainingItem()), tmp_path)
+
+    infos = [r["info"] for r in Ledger.open(tmp_path / "ledger.jsonl").run_records().values() if r.get("info")]
+    counted = [info["compile_program_errors"] for info in infos if "compile_program_errors" in info]
+    assert result.verdict is not Verdict.INADMISSIBLE
+    assert counted, "the failing training item must reach at least one compile"
+    assert all(c["train"]["failed"] == 1 and c["train"]["attempted"] == 4 for c in counted)
+    assert all(c["first"].endswith("raised RuntimeError: transient program failure") for c in counted)
+    assert "compile of arm 'fewshot': program failed on 1 of 24 training items across 6 runs" in result.summary
+
+
+def test_a_compile_that_hits_max_errors_fails_the_run_and_names_the_training_item(tmp_path: Path) -> None:
+    class FailsEveryTrainingItem(dspy.Module):
         def __init__(self) -> None:
             super().__init__()
             self.predict = dspy.Predict("sentence -> sentiment")
@@ -97,19 +134,20 @@ def test_an_item_error_during_compile_fails_the_run_and_names_the_training_item(
                 raise RuntimeError("transient program failure")
             return self.predict(sentence=sentence)
 
-    def flaky_metric(gold: dspy.Example, pred: dspy.Prediction, trace: object = None) -> bool:
-        if gold.sentence.startswith("train") and trace is not None:
-            raise RuntimeError("transient metric failure")
-        return _metric(gold, pred, trace)
+    with dspy.settings.context(lm=DummyLM(GOOD), max_errors=2):
+        result = run_study(_study(program=FailsEveryTrainingItem()), tmp_path)
 
-    flaw = {"metric": {"metric": flaky_metric}, "program": {"program": FlakyProgram()}}[failing]
-    with dspy.settings.context(lm=DummyLM(GOOD)):
-        result = run_study(_study(**flaw), tmp_path)
-
-    crashed = [r for r in Ledger.open(tmp_path / "ledger.jsonl").run_records().values() if r["status"] == "crashed"]
     assert result.verdict is Verdict.INADMISSIBLE
-    assert f"train item 0 raised RuntimeError: transient {failing} failure" in result.reason
-    assert crashed and crashed[0]["rung"] == "screen" and crashed[0]["split"] == "dev"
+    assert "train item 0 raised RuntimeError: transient program failure" in result.reason
+
+
+def test_a_clean_compile_writes_no_compile_error_fields(tmp_path: Path) -> None:
+    with dspy.settings.context(lm=DummyLM(GOOD)):
+        result = run_study(_study(), tmp_path)
+
+    infos = [r.get("info", {}) for r in Ledger.open(tmp_path / "ledger.jsonl").run_records().values()]
+    assert all("compile_program_errors" not in info for info in infos)
+    assert "Compile of" not in result.summary
 
 
 def test_every_call_runs_the_lm_and_adapter_the_study_was_built_with(tmp_path: Path) -> None:
