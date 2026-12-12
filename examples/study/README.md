@@ -37,17 +37,16 @@ question is a common SFT choice: compute the loss on the answer characters only,
 character? The model and trainer are in [`lm_toy.py`](lm_toy.py). A full run takes about 15 seconds
 on one CPU core.
 
-Copy `template.py`, import your own model, data, and trainer in place of `lm_toy`, and list the
-files they live in under `HARNESS`. Then replace the five functions whose docstrings start with
-"Replace". Keep the rest; it is the Gauntlet code every study needs.
+Copy `template.py`, import your own model, data, and trainer in place of `lm_toy`, and replace the
+five pieces whose docstrings start with "Replace". Keep `scored`, `rung_items`, and `main`.
 
 | Replace | What it must do |
 | --- | --- |
 | `evaluate(candidate, context)` | Train and score **one arm at one rung and one seed**. Seed all randomness from `context.seed`, read the compute (here training steps) from `context.rung.scale`, and score only `rung_items(context)`. Return the metric through `scored`, which also records each item's score by id. |
 | `splits()` | The development split, read by every rung but the last, and the held-out split, read only by the confirm rung. Give items a stable id and name it in `cluster_key`. |
-| `no_training_leak` | Fail if any item the model trains on, including pretraining data you control, is in an evaluation split. |
-| `mask_matches_arm` | A cheap check of your own code for each way it could silently run a different experiment. A failed check stops the study as `INADMISSIBLE` before that rung trains. |
-| `build_study()` | The claim, the arms, and the ladder. |
+| `no_training_leak` | An `@check("name")` function with no arguments: fail if any item the model trains on, including pretraining data you control, is in an evaluation split. |
+| `mask_matches_arm` | An `@check` function of the arm's settings, returning `CheckResult(passed, detail)`: a cheap check of your own code for each way it could silently run a different experiment. A failed check stops the study as `INADMISSIBLE` before that rung trains. |
+| `build_study()` | Why the study exists, the claim, the arms, the ladder, and your checks. |
 
 ```python
 def evaluate(candidate: dict[str, Any], context: RunContext) -> EvaluationResult:
@@ -59,22 +58,26 @@ def evaluate(candidate: dict[str, Any], context: RunContext) -> EvaluationResult
 
 ```python
 def build_study(seeds: int = 6) -> Study:
-    """Replace: the claim, the two arms, and the ladder of your study."""
+    """Replace: why the study exists, the claim, the two arms, the ladder, and your checks."""
     return Study(
         name="sft-answer-only-loss",
         hypothesis="After 400 fine-tuning steps, loss on answer characters only gives lower held-out answer loss "
         "than loss on every character, for a tiny character model learning two-digit addition.",
-        baseline=Arm("all-characters", {"response_only": False}),
-        treatment=Arm("answer-only", {"response_only": True}),
+        why="Prompt characters are copied input, so spending loss on them may slow learning the answer.",
+        population="a tiny character model learning two-digit addition",
+        baseline=Arm("all-characters", {"response_only": False}, change="loss on every character"),
+        treatment=Arm("answer-only", {"response_only": True}, change="loss on answer characters only"),
         evaluator=evaluate,
         splits=splits(),
         claim=Claim(metric="loss", direction="lower", smallest_effect=0.05, expected_seed_sd=0.04),
         ladder=ladder(screen(100), scale(200), confirm(400), seeds=seeds, items=120),
-        preflight=checks(PreflightCheck("my: loss mask matches arm", mask_matches_arm)),
+        checks=(no_training_leak, mask_matches_arm),
     )
 ```
 
 - **The hypothesis** names the metric, both arms, the direction, the compute, and the population.
+- **`why`, `population`, and each arm's `change`** are optional. The dry run and the verdict print
+  them, so a reader need not open your training code.
 - **`smallest_effect`** is the smallest improvement you would care about, in the metric's units. It
   sizes the study and sets the first screen's kill line. A smaller real effect can still be
   confirmed if the study reaches the confirm rung.
@@ -87,14 +90,14 @@ def build_study(seeds: int = 6) -> Study:
   one run. `ladder(..., budget=...)` refuses to build a study whose rung costs sum past the budget,
   and at run time stops before a rung that measured costs left unaffordable; it is accounting, not a
   limit on what your code spends. Default costs such as 5/3 are not rounded, so set a budget with
-  room to spare or pass round `cost=` values. A `Ladder` of `Rung`s written out still works, and a
-  rung that needs `seed_cap` must use it.
-- **`checks`** adds two core checks to yours: the splits do not overlap, and every file in `HARNESS`
-  still has the hash it had when the study was built. The spec hash covers the evaluator's own
-  source but not the code it imports, so list every file that loads data, trains, or scores.
-  To guard the held-out split across run directories, add `held_out_used_once("runs/sft")` and keep
-  every run of this question under it, such as `runs/sft/v1`. A second spec there, such as one with
-  a looser `alpha`, then fails before it opens the held-out split.
+  room to spare or pass round `cost=` values. A rung that needs `seed_cap` uses a written-out `Ladder`.
+- **`checks`** adds core checks to yours: the splits do not overlap, and each project Python file
+  your evaluator and checks import, here `template.py` and `lm_toy.py`, keeps the hash it had when
+  the study was built. List data and config files under `harness=["data/train.jsonl"]`. To guard the
+  held-out split across run directories, add `held_out_used_once("runs/sft")` from
+  `gepa.oa.study.preflight.core` to `checks` and keep every run of this question under it, such as
+  `runs/sft/v1`; a second spec there, such as one with a looser `alpha`, then fails before it opens
+  the held-out split. The older `preflight=` form still works.
 
 ### Run the dry run and act on it
 
@@ -133,6 +136,7 @@ uv run python -m examples.study.template --seeds 12 --run-dir runs/sft
 ```
 
 ```text
+Arms: all-characters (loss on every character); answer-only (loss on answer characters only)
   screen: all-characters 0.9711 -> answer-only 0.8808; effect +0.0903 (95% CI +0.0775 to +0.1032); promote
   scale: all-characters 0.8381 -> answer-only 0.8009; effect +0.0372 (95% CI +0.0256 to +0.0488); promote
   confirm: all-characters 0.9891 -> answer-only 1.0664; effect -0.0773 (95% CI -0.0880 to -0.0666); refute
@@ -142,8 +146,7 @@ Why: confirm upper bound is below zero
 
 Answer-only loss was better on the development split at 100 and 200 steps and worse on the held-out
 split at 400. A comparison at 100 steps alone would have reported the opposite. The confirm rung
-changes both the compute and the split, so this verdict does not say which of the two caused the
-reversal.
+changes both the compute and the split, so this verdict does not say which caused the reversal.
 
 **One directory holds one study.** Rerunning the same command prints the stored verdict and runs
 nothing, and an interrupted run resumes where it stopped. A changed spec there, even only
@@ -182,9 +185,8 @@ The reference has [every cause of every verdict](../../docs/docs/guides/study.md
 
 ## Other language-model setups
 
-[`lm_setups.py`](lm_setups.py) holds three more studies on the same model and data, reusing the
-template's code. Each finishes in under 15 seconds on CPU. Compare its evaluators with the
-template's to see what changes between setups.
+[`lm_setups.py`](lm_setups.py) holds three more studies on the same model and data, each under 15
+seconds on CPU. Each arm's `change` says what differs; compare the evaluators to see it in code.
 
 | Setup | Claim | The arms differ in | Rung scale | Toy verdict |
 | --- | --- | --- | --- | --- |
@@ -204,9 +206,7 @@ tests whether the adapter is **better**; Gauntlet cannot test that two arms are 
 
 Gauntlet ships no trainers. For every setup **you write the evaluator** around your own training
 code: a Hugging Face `Trainer`, TRL, or your own loop that takes `context.seed` and a step count from
-`context.rung.scale`. `gepa.oa.study.preflight.sft` and `gepa.oa.study.preflight.rl` have example
-checks for SFT and RL harnesses. They call your trainer through a `HookAdapter`, a dict of
-functions you write, such as `{"loss": my_loss_fn}`.
+`context.rung.scale`. The reference lists example check packs for SFT and RL.
 
 ### Prompt or program optimization with DSPy
 
@@ -283,8 +283,8 @@ SST-2 study on a local model.
   seed, and the constructor flags items that differ only in case or whitespace. Paraphrased copies,
   a split ignored only at confirm, and a held-out split reused without `held_out_used_once`, or
   after editing it, get through.
-- **It sees only what you hash.** A helper module, a config file, or a notebook changes silently
-  unless it is in `HARNESS`.
+- **It hashes Python, not data.** A data or config file, a notebook, or a module imported inside a
+  function changes silently unless it is listed under `harness=`.
 - **It runs your code in your process.** There is no scheduler, GPU provisioning, or retry. A long
   study is a series of runs on the same directory.
 

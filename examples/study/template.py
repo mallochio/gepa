@@ -1,9 +1,8 @@
 """A complete study to copy: does loss on answer tokens only beat loss on every token in fine-tuning?
 
-Copy this file, import your own model, data, and trainer in place of ``lm_toy``, list the files they
-live in under ``HARNESS``, and replace the five functions whose docstrings start with "Replace":
-``evaluate``, ``splits``, ``no_training_leak``, ``mask_matches_arm``, and ``build_study``. The rest is
-the Gauntlet code every study needs.
+Copy this file, import your own model, data, and trainer in place of ``lm_toy``, and replace the
+five pieces whose docstrings start with "Replace": ``build_study``, ``evaluate``, ``splits``,
+``no_training_leak``, and ``mask_matches_arm``. Keep ``scored``, ``rung_items``, and ``main``.
 
     uv run python -m examples.study.template --check
     uv run python -m examples.study.template --seeds 12 --run-dir runs/sft
@@ -24,31 +23,35 @@ from gepa.oa.study import (
     CheckResult,
     Claim,
     EvaluationResult,
-    PreflightCheck,
     RunContext,
     Split,
     Splits,
     Study,
+    check,
     confirm,
     ladder,
     run_study,
     scale,
     screen,
-    split_disjointness_check,
 )
-from gepa.oa.study.preflight.core import evaluation_harness_unchanged, file_sha256
-
-HARNESS = (Path(__file__), Path(__file__).with_name("lm_toy.py"))
 
 
-def scored(item_scores: dict[str, float], metric: str) -> EvaluationResult:
-    """Return the mean item score as the claim's metric, and keep every item's score by its id."""
-    return EvaluationResult({metric: statistics.fmean(item_scores.values())}, {"item_scores": item_scores})
-
-
-def rung_items(context: RunContext) -> list[dict[str, str]]:
-    """Return the evaluation items this rung may score: the first ``examples`` items of its split."""
-    return list(context.split.items[: context.rung.examples])
+def build_study(seeds: int = 6) -> Study:
+    """Replace: why the study exists, the claim, the two arms, the ladder, and your checks."""
+    return Study(
+        name="sft-answer-only-loss",
+        hypothesis="After 400 fine-tuning steps, loss on answer characters only gives lower held-out answer loss "
+        "than loss on every character, for a tiny character model learning two-digit addition.",
+        why="Prompt characters are copied input, so spending loss on them may slow learning the answer.",
+        population="a tiny character model learning two-digit addition",
+        baseline=Arm("all-characters", {"response_only": False}, change="loss on every character"),
+        treatment=Arm("answer-only", {"response_only": True}, change="loss on answer characters only"),
+        evaluator=evaluate,
+        splits=splits(),
+        claim=Claim(metric="loss", direction="lower", smallest_effect=0.05, expected_seed_sd=0.04),
+        ladder=ladder(screen(100), scale(200), confirm(400), seeds=seeds, items=120),
+        checks=(no_training_leak, mask_matches_arm),
+    )
 
 
 def evaluate(candidate: dict[str, Any], context: RunContext) -> EvaluationResult:
@@ -65,52 +68,32 @@ def splits() -> Splits:
     )
 
 
-def no_training_leak(candidate: Any, context: RunContext) -> CheckResult:
+@check("my: no training leak")
+def no_training_leak() -> CheckResult:
     """Replace: fail if any item the model trains on, here fine-tuning and pretraining data, is in an evaluation split."""
-    del candidate, context
     seen = {row["id"] for row in TRAIN + PRETRAIN}
     leaked = sorted(seen & {row["id"] for row in DEV + HELD_OUT})
     return CheckResult(not leaked, f"{len(leaked)} training items in dev or held-out {leaked[:3]}")
 
 
-def mask_matches_arm(candidate: dict[str, Any], context: RunContext) -> CheckResult:
+@check("my: loss mask matches arm")
+def mask_matches_arm(settings: dict[str, Any]) -> CheckResult:
     """Replace: a cheap test of your own training code, here that the loss mask matches the arm."""
-    del context
     data = encode(TRAIN)
     prompt = ~data["response"]
-    weight = float(loss_weights(data, candidate["response_only"])[prompt].sum())
-    expected = 0.0 if candidate["response_only"] else float(prompt.sum())
+    weight = float(loss_weights(data, settings["response_only"])[prompt].sum())
+    expected = 0.0 if settings["response_only"] else float(prompt.sum())
     return CheckResult(weight == expected, f"prompt characters carry weight {weight:g}, expected {expected:g}")
 
 
-def checks(*extra: PreflightCheck) -> tuple[PreflightCheck, ...]:
-    """Return split isolation, no training leak, every harness file unchanged, and any extra checks.
-
-    Pass ``held_out_used_once(directory)`` as an extra to refuse a second spec, such as a looser claim,
-    that opens this held-out split in any run directory under ``directory``.
-    """
-    return (
-        split_disjointness_check(),
-        PreflightCheck("my: no training leak", no_training_leak),
-        *(evaluation_harness_unchanged(path, file_sha256(path)) for path in HARNESS),
-        *extra,
-    )
+def scored(item_scores: dict[str, float], metric: str) -> EvaluationResult:
+    """Return the mean item score as the claim's metric, and keep every item's score by its id."""
+    return EvaluationResult({metric: statistics.fmean(item_scores.values())}, {"item_scores": item_scores})
 
 
-def build_study(seeds: int = 6) -> Study:
-    """Replace: the claim, the two arms, and the ladder of your study."""
-    return Study(
-        name="sft-answer-only-loss",
-        hypothesis="After 400 fine-tuning steps, loss on answer characters only gives lower held-out answer loss "
-        "than loss on every character, for a tiny character model learning two-digit addition.",
-        baseline=Arm("all-characters", {"response_only": False}),
-        treatment=Arm("answer-only", {"response_only": True}),
-        evaluator=evaluate,
-        splits=splits(),
-        claim=Claim(metric="loss", direction="lower", smallest_effect=0.05, expected_seed_sd=0.04),
-        ladder=ladder(screen(100), scale(200), confirm(400), seeds=seeds, items=120),
-        preflight=checks(PreflightCheck("my: loss mask matches arm", mask_matches_arm)),
-    )
+def rung_items(context: RunContext) -> list[dict[str, str]]:
+    """Return the evaluation items this rung may score: the first ``examples`` items of its split."""
+    return list(context.split.items[: context.rung.examples])
 
 
 def main(argv: list[str] | None = None) -> int:
