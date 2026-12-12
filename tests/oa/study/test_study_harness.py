@@ -14,6 +14,7 @@ from gepa.oa.study import (
     CheckResult,
     Claim,
     PreflightCheck,
+    Search,
     Split,
     Splits,
     Study,
@@ -230,17 +231,63 @@ def test_installed_packages_are_left_out_wherever_they_live(tmp_path: Path, monk
     assert len(names) == 3
 
 
-def _threshold(limit, reference):
+def _threshold(limit, reference=None):
     @check("my: threshold")
     def threshold():
-        return CheckResult(limit > 0 and reference is not None, f"limit {limit}")
+        return CheckResult(limit > 0 and reference is None, f"limit {limit}")
 
     return threshold
 
 
 def test_a_plain_value_a_check_closes_over_changes_the_spec_hash(tmp_path: Path, monkeypatch) -> None:
     evaluator, _ = _evaluator(tmp_path, monkeypatch)
-    positive = _study(evaluator, checks=(_threshold(1, object()),))
+    positive = _study(evaluator, checks=(_threshold(1),))
 
-    assert positive.spec_hash() != _study(evaluator, checks=(_threshold(-1, object()),)).spec_hash()
-    assert positive.spec_hash() == _study(evaluator, checks=(_threshold(1, object()),)).spec_hash()
+    assert positive.spec_hash() != _study(evaluator, checks=(_threshold(-1),)).spec_hash()
+    assert positive.spec_hash() == _study(evaluator, checks=(_threshold(1),)).spec_hash()
+    with pytest.raises(ValueError, match="captured 'reference' is of type object"):
+        _study(evaluator, checks=(_threshold(1, object()),))
+
+
+def test_a_retargeted_symlink_in_the_harness_is_caught_on_resume(tmp_path: Path, monkeypatch) -> None:
+    inner, _ = _evaluator(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    Path("a.txt").write_text("0\n")
+    Path("b.txt").write_text("1\n")
+    Path("data.txt").symlink_to("a.txt")
+    calls: list[str] = []
+
+    def evaluate(candidate, context):
+        calls.append(Path("data.txt").read_text())
+        if len(calls) == 2:
+            raise KeyboardInterrupt
+        return inner(candidate, context)
+
+    study = _study(evaluate, harness=["data.txt"])
+    with pytest.raises(KeyboardInterrupt):
+        run_study(study, tmp_path / "run")
+    Path("link").symlink_to("b.txt")
+    Path("link").replace("data.txt")
+
+    assert run_study(study, tmp_path / "run").verdict is Verdict.INADMISSIBLE
+    assert len(calls) == 2
+
+
+def test_a_resume_during_confirm_preflights_writes_the_same_ledger(tmp_path: Path, monkeypatch) -> None:
+    evaluator, _ = _evaluator(tmp_path, monkeypatch)
+    pause = [False]
+
+    def before_open(candidate, context):
+        if pause[0] and candidate > 0 and context.rung.role == "confirm":
+            raise KeyboardInterrupt
+        return CheckResult(True, "pass")
+
+    study = _study(evaluator, checks=(PreflightCheck("pause", before_open),))
+    run_study(study, tmp_path / "continuous")
+    pause[0] = True
+    with pytest.raises(KeyboardInterrupt):
+        run_study(study, tmp_path / "resumed")
+    pause[0] = False
+    run_study(study, tmp_path / "resumed")
+
+    assert (tmp_path / "resumed/ledger.jsonl").read_bytes() == (tmp_path / "continuous/ledger.jsonl").read_bytes()

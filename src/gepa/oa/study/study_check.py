@@ -270,7 +270,11 @@ def _split_lines(study: Study) -> list[str]:
 
 def check_study(study: Study, *, pilot: bool = True) -> StudyCheck:
     """Return a human-readable dry run, optionally with one pilot evaluation."""
-    lines = [f"Study {study.name}"]
+    lines = [f"Study {study.name}", f"  claim        {study.hypothesis}"]
+    lines.append(
+        f"  metric       {study.claim.metric}, {study.claim.direction} is better; smallest effect "
+        f"{study.claim.smallest_effect:g}"
+    )
     lines.extend(_purpose_lines(study))
     lines.extend(_rung_lines(study))
     lines.extend(_effect_lines(study))

@@ -45,7 +45,7 @@ five pieces whose docstrings start with "Replace". Keep `scored`, `rung_items`, 
 | `evaluate(candidate, context)` | Train and score **one arm at one rung and one seed**. Seed all randomness from `context.seed`, read the compute (here training steps) from `context.rung.scale`, and score only `rung_items(context)`. Return the metric through `scored`, which also records each item's score by id. |
 | `splits()` | The development split, read by every rung but the last, and the held-out split, read only by the confirm rung. Give items a stable id and name it in `cluster_key`. |
 | `no_training_leak` | An `@check("name")` function with no arguments: fail if any item the model trains on, including pretraining data you control, is in an evaluation split. |
-| `mask_matches_arm` | An `@check` function of the arm's settings, returning `CheckResult(passed, detail)`: a cheap check of your own code for each way it could silently run a different experiment. A failed check stops the study as `INADMISSIBLE` before that rung trains. |
+| `mask_matches_arm` | An `@check` function of the arm's settings, returning `CheckResult(passed, detail)`. Everything a check uses enters the spec hash, or the Study refuses to build: a cheap check of your own code for each way it could silently run a different experiment. A failed check stops the study as `INADMISSIBLE` before that rung trains. |
 | `build_study()` | Why the study exists, the claim, the arms, the ladder, and your checks. |
 
 ```python
