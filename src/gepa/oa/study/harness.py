@@ -61,7 +61,7 @@ def _own_source(module: ModuleType) -> Path | None:
 
 
 def _label(module: ModuleType, path: Path) -> str:
-    """Return a module's import name, which stays the same across clones and for ``-m`` or a script path."""
+    """Return a module's import name; a script run by path gets the name Python would import it by."""
     if module.__name__ != "__main__":
         return module.__name__
     spec = getattr(module, "__spec__", None)
@@ -70,7 +70,16 @@ def _label(module: ModuleType, path: Path) -> str:
     parts, parent = [path.stem], path.parent
     while (parent / "__init__.py").is_file():
         parts, parent = [parent.name, *parts], parent.parent
-    return ".".join(parts)
+    if len(parts) > 1:
+        return ".".join(parts)
+    for entry in sys.path:
+        root = Path(entry or ".").resolve()
+        if root == path.parent or not path.is_relative_to(root):
+            continue
+        relative = path.with_suffix("").relative_to(root).parts
+        if all(part.isidentifier() for part in relative):
+            return ".".join(relative)
+    return path.stem
 
 
 def harness_modules(roots: Iterable[Any]) -> dict[str, Path]:
@@ -117,8 +126,8 @@ def harness_checks(
     for path in pinned:
         if Path(path).is_absolute():
             raise ValueError(f"harness path {path} is absolute; write it relative to where you run the study")
-    files = {str(path): (Path(path).resolve(), expected) for path, expected in pinned.items()}
-    taken = {path for path, _ in files.values()}
+    files = {str(path): (Path(path).absolute(), expected) for path, expected in pinned.items()}
+    taken = {path.resolve() for path, _ in files.values()}
     for label, path in harness_modules(roots).items():
         if path in taken:
             continue

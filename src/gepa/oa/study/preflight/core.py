@@ -7,7 +7,7 @@ import json
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import FunctionType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from weakref import WeakSet
 
 from gepa.oa.study.fingerprint import canonical_json
@@ -184,7 +184,7 @@ def _study_check(check: PreflightCheck) -> Callable[[Any, RunContext], CheckResu
     """Select the original built-in callable, never a wrapper or a user-defined dispatch method."""
     callback = check.check
     if type(callback) is FingerprintedCheck:
-        callback = callback._check
+        callback = cast(FingerprintedCheck, callback)._check
     if callback is split_disjointness or (type(callback) is FunctionType and callback in _HELD_OUT_CHECKS):
         return callback
     return None

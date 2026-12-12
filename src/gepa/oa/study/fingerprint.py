@@ -35,7 +35,7 @@ def callable_fingerprint(value: Any) -> dict[str, Any]:
     """Fingerprint a callable by source and optional spec configuration."""
     target = value if inspect.isfunction(value) or inspect.isbuiltin(value) else type(value)
     try:
-        source = inspect.getsource(target)
+        source = getattr(target, "spec_source", None) or inspect.getsource(target)
     except (OSError, TypeError):
         source = f"{getattr(target, '__module__', type(target).__module__)}.{getattr(target, '__qualname__', type(target).__qualname__)}"
     spec_fingerprint = getattr(value, "spec_fingerprint", None)

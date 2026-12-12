@@ -48,25 +48,21 @@ def _failed(study: Study, ledger: Ledger, check: PreflightCheck, detail: str) ->
 def run_preflight(study: Study, ledger: Ledger, rung: Rung, arm: Arm) -> StudyResult | None:
     """Run and record the preflight checks for one arm and rung.
 
-    A passed check is not rerun on resume, except at the confirm rung before the held-out split is opened.
-    A file-hash check reruns on every resume and is recorded again only when it fails.
+    A passed check is not rerun on resume, except a file-hash check, and every check at the confirm rung
+    before the held-out split is opened. A rerun is recorded only when it fails, so a resumed run writes
+    the same ledger as an uninterrupted one.
     """
     existing = _preflight_records(ledger)
     recheck = rung.role == "confirm" and ledger.sealed_open_count() == 0
     for check in study.preflight:
-        key = f"{rung.label}|{arm.name}|{check.name}"
-        previous = existing.get(key)
-        if previous is not None and not (recheck and previous.get("passed")):
-            if not previous.get("passed"):
-                return _failed(study, ledger, check, str(previous.get("detail", "")))
-            if not hashes_a_file(check):
-                continue
-            result = run_check(study, rung, arm, check)
-            if result.passed:
-                continue
-            _record_check(ledger, rung, arm, check, result)
-            return _failed(study, ledger, check, result.detail)
+        previous = existing.get(f"{rung.label}|{arm.name}|{check.name}")
+        if previous is not None and not previous.get("passed"):
+            return _failed(study, ledger, check, str(previous.get("detail", "")))
+        if previous is not None and not (recheck or hashes_a_file(check)):
+            continue
         result = run_check(study, rung, arm, check)
+        if previous is not None and result.passed:
+            continue
         _record_check(ledger, rung, arm, check, result)
         if not result.passed:
             return _failed(study, ledger, check, result.detail)

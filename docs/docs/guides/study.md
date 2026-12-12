@@ -49,7 +49,7 @@ print(study.check(pilot=False))
 | `claim` | `Claim` | `Claim()` | The metric, effect size, error rate, power, noise prior, and guards. |
 | `ladder` | `Ladder` | `Ladder()` | The rungs, their compute scales and costs, the seed range, and the budget. |
 | `preflight` | tuple of `PreflightCheck` | `()` | Checks that run before each rung. When empty, the split-disjointness check is added automatically. |
-| `checks` | tuple of checks | `None` | Your own preflight checks. Passing it, even `checks=()`, turns on the core checks: the split check and one hash check per harness file. Use it instead of `preflight`, not with it. |
+| `checks` | tuple of checks | `None` | Your own preflight checks. Passing it, even `checks=()`, turns on the core checks; `checks=()` also drops your own checks, such as a training-leak check: the split check and one hash check per harness file. Use it instead of `preflight`, not with it. |
 | `harness` | list of paths, or a mapping of path to SHA-256 | `()` | Files to hash beside the ones Gauntlet finds, such as data files. A mapping pins each hash in the commit. Passing it also turns on the core checks. |
 | `why` | `str` | `""` | Why the study exists, in your words. Printed by `study.check()` and in the summary, and hashed when set. |
 | `population` | `str` | `""` | What the result speaks for, such as "a tiny character model learning addition". Printed and hashed like `why`. |
@@ -563,6 +563,7 @@ reads `context.split`.
 | Line | Meaning |
 | --- | --- |
 | `Study <name>` | The study being checked. |
+| `  claim <hypothesis>`, `  metric <name>, <direction> is better; smallest effect <x>` | What would count as a win. Check that the sentence and the direction say the same thing. |
 | `  why <text>`, `  population <text>` | Shown only when the Study sets `why` or `population`. The summary prints them as `Why this study:` and `Population:`. |
 | `  arms  <arm>: <change>` | Shown when either arm sets `change`, one line per arm; an arm without one reads `no change stated`. The summary prints them on one `Arms:` line. |
 | `  ladder` | The rung table. |
@@ -599,7 +600,7 @@ reads `context.split`.
 | `    <label>  uses <x> of <y>  SHORT: split has <y>` | The rung asks for more items than its split has. Fix the rung or the split before running; the check only flags it. |
 | `    warning: <n> held-out items match development items once case and whitespace are ignored, ...` | Likely copies across the splits. The constructor warns too; exact copies are refused. Keep each item in one split. |
 | `  preflight    <n> checks passed for each arm on <rung>` | Every preflight check passed on the first rung's development split. |
-| `  preflight    a run would end INADMISSIBLE before training; the pilot did not run` | Followed by one `FAILED <check> (<arm>): <detail>` line per failure. Fix them; `run_study` would stop at the same checks. |
+| `  preflight    a run would end INADMISSIBLE at these checks; the pilot did not run` | A `Search` treatment is checked as `search-seed` with its seed. A check such as `deterministic_replay` may still have called the evaluator. Followed by one `FAILED <check> (<arm>): <detail>` line per failure. Fix them; `run_study` would stop at the same checks. |
 | `  pilot  <n> paired seeds <a>-<b> on <rung>; observed paired SD <s>` | The pilot ran. The SD is the sample SD of the paired differences across the pilot seeds. Compare it with `expected_seed_sd`. |
 | `  pilot seeds  warning: each arm scored the same at seeds <a>-<b>, ...` | A hint that the evaluator ignores `context.seed`; an evaluator that uses the seed coarsely can trigger it by chance. Pass it to training and sampling. A deterministic evaluator is fine, but its seed-only interval has no noise in it, so set `Claim(covers="seeds_and_items")`. The run summary's `Seed warning` is a separate test: it fires when each arm scored the same at every seed of the last rung run. |
 | `  pilot split  warning: the baseline scored the second half of dev the same as all of it, ...` | A hint that the evaluator reads data other than `context.split`, so the confirm rung would score the wrong items. Read them from `context.split.items`. Two halves with the same mean score also trigger it by chance. |
@@ -639,10 +640,21 @@ print(learning_rate_positive.run({"lr": 0.01}, None))
 The function takes no arguments, the arm's settings (its `Arm` candidate), or the settings and the
 run context, and returns a `CheckResult` with `passed` and `detail`. The run context has `seed=0`
 and the development split, including before confirm opens the held-out split. An exception inside
-a check becomes a failure with the exception's type and message. The function's own source and any
-numbers, strings, or lists of them it closes over enter the spec hash, so editing either changes the
-spec. An object it closes over, such as a model or dataset, does not: hash its file instead. `@check` returns a `PreflightCheck`, which
-goes in `checks=`.
+a check becomes a failure with the exception's type and message. `@check` returns a
+`PreflightCheck`, which goes in `checks=`.
+
+**Everything a `@check` uses is in the spec hash, or the Study refuses to build.** Each time the
+hash is taken, at build, registration, every resume, and the verdict, Gauntlet reads the function's
+source and every value it uses: the globals and closed-over variables its body names, and the
+arguments `functools.partial` binds. Functions, classes, and modules count by their source or name.
+Numbers, strings, bytes, `None`, and lists, tuples, dicts, or sets of them count by value and type,
+so `{0: 1}` and `{"0": 1}` differ. An object with a `spec_fingerprint()` method, such as
+`HookAdapter`, counts by what that returns. Any other value, such as a model or a dataset object, is
+refused with an error that names it: pass plain values in with `functools.partial`, or load the
+object inside the check from a file listed under `harness=`. A value changed after the Study is
+built, even a global, changes the hash, so a resume refuses it with `SpecChangedError`. Parameters
+with defaults are refused, because Gauntlet would pass the arm's settings into them. Gauntlet's own
+wrapper counts as a fixed name, so upgrading Gauntlet does not change the hash.
 
 The older form still works: a `PreflightCheck(name, fn)` whose `fn` takes `(candidate, context)`.
 
@@ -683,7 +695,8 @@ each hash in the commit, for a study registered before it runs: `harness={"data/
 "dd110b38..."}`. Write listed paths relative to where you run the study, so the spec hash is the
 same in every clone; an absolute path is refused, and so is a listed file named like an imported
 module. Modules are named by import name, so `python -m pkg.study` and `python pkg/study.py` give
-the same hash. A file-hash check runs again whenever a run resumes.
+the same hash; a namespace package needs its root on `sys.path`. A file-hash check runs again whenever
+a run resumes, and hashes what a listed symlink points to at that moment.
 
 The older form still works: `preflight=(evaluation_harness_unchanged(path, file_sha256(path)), ...)`
 from `gepa.oa.study.preflight.core` hashes one file per check, and the calibration study uses it with
@@ -793,7 +806,7 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
 
 | Message | Fix |
 | --- | --- |
-| `claim cannot be confirmed with this ladder: ... Raise seeds to N, raise smallest_effect, or lower expected_seed_sd.` | Do one of those three. The number is the seed count the current claim needs at `expected_seed_sd` times `sd_safety_margin`, the SD the confirm rung's power check uses. |
+| `claim cannot be confirmed with this ladder: ... Raise seeds to N, raise smallest_effect, or lower expected_seed_sd.` | Do one of those three; if the ladder's `items` does not divide by N, take the next seed count that does. The number is the seed count the current claim needs at `expected_seed_sd` times `sd_safety_margin`, the SD the confirm rung's power check uses. |
 | `budget X cannot reach the confirm rung: the rung costs sum to Y.` | Raise the budget to `Y`, drop a rung, or lower the rung costs. |
 | `development and held-out splits overlap on N items, for example ...` | Move the overlapping items to one split. The held-out split must be truly held out. |
 | `a growing-effect ladder needs at least two rungs at different compute before the confirm rung` | Add a scale rung, raise a scale, or set `effect_over_compute="constant"`. |

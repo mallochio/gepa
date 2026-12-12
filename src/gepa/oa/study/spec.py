@@ -31,6 +31,7 @@ from gepa.oa.study.entities import (
 from gepa.oa.study.fingerprint import callable_fingerprint, canonical_json, stable_value
 from gepa.oa.study.harness import harness_checks
 from gepa.oa.study.preflight import PreflightCheck, split_disjointness_check
+from gepa.oa.study.preflight._types import _PlainCheck
 from gepa.oa.study.search import Search
 from gepa.oa.study.study_check import check_study
 from gepa.oa.study.synthetic import Rung
@@ -159,6 +160,9 @@ class Study:
             if rungs[self.treatment.rung].role != "screen":
                 raise ValueError(f"search rung {self.treatment.rung!r} must have role 'screen'")
         validate_study(self)
+        for check in self.preflight:
+            if isinstance(check.check, _PlainCheck):
+                check.check.spec_fingerprint()
 
     def check(self, *, pilot: bool = True) -> StudyCheck:
         """Return a dry-run report, optionally evaluating two pilot pairs per arm."""

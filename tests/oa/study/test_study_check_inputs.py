@@ -1,0 +1,156 @@
+"""Whatever a @check uses is in the spec hash, read when the hash is taken, or the Study refuses to build."""
+
+from __future__ import annotations
+
+import functools
+import inspect
+import random
+from dataclasses import replace
+from types import ModuleType
+from unittest.mock import patch
+
+import pytest
+
+from gepa.oa.study import (
+    Arm,
+    CheckResult,
+    Claim,
+    Search,
+    SpecChangedError,
+    Split,
+    Splits,
+    Study,
+    Verdict,
+    check,
+    confirm,
+    ladder,
+    run_study,
+    screen,
+)
+from gepa.oa.study.harness import harness_modules
+from gepa.oa.study.preflight import _types
+
+LIMIT = 1
+
+
+def _score(candidate, context):
+    return {"score": candidate + random.Random(context.seed * 7 + int(candidate * 10)).gauss(0.0, 0.003)}
+
+
+def _study(*checks) -> Study:
+    return Study(
+        name="inputs",
+        hypothesis="The treatment raises the score.",
+        baseline=Arm("baseline", 0.0),
+        treatment=Arm("treatment", 0.2),
+        evaluator=_score,
+        splits=Splits(dev=Split("dev", tuple(range(12))), held_out=Split("held-out", tuple(range(12, 24)))),
+        claim=Claim(metric="score", smallest_effect=0.05, expected_seed_sd=0.01),
+        ladder=ladder(screen(1), confirm(2), seeds=4, items=12),
+        checks=checks,
+    )
+
+
+def _capture(config):
+    @check("my: config")
+    def allowed():
+        return CheckResult(next(iter(config.values()))[0] > 0, "config threshold")
+
+    def rebind(new):
+        nonlocal config
+        config = new
+
+    return allowed, rebind
+
+
+def _over(limit):
+    return CheckResult(limit > 0, f"limit {limit}")
+
+
+@check("my: global limit")
+def _global_limit():
+    return CheckResult(LIMIT > 0, f"LIMIT {LIMIT}")
+
+
+def test_every_kind_of_captured_value_enters_the_hash() -> None:
+    hashes = {
+        _study(_capture({0: (1,)})[0]).spec_hash(),
+        _study(_capture({0: (-1,)})[0]).spec_hash(),
+        _study(_capture({"0": (1,)})[0]).spec_hash(),
+        _study(_capture({0: [1]})[0]).spec_hash(),
+        _study(check("my: limit")(functools.partial(_over, 1))).spec_hash(),
+        _study(check("my: limit")(functools.partial(_over, -1))).spec_hash(),
+    }
+
+    assert len(hashes) == 6
+
+
+def test_a_value_changed_after_the_study_is_built_is_refused_on_resume(tmp_path, monkeypatch) -> None:
+    allowed, rebind = _capture({"limits": (1,)})
+    study = _study(allowed)
+    assert run_study(study, tmp_path / "rebind").verdict is Verdict.CONFIRMED
+    rebind({"limits": (-1,)})
+    with pytest.raises(SpecChangedError):
+        run_study(study, tmp_path / "rebind")
+
+    with_global = _study(_global_limit)
+    assert run_study(with_global, tmp_path / "global").verdict is Verdict.CONFIRMED
+    monkeypatch.setattr(f"{__name__}.LIMIT", -1)
+    with pytest.raises(SpecChangedError):
+        run_study(with_global, tmp_path / "global")
+
+
+def test_a_value_with_no_stable_form_or_a_default_argument_is_refused() -> None:
+    reference = object()
+
+    @check("my: object")
+    def uses_object():
+        return CheckResult(reference is not None, "")
+
+    with pytest.raises(ValueError, match="captured 'reference' is of type object"):
+        _study(uses_object)
+    with pytest.raises(TypeError, match="'limit' would receive the arm's settings"):
+
+        @check("my: default")
+        def with_default(limit=1):
+            return CheckResult(limit > 0, "")
+
+
+def test_an_edit_to_gauntlets_check_wrapper_leaves_the_hash_alone() -> None:
+    study = _study(_capture({"limits": (1,)})[0])
+    before = study.spec_hash()
+    source = inspect.getsource
+
+    def padded(target):
+        return source(target) + "\n" if target is _types._PlainCheck else source(target)
+
+    with patch("inspect.getsource", side_effect=padded):
+        assert study.spec_hash() == before
+
+
+def test_a_script_in_a_namespace_package_is_named_as_python_imports_it(tmp_path, monkeypatch) -> None:
+    (tmp_path / "ns_pkg").mkdir()
+    (tmp_path / "ns_pkg" / "launch.py").write_text("")
+    monkeypatch.syspath_prepend(str(tmp_path / "ns_pkg"))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    script = ModuleType("__main__")
+    script.__file__ = str(tmp_path / "ns_pkg" / "launch.py")
+    script.__spec__ = None
+
+    assert list(harness_modules([script])) == ["ns_pkg.launch"]
+
+
+def test_the_dry_run_states_the_claim_and_checks_the_search_seed() -> None:
+    @check("my: seed is valid")
+    def valid_seed(settings):
+        return CheckResult(settings != "bad-seed", "seed is invalid")
+
+    study = replace(_study(valid_seed), treatment=Search(seed="bad-seed"))
+    lines = str(study.check(pilot=False)).splitlines()
+
+    assert lines[1:3] == [
+        "  claim        The treatment raises the score.",
+        "  metric       score, higher is better; smallest effect 0.05",
+    ]
+    assert "    FAILED my: seed is valid (search-seed): seed is invalid" in lines
+    assert "  preflight    a run would end INADMISSIBLE at these checks; the pilot did not run" in lines

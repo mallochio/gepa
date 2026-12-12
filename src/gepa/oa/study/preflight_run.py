@@ -35,13 +35,14 @@ def hashes_a_file(check: PreflightCheck) -> bool:
 def preflight_lines(study: Study) -> tuple[list[str], bool]:
     """Run every preflight check once per arm at the first rung, as the run will, and return its lines and verdict."""
     rung = study.ladder.rungs[0]
-    arms = [arm for arm in (study.baseline, study.treatment) if not isinstance(arm, Search)]
+    treatment = study.treatment
+    seed_arm = Arm("search-seed", treatment.seed) if isinstance(treatment, Search) else treatment
     failed = [
         f"    FAILED {check.name} ({arm.name}): {result.detail}"
-        for arm in arms
+        for arm in (study.baseline, seed_arm)
         for check in study.preflight
         if not (result := run_check(study, rung, arm, check)).passed
     ]
     if not failed:
         return [f"  preflight    {len(study.preflight)} checks passed for each arm on {rung.label}"], True
-    return ["  preflight    a run would end INADMISSIBLE before training; the pilot did not run", *failed], False
+    return ["  preflight    a run would end INADMISSIBLE at these checks; the pilot did not run", *failed], False
