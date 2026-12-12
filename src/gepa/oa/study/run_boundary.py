@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from gepa.oa.study.checks import crash_verdict, previous_run
+from gepa.oa.study.checks import _previous_run, crash_verdict
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.run_result import result_problem, shown, storable_info
 from gepa.oa.study.spec import Arm, RunContext, RunExcludedError, Study, as_evaluation_result
@@ -64,7 +64,7 @@ def run_one(
 ) -> StudyResult | None:
     """Evaluate one arm, rung, and seed, write its record, and return the verdict when it crashed."""
     key = f"{arm.name}|{rung.label}|{seed}"
-    seen, outcome = previous_run(study, ledger, runs.get(key))
+    seen, outcome = _previous_run(study, ledger, runs.get(key))
     if seen:
         return outcome
     context = RunContext(rung=rung, arm=arm, seed=seed, split=study.splits.for_role(rung.role))

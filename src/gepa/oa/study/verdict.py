@@ -48,7 +48,7 @@ def spec_change(study: Study, ledger: Ledger) -> tuple[str | None, str | None]:
     return current_hash, None if registered_hash == current_hash else "spec hash changed after registration"
 
 
-def record_verdict(study: Study, ledger: Ledger, verdict: Verdict, reason: str) -> StudyResult:
+def _record_verdict(study: Study, ledger: Ledger, verdict: Verdict, reason: str) -> StudyResult:
     """Append a verdict, downgrading it when the spec hash changed or can no longer be taken."""
     current_hash, changed = spec_change(study, ledger)
     if changed is not None:

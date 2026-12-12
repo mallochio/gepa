@@ -12,7 +12,7 @@ from gepa.oa.study.preflight_run import hashes_a_file, run_check
 from gepa.oa.study.spec import Arm, Study
 from gepa.oa.study.stats import power_needs, seeds_for_power
 from gepa.oa.study.synthetic import Rung
-from gepa.oa.study.verdict import StudyResult, record_verdict
+from gepa.oa.study.verdict import StudyResult, _record_verdict
 
 
 def _preflight_records(ledger: Ledger) -> dict[str, dict[str, Any]]:
@@ -42,10 +42,10 @@ def _record_check(ledger: Ledger, rung: Rung, arm: Arm, check: PreflightCheck, r
 
 def _failed(study: Study, ledger: Ledger, check: PreflightCheck, detail: str) -> StudyResult:
     """Record an inadmissible verdict for a failed preflight check."""
-    return record_verdict(study, ledger, Verdict.INADMISSIBLE, f"preflight {check.name} failed: {detail}")
+    return _record_verdict(study, ledger, Verdict.INADMISSIBLE, f"preflight {check.name} failed: {detail}")
 
 
-def run_preflight(study: Study, ledger: Ledger, rung: Rung, arm: Arm) -> StudyResult | None:
+def _run_preflight(study: Study, ledger: Ledger, rung: Rung, arm: Arm) -> StudyResult | None:
     """Run and record the preflight checks for one arm and rung.
 
     A passed check is not rerun on resume, except a file-hash check, and every check at the confirm rung
@@ -69,7 +69,7 @@ def run_preflight(study: Study, ledger: Ledger, rung: Rung, arm: Arm) -> StudyRe
     return None
 
 
-def previous_run(study: Study, ledger: Ledger, previous: dict[str, Any] | None) -> tuple[bool, StudyResult | None]:
+def _previous_run(study: Study, ledger: Ledger, previous: dict[str, Any] | None) -> tuple[bool, StudyResult | None]:
     """Return whether a run was already recorded, and any crash verdict."""
     if previous is None:
         return False, None
@@ -80,10 +80,10 @@ def previous_run(study: Study, ledger: Ledger, previous: dict[str, Any] | None) 
 
 def crash_verdict(study: Study, ledger: Ledger, payload: dict[str, Any]) -> StudyResult:
     """Record the INADMISSIBLE verdict for a crashed run, with the same reason whether it just ran or is resumed."""
-    return record_verdict(study, ledger, Verdict.INADMISSIBLE, f"run crashed: {payload.get('reason', '')}")
+    return _record_verdict(study, ledger, Verdict.INADMISSIBLE, f"run crashed: {payload.get('reason', '')}")
 
 
-def budget_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
+def _budget_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
     """Stop as unaffordable when the rung's full seed cap exceeds the remaining budget."""
     budget = study.ladder.budget
     if budget is None:
@@ -103,7 +103,7 @@ def budget_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
             "budget_spent": spent,
         },
     )
-    return record_verdict(study, ledger, Verdict.UNAFFORDABLE, reason)
+    return _record_verdict(study, ledger, Verdict.UNAFFORDABLE, reason)
 
 
 def _measured_sd(study: Study, ledger: Ledger) -> float:
@@ -118,7 +118,7 @@ def _measured_sd(study: Study, ledger: Ledger) -> float:
     return sd
 
 
-def power_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
+def _power_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
     """Stop as unaffordable when the power check exceeds the rung's seed cap."""
     effect, sd = study.claim.smallest_effect, _measured_sd(study, ledger)
     required = seeds_for_power(effect, sd, alpha=study.claim.alpha, target_power=study.claim.target_power)
@@ -135,4 +135,4 @@ def power_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
             "max_seeds": rung.cap,
         },
     )
-    return record_verdict(study, ledger, Verdict.UNAFFORDABLE, reason)
+    return _record_verdict(study, ledger, Verdict.UNAFFORDABLE, reason)

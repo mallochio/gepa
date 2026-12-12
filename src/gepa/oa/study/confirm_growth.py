@@ -20,7 +20,7 @@ skewed against it; see :mod:`gepa.oa.study.skew`.
 from __future__ import annotations
 
 from gepa.oa.study.estimates import EffectEstimate
-from gepa.oa.study.gate_ledger import append_gate, trend_points
+from gepa.oa.study.gate_ledger import _append_gate, trend_points
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.item_interval import SEEDS_AND_ITEMS, rung_item_interval
 from gepa.oa.study.item_scores import ITEM_SCORES_MISSING, unmatched_reason
@@ -30,7 +30,7 @@ from gepa.oa.study.spec import Study
 from gepa.oa.study.stats import power_needs, seeds_for_power
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.trend import fit_trend
-from gepa.oa.study.verdict import StudyResult, record_verdict
+from gepa.oa.study.verdict import StudyResult, _record_verdict
 
 _TERMINAL_ACTIONS = {
     Verdict.CONFIRMED: "confirm",
@@ -50,8 +50,8 @@ def _record_terminal(
     seeds_run: int,
 ) -> StudyResult:
     """Append a terminal confirm decision and record its verdict."""
-    append_gate(ledger, rung, _TERMINAL_ACTIONS[verdict], reason, estimate=estimate, seeds_run=seeds_run)
-    return record_verdict(study, ledger, verdict, reason)
+    _append_gate(ledger, rung, _TERMINAL_ACTIONS[verdict], reason, estimate=estimate, seeds_run=seeds_run)
+    return _record_verdict(study, ledger, verdict, reason)
 
 
 def _growth_verdict(study: Study, ledger: Ledger) -> tuple[Verdict, str] | None:
@@ -128,14 +128,14 @@ def _skew_block(study: Study, ledger: Ledger, verdict: Verdict) -> str | None:
     )
 
 
-def confirm_result(study: Study, ledger: Ledger, rung: Rung, estimate: EffectEstimate, seeds_run: int) -> StudyResult:
+def _confirm_result(study: Study, ledger: Ledger, rung: Rung, estimate: EffectEstimate, seeds_run: int) -> StudyResult:
     """Apply the confirm power check, paired t-test, growth test, and skew check."""
     effect, sd = study.claim.smallest_effect, study.claim.expected_seed_sd * study.claim.sd_safety_margin
     needed = seeds_for_power(effect, sd, alpha=study.claim.alpha, target_power=study.claim.target_power)
     if needed > rung.seeds:
         reason = f"confirm power check needs {power_needs(needed, effect, sd)}, cap is {rung.seeds}"
-        append_gate(ledger, rung, "unaffordable", reason, estimate=estimate, seeds_run=seeds_run)
-        return record_verdict(study, ledger, Verdict.UNAFFORDABLE, reason)
+        _append_gate(ledger, rung, "unaffordable", reason, estimate=estimate, seeds_run=seeds_run)
+        return _record_verdict(study, ledger, Verdict.UNAFFORDABLE, reason)
     verdict, reason = _test_verdict(study, ledger, rung, estimate)
     blocked = _skew_block(study, ledger, verdict)
     if blocked is not None:

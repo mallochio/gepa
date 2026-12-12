@@ -15,18 +15,18 @@ from pathlib import Path
 from typing import Any
 
 from gepa.oa.study.campaign import Campaign
-from gepa.oa.study.checks import budget_stop, crash_verdict, power_stop, run_preflight
+from gepa.oa.study.checks import _budget_stop, _power_stop, _run_preflight, crash_verdict
 from gepa.oa.study.extension import extend_target, run_seeds
 from gepa.oa.study.gate_ledger import last_gate_payload, terminal_gate
 from gepa.oa.study.gates import Verdict
-from gepa.oa.study.ledger import Ledger
-from gepa.oa.study.registration import ensure_registration, exclusive_run, open_ledger
+from gepa.oa.study.ledger import Ledger, MemoryLedger
+from gepa.oa.study.registration import _ensure_registration, exclusive_run, open_ledger
 from gepa.oa.study.run_boundary import run_one
-from gepa.oa.study.rung_gate import apply_gate
-from gepa.oa.study.search_runner import resolve_treatment
+from gepa.oa.study.rung_gate import _apply_gate
+from gepa.oa.study.search_runner import _resolve_treatment
 from gepa.oa.study.spec import Arm, Study
 from gepa.oa.study.synthetic import Rung
-from gepa.oa.study.verdict import StudyResult, record_verdict, result_from_ledger, spec_change
+from gepa.oa.study.verdict import StudyResult, _record_verdict, result_from_ledger, spec_change
 from gepa.optimize_anything import optimize_anything
 
 __all__ = ["StudyResult", "run_on_ledger", "run_study"]
@@ -48,18 +48,18 @@ def _sealed_split(
         return None
     opens = ledger.events("sealed_open")
     if len(opens) > 1:
-        return record_verdict(study, ledger, Verdict.INADMISSIBLE, "confirm split opened more than once")
+        return _record_verdict(study, ledger, Verdict.INADMISSIBLE, "confirm split opened more than once")
     if not opens:
         _, changed = spec_change(study, ledger)
         if changed is not None:
-            return record_verdict(study, ledger, Verdict.INADMISSIBLE, changed)
+            return _record_verdict(study, ledger, Verdict.INADMISSIBLE, changed)
         claim()
         ledger.append(
             "sealed_open",
             {"split": "confirm", "fingerprint": study.splits.confirm.fingerprint, "rung": rung.label},
         )
     elif opens[0]["payload"].get("split") != "confirm":
-        return record_verdict(study, ledger, Verdict.INADMISSIBLE, "sealed split is not the confirm split")
+        return _record_verdict(study, ledger, Verdict.INADMISSIBLE, "sealed split is not the confirm split")
     return None
 
 
@@ -76,10 +76,10 @@ def _prepare_rung(
 ) -> StudyResult | None:
     """Run preflights, budget and power stops, and the sealed split for one rung."""
     for arm in arms:
-        preflight = run_preflight(study, ledger, rung, arm)
+        preflight = _run_preflight(study, ledger, rung, arm)
         if preflight is not None:
             return preflight
-    for stop in (budget_stop, power_stop):
+    for stop in (_budget_stop, _power_stop):
         outcome = stop(study, ledger, rung)
         if outcome is not None:
             return outcome
@@ -100,7 +100,7 @@ def _run_rung(
     """Run one rung's seeds, extension, and gate."""
     if _rung_gated(ledger, rung):
         gate = terminal_gate(ledger, rung)
-        return record_verdict(study, ledger, *gate) if gate is not None else None
+        return _record_verdict(study, ledger, *gate) if gate is not None else None
     ready = _prepare_rung(study, ledger, rung, arms, campaign)
     if ready is not None:
         return ready
@@ -111,7 +111,7 @@ def _run_rung(
         outcome = run_seeds(arms, target, one, first_seed=study.ladder.first_seed)
         if outcome is not None:
             return outcome
-        outcome = apply_gate(study, ledger, rung, rung_index, seeds_run=target)
+        outcome = _apply_gate(study, ledger, rung, rung_index, seeds_run=target)
         if outcome is not None:
             return outcome
         next_target = extend_target(ledger, rung, target)
@@ -129,14 +129,27 @@ def run_study(study: Study, run_dir: str | Path | None = None, *, campaign: str 
         if ledger is None:
             assert error is not None
             return error
-        return run_on_ledger(study, ledger, path, joined)
+        return _run_on_ledger(study, ledger, path, joined)
 
 
 def run_on_ledger(study: Study, ledger: Ledger, path: Path, campaign: Campaign | None = None) -> StudyResult:
-    """Run or resume a study on an open ledger; ``path`` is where a search treatment keeps its files."""
+    """Run or resume a study on a ledger, under its run directory's lock when it is on disk."""
+    if isinstance(ledger, MemoryLedger):
+        return _run_on_ledger(study, ledger, path, campaign)
+    with exclusive_run(ledger.path):
+        fresh, error = open_ledger(ledger.path)
+        if fresh is None:
+            assert error is not None
+            return error
+        ledger.entries = fresh.entries
+        return _run_on_ledger(study, ledger, path, campaign)
+
+
+def _run_on_ledger(study: Study, ledger: Ledger, path: Path, campaign: Campaign | None) -> StudyResult:
+    """Run or resume a study on a ledger the caller has locked (or a memory ledger)."""
     if campaign is not None and ledger.last("verdict") is None:
         campaign.verify()
-    registration = ensure_registration(study, ledger)
+    registration = _ensure_registration(study, ledger)
     if registration is not None:
         return registration
     if ledger.last("verdict") is not None:
@@ -150,14 +163,14 @@ def run_on_ledger(study: Study, ledger: Ledger, path: Path, campaign: Campaign |
     crash = _previous_crash(study, ledger, existing_runs)
     if crash is not None:
         return crash
-    treatment, search_result = resolve_treatment(study, ledger, path, optimize_anything)
+    treatment, search_result = _resolve_treatment(study, ledger, path, optimize_anything)
     if search_result is not None:
         return search_result
     if treatment is None:
-        return record_verdict(study, ledger, Verdict.INADMISSIBLE, "search produced no treatment arm")
+        return _record_verdict(study, ledger, Verdict.INADMISSIBLE, "search produced no treatment arm")
     arms = (study.baseline, treatment)
     for rung_index, rung in enumerate(study.ladder.rungs):
         outcome = _run_rung(study, ledger, rung, rung_index, arms, existing_runs, campaign)
         if outcome is not None:
             return outcome
-    return record_verdict(study, ledger, Verdict.INCONCLUSIVE, "ladder ended without a terminal rung")
+    return _record_verdict(study, ledger, Verdict.INCONCLUSIVE, "ladder ended without a terminal rung")

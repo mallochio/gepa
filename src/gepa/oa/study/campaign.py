@@ -21,7 +21,7 @@ from gepa.oa.study.fingerprint import canonical_json
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger, LedgerIntegrityError
 from gepa.oa.study.spec import Split, Study
-from gepa.oa.study.verdict import SpecChangedError, StudyResult, record_verdict
+from gepa.oa.study.verdict import SpecChangedError, StudyResult, _record_verdict
 
 if sys.platform != "win32":
     import fcntl
@@ -146,7 +146,7 @@ class Campaign:
             problem = _problem(record, run, digest, ledger)
             if problem is not None:
                 record.append("refused", {"run": run, "reason": problem})
-                return record_verdict(study, ledger, Verdict.INADMISSIBLE, problem)
+                return _record_verdict(study, ledger, Verdict.INADMISSIBLE, problem)
             _record_writes(record, run, study, ledger)
             if open_split is None:
                 _record_openings(record, run, digest, ledger)

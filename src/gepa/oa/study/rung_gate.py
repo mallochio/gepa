@@ -6,9 +6,9 @@ import statistics
 from dataclasses import replace
 from typing import Sequence
 
-from gepa.oa.study.confirm_growth import confirm_result
+from gepa.oa.study.confirm_growth import _confirm_result
 from gepa.oa.study.estimates import EffectEstimate
-from gepa.oa.study.gate_ledger import append_gate, trend_points
+from gepa.oa.study.gate_ledger import _append_gate, trend_points
 from gepa.oa.study.gates import EffectType, GateConfig, GateDecision, Verdict, decide_gate
 from gepa.oa.study.item_interval import SEEDS_AND_ITEMS, rung_item_interval
 from gepa.oa.study.ledger import Ledger
@@ -16,7 +16,7 @@ from gepa.oa.study.pairs import by_arm, counted_metrics, counted_payloads, pair_
 from gepa.oa.study.spec import Study
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.t_test import paired_t_test
-from gepa.oa.study.verdict import StudyResult, record_verdict
+from gepa.oa.study.verdict import StudyResult, _record_verdict
 
 
 def guard_violations(study: Study, ledger: Ledger, rung: Rung) -> tuple[str, ...]:
@@ -99,7 +99,7 @@ def _apply_decision(
     seeds_run: int,
 ) -> StudyResult | None:
     """Append a gate decision and return its verdict when it is terminal."""
-    append_gate(
+    _append_gate(
         ledger,
         rung,
         decision.action.value,
@@ -111,7 +111,7 @@ def _apply_decision(
     )
     if decision.verdict is None:
         return None
-    return record_verdict(study, ledger, decision.verdict, decision.reason)
+    return _record_verdict(study, ledger, decision.verdict, decision.reason)
 
 
 def _screen_result(
@@ -145,22 +145,22 @@ def _confirm_with_guards(
     """Kill a confirm rung on a guard, otherwise run the paired t-test."""
     if violations:
         reason = "guard violated: " + "; ".join(violations)
-        append_gate(ledger, rung, "kill", reason, estimate=estimate, guard_violations=violations, seeds_run=seeds_run)
-        return record_verdict(study, ledger, Verdict.KILLED, reason)
-    return confirm_result(study, ledger, rung, estimate, seeds_run)
+        _append_gate(ledger, rung, "kill", reason, estimate=estimate, guard_violations=violations, seeds_run=seeds_run)
+        return _record_verdict(study, ledger, Verdict.KILLED, reason)
+    return _confirm_result(study, ledger, rung, estimate, seeds_run)
 
 
-def apply_gate(
+def _apply_gate(
     study: Study, ledger: Ledger, rung: Rung, rung_index: int, *, seeds_run: int | None = None
 ) -> StudyResult | None:
     """Apply the rung's gate and return a terminal result, if any."""
     try:
         baseline, treatment = counted_metrics(study, ledger, rung)
     except KeyError:
-        return record_verdict(study, ledger, Verdict.INADMISSIBLE, f"{study.claim.metric} missing from a run")
+        return _record_verdict(study, ledger, Verdict.INADMISSIBLE, f"{study.claim.metric} missing from a run")
     except ValueError as exc:
-        append_gate(ledger, rung, "unaffordable", str(exc))
-        return record_verdict(study, ledger, Verdict.UNAFFORDABLE, str(exc))
+        _append_gate(ledger, rung, "unaffordable", str(exc))
+        return _record_verdict(study, ledger, Verdict.UNAFFORDABLE, str(exc))
     estimate = analysis(study, baseline, treatment)
     violations = guard_violations(study, ledger, rung)
     active_seeds = rung.seeds if seeds_run is None else seeds_run

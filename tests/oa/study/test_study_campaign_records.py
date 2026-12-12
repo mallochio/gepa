@@ -26,6 +26,7 @@ from gepa.oa.study import (
 )
 from gepa.oa.study.campaign import Campaign
 from gepa.oa.study.ledger import LedgerIntegrityError
+from gepa.oa.study.runner import run_on_ledger
 
 DEV = tuple(f"d{index}" for index in range(120))
 HELD_OUT = tuple(f"h{index}" for index in range(120))
@@ -250,7 +251,9 @@ def test_a_campaign_refuses_a_cut_of_one_held_out_run_under_any_split_name(tmp_p
     assert calls == []
 
 
-@pytest.mark.parametrize("entry", ["run_study", "run_study_in_campaign", "open_confirm_split", "register_study"])
+@pytest.mark.parametrize(
+    "entry", ["run_study", "run_study_in_campaign", "open_confirm_split", "register_study", "run_on_ledger"]
+)
 def test_a_second_process_on_a_run_directory_is_refused_at_once(tmp_path: Path, entry: str) -> None:
     fcntl = pytest.importorskip("fcntl")
     study = _study(_honest)
@@ -261,6 +264,7 @@ def test_a_second_process_on_a_run_directory_is_refused_at_once(tmp_path: Path, 
         "run_study_in_campaign": lambda: run_study(study, campaign=tmp_path),
         "open_confirm_split": lambda: open_confirm_split(study, root),
         "register_study": lambda: register_study(study, root),
+        "run_on_ledger": lambda: run_on_ledger(study, Ledger.open(root / "ledger.jsonl"), root),
     }
     with (root / "ledger.jsonl").open("a", encoding="utf-8") as other:
         fcntl.flock(other, fcntl.LOCK_EX)

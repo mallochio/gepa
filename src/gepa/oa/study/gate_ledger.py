@@ -64,7 +64,7 @@ def measured_for_rung(ledger: Ledger, rung: Rung) -> float | None:
     return total if found else None
 
 
-def append_gate(
+def _append_gate(
     ledger: Ledger,
     rung: Rung,
     action: str,

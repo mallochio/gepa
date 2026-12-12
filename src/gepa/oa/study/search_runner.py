@@ -6,13 +6,13 @@ from pathlib import Path
 from typing import Any, Callable
 
 from gepa.oa.config import OptimizeAnythingConfig
-from gepa.oa.study.checks import run_preflight
+from gepa.oa.study.checks import _run_preflight
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.search import Search
 from gepa.oa.study.spec import Arm, RunContext, Study, as_evaluation_result
 from gepa.oa.study.synthetic import Rung
-from gepa.oa.study.verdict import StudyResult, record_verdict
+from gepa.oa.study.verdict import StudyResult, _record_verdict
 
 
 def _search_evaluator(study: Study, search: Search, rung: Rung) -> Callable[..., tuple[float, dict[str, Any]]]:
@@ -52,7 +52,7 @@ def _search_budget_stop(study: Study, ledger: Ledger, search: Search) -> StudyRe
             "budget_total": budget,
         },
     )
-    return record_verdict(study, ledger, Verdict.UNAFFORDABLE, reason)
+    return _record_verdict(study, ledger, Verdict.UNAFFORDABLE, reason)
 
 
 def _search_config(study: Study, search: Search, search_dir: Path) -> OptimizeAnythingConfig:
@@ -117,10 +117,10 @@ def _resume_search(study: Study, ledger: Ledger, search: Search) -> tuple[Arm | 
     payload = previous.get("payload", {})
     if payload.get("status") == "crashed":
         reason = f"previous search crashed: {payload.get('reason', '')}"
-        return None, record_verdict(study, ledger, Verdict.INADMISSIBLE, reason)
+        return None, _record_verdict(study, ledger, Verdict.INADMISSIBLE, reason)
     best = payload.get("best_candidate")
     if not isinstance(best, str) or not best:
-        return None, record_verdict(study, ledger, Verdict.INADMISSIBLE, "search has no winning candidate")
+        return None, _record_verdict(study, ledger, Verdict.INADMISSIBLE, "search has no winning candidate")
     return _handoff(study, ledger, search, previous, best), None
 
 
@@ -128,7 +128,7 @@ def _search_crash(study: Study, ledger: Ledger, search: Search, exc: Exception) 
     """Record a crashed search and return its verdict."""
     reason = f"{type(exc).__name__}: {exc}"
     ledger.append("search", {"status": "crashed", "engine": search.engine, "reason": reason})
-    return record_verdict(study, ledger, Verdict.INADMISSIBLE, f"search crashed: {reason}")
+    return _record_verdict(study, ledger, Verdict.INADMISSIBLE, f"search crashed: {reason}")
 
 
 def _search_payload(study: Study, search: Search, best: str, evals_used: int, cost: float) -> dict[str, Any]:
@@ -159,7 +159,7 @@ def _record_search(study: Study, ledger: Ledger, search: Search, result: Any) ->
     return Arm(search.name, best)
 
 
-def resolve_treatment(
+def _resolve_treatment(
     study: Study, ledger: Ledger, run_dir: Path, optimizer: Callable[..., Any]
 ) -> tuple[Arm | None, StudyResult | None]:
     """Return the fixed treatment arm, running search first when needed."""
@@ -172,7 +172,7 @@ def resolve_treatment(
         return None, error
     if resumed is not None:
         return resumed, None
-    preflight = run_preflight(study, ledger, rung, Arm("search-seed", search.seed))
+    preflight = _run_preflight(study, ledger, rung, Arm("search-seed", search.seed))
     if preflight is not None:
         return None, preflight
     budget = _search_budget_stop(study, ledger, search)
