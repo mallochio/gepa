@@ -20,6 +20,7 @@ from gepa.oa.study import (
     Splits,
     Study,
     Verdict,
+    open_confirm_split,
     run_study,
     split_disjointness_check,
 )
@@ -153,3 +154,94 @@ def test_held_out_used_once_allows_fresh_items_that_reuse_the_same_ids(tmp_path:
     run_study(keyed_study("v1", rows("first"), 0.05), tmp_path / "v1")
     assert run_study(keyed_study("v2", rows("second"), 0.2), tmp_path / "v2").verdict is not Verdict.INADMISSIBLE
     assert run_study(keyed_study("v3", rows("first")[::-1], 0.2), tmp_path / "v3").verdict is Verdict.INADMISSIBLE
+
+
+def _counting(calls: list[int]):
+    def evaluator(candidate: float, context: RunContext) -> dict[str, float]:
+        calls.append(1)
+        return _honest(candidate, context)
+
+    return evaluator
+
+
+def test_a_campaign_refuses_a_looser_alpha_in_another_directory(tmp_path: Path) -> None:
+    first = _study(_honest, name="v1")
+    assert run_study(first, campaign=tmp_path).verdict is Verdict.INCONCLUSIVE
+
+    looser = replace(first, claim=replace(first.claim, alpha=0.2))
+    refused = run_study(looser, campaign=tmp_path)
+    assert refused.verdict is Verdict.INADMISSIBLE
+    assert "already opened these held-out items" in refused.reason
+    named = run_study(looser, tmp_path / "my-own-name")
+    assert named.verdict is Verdict.INADMISSIBLE
+    assert run_study(first, tmp_path / "copy-of-v1").verdict is Verdict.INADMISSIBLE
+    assert open_confirm_split(looser, tmp_path / "by-hand").verdict is Verdict.INADMISSIBLE
+
+
+def test_a_campaign_gives_one_held_out_look_to_studies_shopped_across_directories(tmp_path: Path) -> None:
+    calls: list[int] = []
+    tries = [
+        replace(_study(_counting(calls), name=f"variant-{index}"), hypothesis=f"Variant {index}.") for index in range(3)
+    ]
+    assert run_study(tries[0], campaign=tmp_path).verdict is Verdict.INCONCLUSIVE
+    one_study = len(calls)
+    for study in (*tries[1:], tries[2]):
+        refused = run_study(study, campaign=tmp_path)
+        assert refused.verdict is Verdict.INADMISSIBLE
+        assert "already opened these held-out items" in refused.reason
+    assert len(calls) == one_study
+    record = Ledger.open(tmp_path / "campaign.jsonl")
+    assert [len(record.events(event)) for event in ("study", "opening", "refused")] == [3, 1, 2]
+
+
+@pytest.mark.parametrize("damage", ["cut", "delete"])
+def test_a_campaign_refuses_a_ledger_cut_back_before_its_held_out_opening(tmp_path: Path, damage: str) -> None:
+    study = _study(_honest)
+    ledger_file = run_study(study, campaign=tmp_path).ledger_path
+    lines = ledger_file.read_text(encoding="utf-8").splitlines(keepends=True)
+    opening = next(index for index, line in enumerate(lines) if '"sealed_open"' in line)
+    ledger_file.write_text("".join(lines[:opening]) if damage == "cut" else "", encoding="utf-8")
+    Ledger.open(ledger_file).verify()
+
+    refused = run_study(study, campaign=tmp_path)
+    assert refused.verdict is Verdict.INADMISSIBLE
+    assert "no longer holds the held-out opening" in refused.reason
+    assert Ledger.open(ledger_file).sealed_open_count() == 0
+
+
+def test_a_campaign_resumes_and_reruns_the_same_spec_with_one_opening(tmp_path: Path) -> None:
+    clean = run_study(_study(_honest), tmp_path / "clean")
+    study = _study(_honest)
+    append = Ledger.append
+
+    def stop_after_opening(self: Ledger, event: str, payload: dict | None = None) -> dict:
+        record = append(self, event, payload)
+        if event == "sealed_open":
+            raise KeyboardInterrupt
+        return record
+
+    with patch.object(Ledger, "append", stop_after_opening), pytest.raises(KeyboardInterrupt):
+        run_study(study, campaign=tmp_path / "campaign")
+    resumed = run_study(study, campaign=tmp_path / "campaign")
+    stored = resumed.ledger_path.read_bytes()
+    again = run_study(study, campaign=tmp_path / "campaign")
+    assert (resumed.verdict, resumed.reason) == (again.verdict, again.reason) == (clean.verdict, clean.reason)
+    assert resumed.ledger_path.read_bytes() == stored
+    assert len(Ledger.open(tmp_path / "campaign" / "campaign.jsonl").events("opening")) == 1
+
+
+def test_a_campaign_admits_fresh_held_out_items_that_reuse_the_same_ids(tmp_path: Path) -> None:
+    def rows(text: str) -> tuple[dict[str, str], ...]:
+        return tuple({"id": f"r{index}", "text": f"{text} {index}"} for index in range(120))
+
+    def keyed(candidate: float, context: RunContext) -> dict[str, float]:
+        noise = random.Random(f"{context.seed}-{context.arm.name}-{context.rung.label}").gauss(0.0, 0.02)
+        return {"score": 0.6 + candidate * 0.08 + noise + len(context.split.items) / 1e4}
+
+    def keyed_study(held_out: tuple[dict[str, str], ...]) -> Study:
+        dev = Split("dev", tuple({"id": f"d{index}"} for index in range(120)), "id")
+        return replace(_study(keyed), splits=Splits(dev=dev, held_out=Split("held-out", held_out, "id")))
+
+    assert run_study(keyed_study(rows("first")), campaign=tmp_path).verdict is not Verdict.INADMISSIBLE
+    assert run_study(keyed_study(rows("second")), campaign=tmp_path).verdict is not Verdict.INADMISSIBLE
+    assert run_study(keyed_study(rows("first")[::-1]), campaign=tmp_path).verdict is Verdict.INADMISSIBLE

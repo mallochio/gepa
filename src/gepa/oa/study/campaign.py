@@ -1,0 +1,117 @@
+"""A campaign: every run directory for one question, with one look at each held-out set across all of them.
+
+``run_study(study, campaign="runs/sft")`` runs a study in ``runs/sft/<spec hash>``, so a rerun of the same
+spec lands in its own directory. A run directory under a campaign directory joins that campaign too.
+The campaign keeps ``campaign.jsonl``, a hash-chained record of each study it admitted, each refusal, and
+each held-out opening with the hash of the ``sealed_open`` record in that study's ledger. Before a study
+runs and again before its held-out split opens, the campaign refuses a study whose held-out items another
+run directory already opened, and a ledger that no longer holds an opening the campaign recorded.
+"""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from gepa.oa.study.gates import Verdict
+from gepa.oa.study.ledger import Ledger, LedgerIntegrityError
+from gepa.oa.study.preflight.core import held_out_digest
+from gepa.oa.study.spec import Study
+from gepa.oa.study.verdict import StudyResult, record_verdict
+
+if sys.platform != "win32":
+    import fcntl
+
+CAMPAIGN_FILE = "campaign.jsonl"
+
+
+def _lock(handle: Any) -> None:
+    """Hold an exclusive lock on an open file until it closes, where the platform offers one."""
+    if sys.platform != "win32":
+        fcntl.flock(handle, fcntl.LOCK_EX)
+
+
+class Campaign:
+    """The directory that holds the run directories for one question, and its record."""
+
+    def __init__(self, root: str | Path) -> None:
+        """Bind the campaign to its directory; the record is created on first use."""
+        self.root = Path(root)
+        self.path = self.root / CAMPAIGN_FILE
+
+    @classmethod
+    def around(cls, run_dir: Path) -> Campaign | None:
+        """Return the campaign whose directory holds ``run_dir``, if any."""
+        resolved = run_dir.resolve()
+        for parent in (resolved, *resolved.parents):
+            if (parent / CAMPAIGN_FILE).is_file():
+                return cls(parent)
+        return None
+
+    @classmethod
+    def locate(
+        cls, study: Study, run_dir: str | Path | None, campaign: str | Path | None
+    ) -> tuple[Path, Campaign | None]:
+        """Return the run directory and campaign for ``run_study``: the spec's directory in ``campaign``, or ``run_dir``."""
+        if campaign is not None and run_dir is None:
+            return Path(campaign) / study.spec_hash()[:12], cls(campaign)
+        if run_dir is not None and campaign is None:
+            return Path(run_dir), cls.around(Path(run_dir))
+        raise TypeError("run_study() takes a run directory or campaign=, exactly one of them")
+
+    @contextmanager
+    def _record(self) -> Iterator[Ledger]:
+        """Yield the campaign record, locked against other studies in the same campaign."""
+        self.root.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a", encoding="utf-8") as handle:
+            _lock(handle)
+            yield Ledger.open(self.path)
+
+    def gate(
+        self, study: Study, ledger: Ledger, open_split: Callable[[], StudyResult | None] = lambda: None
+    ) -> StudyResult | None:
+        """Refuse a study the campaign does not admit, else call ``open_split`` and record any opening."""
+        try:
+            with self._record() as record:
+                run = ledger.path.parent.resolve().relative_to(self.root.resolve()).as_posix()
+                digest = held_out_digest(study.splits.held_out)
+                if not any(entry["payload"].get("run") == run for entry in record.events("study")):
+                    record.append("study", {"run": run, "name": study.name, "spec_hash": study.spec_hash()})
+                problem = _problem(record, run, digest, ledger)
+                if problem is not None:
+                    record.append("refused", {"run": run, "reason": problem})
+                    return record_verdict(study, ledger, Verdict.INADMISSIBLE, problem)
+                outcome = open_split()
+                _record_openings(record, run, digest, ledger)
+                return outcome
+        except LedgerIntegrityError as exc:
+            return record_verdict(study, ledger, Verdict.INADMISSIBLE, f"campaign record integrity failure: {exc}")
+
+
+def _problem(record: Ledger, run: str, digest: str, ledger: Ledger) -> str | None:
+    """Return why the campaign refuses this run directory, or ``None``."""
+    held = {entry["hash"] for entry in ledger.entries}
+    for entry in record.events("opening"):
+        opening = entry["payload"]
+        if opening["run"] == run and opening["head"] not in held:
+            return (
+                f"the ledger no longer holds the held-out opening the campaign recorded ({opening['head'][:12]}); "
+                "it was cut back, deleted, or replaced"
+            )
+        if opening["run"] != run and opening["held_out"] == digest:
+            return (
+                f"{opening['run']} already opened these held-out items in this campaign; a held-out set answers "
+                "one question once. Use fresh held-out items"
+            )
+    return None
+
+
+def _record_openings(record: Ledger, run: str, digest: str, ledger: Ledger) -> None:
+    """Record each held-out opening in the ledger that the campaign has not recorded yet."""
+    known = {entry["payload"]["head"] for entry in record.events("opening")}
+    for entry in ledger.events("sealed_open"):
+        if entry["hash"] not in known:
+            record.append("opening", {"run": run, "held_out": digest, "head": entry["hash"]})
