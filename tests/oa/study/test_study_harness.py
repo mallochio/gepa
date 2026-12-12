@@ -149,7 +149,7 @@ def test_the_dry_run_runs_the_preflights_and_skips_the_pilot_when_one_fails(tmp_
 
     assert "    FAILED my: fails (baseline on screen): intentional failure" in str(report)
     assert report.metrics == {}
-    assert "  preflight    3 checks passed for each arm at every rung" in passing
+    assert "  preflight    3 checks passed for each arm at every rung; checks may call the evaluator" in passing
 
 
 def test_the_core_checks_run_beside_the_authors_own(tmp_path: Path, monkeypatch) -> None:

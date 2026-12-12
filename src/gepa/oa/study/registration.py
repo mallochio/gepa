@@ -20,7 +20,13 @@ def open_ledger(path: Path) -> tuple[Ledger | None, StudyResult | None]:
 
 def ensure_registration(study: Study, ledger: Ledger) -> StudyResult | None:
     """Register the spec, or refuse a ledger registered to a different spec without writing to it."""
-    current_hash = study.spec_hash()
+    try:
+        current_hash = study.spec_hash()
+    except ValueError as exc:
+        raise SpecChangedError(
+            f"{ledger.path.parent}: the spec can no longer be hashed ({exc}), so nothing was run or written. "
+            "Restore the value, or use a new run directory for a new spec."
+        ) from exc
     registration = ledger.last("registration")
     if registration is None:
         if ledger.entries:

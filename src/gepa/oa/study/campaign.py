@@ -20,7 +20,7 @@ from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger, LedgerIntegrityError
 from gepa.oa.study.preflight.core import held_out_digest
 from gepa.oa.study.spec import Study
-from gepa.oa.study.verdict import StudyResult, record_verdict
+from gepa.oa.study.verdict import SpecChangedError, StudyResult, record_verdict
 
 if sys.platform != "win32":
     import fcntl
@@ -57,7 +57,13 @@ class Campaign:
     ) -> tuple[Path, Campaign | None]:
         """Return the run directory and campaign for ``run_study``: the spec's directory in ``campaign``, or ``run_dir``."""
         if campaign is not None and run_dir is None:
-            return Path(campaign) / study.spec_hash()[:12], cls(campaign)
+            try:
+                spec_hash = study.spec_hash()
+            except ValueError as exc:
+                raise SpecChangedError(
+                    f"the spec can no longer be hashed ({exc}), so nothing was run or written"
+                ) from exc
+            return Path(campaign) / spec_hash[:12], cls(campaign)
         if run_dir is not None and campaign is None:
             return Path(run_dir), cls.around(Path(run_dir))
         raise TypeError("run_study() takes a run directory or campaign=, exactly one of them")

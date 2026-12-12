@@ -95,21 +95,40 @@ def _inputs(function: Callable[..., Any], label: str) -> Iterator[tuple[str, Any
 
 def pinned_inputs(function: Callable[..., Any], label: str) -> dict[str, str]:
     """Return a digest of every value the check depends on, by name, refusing a value with no stable form."""
-    return {
-        name: hashlib.sha256(json.dumps(_tagged(value, name)).encode()).hexdigest()
-        for name, value in _inputs(function, label)
-    }
+    digests: dict[str, str] = {}
+    for name, value in _inputs(function, label):
+        try:
+            tagged = _tagged(value, name)
+        except RecursionError:
+            raise ValueError(
+                f"{name} contains itself, which Gauntlet cannot hash; pass a plain copy of the data"
+            ) from None
+        digests[name] = hashlib.sha256(json.dumps(tagged).encode()).hexdigest()
+    return digests
 
 
 def checked_arity(function: Callable[..., Any], label: str) -> int:
-    """Return how many of (settings, run) a check takes, refusing anything but a def or a partial of one."""
+    """Return how many of (settings, run) a check takes; refuse anything but a readable, sync def or partial of one.
+
+    A keyword that a partial binds is not an argument the check takes; its value is hashed like a positional one.
+    """
     base = base_function(function)
     if not isinstance(base, FunctionType) or base.__name__ == "<lambda>":
         raise TypeError(
             f"{label} is a {'lambda' if isinstance(base, FunctionType) else type(base).__name__}, not a function "
             "written with def; @check takes a def or functools.partial of one, so write the check as a def"
         )
-    params = list(inspect.signature(function).parameters.values())
+    if inspect.iscoroutinefunction(base):
+        raise TypeError(f"{label} is async def, but a check runs synchronously; write it as def")
+    try:
+        inspect.getsource(base)
+    except OSError:
+        raise TypeError(
+            f"{label} has no source Python can read, so Gauntlet cannot hash its code; define the check in a file, "
+            "not with exec or in an interactive session"
+        ) from None
+    bound = set(function.keywords) if isinstance(function, functools.partial) else set()
+    params = [param for param in inspect.signature(function).parameters.values() if param.name not in bound]
     positional = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
     for param in params:
         if param.kind not in positional or param.default is not inspect.Parameter.empty:

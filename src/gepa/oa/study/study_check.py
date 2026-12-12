@@ -285,9 +285,9 @@ def check_study(study: Study, *, pilot: bool = True) -> StudyCheck:
     lines.extend(_split_lines(study))
     metrics: dict[str, dict[str, float]] = {}
     observed = None
-    preflight, passed = preflight_lines(study)
+    preflight, may_pilot = preflight_lines(study)
     lines.extend(preflight)
-    if pilot and passed:
+    if pilot and may_pilot:
         metrics, observed, pilot_lines = pilot_run(study)
         lines.extend(pilot_lines)
         lines.extend(metric_lines(study, metrics))

@@ -616,8 +616,9 @@ reads `context.split`.
 | `    dev <n>, held-out <m>` | The two split sizes. |
 | `    <label>  uses <x> of <y>  SHORT: split has <y>` | The rung asks for more items than its split has. Fix the rung or the split before running; the check only flags it. |
 | `    warning: <n> held-out items match development items once case and whitespace are ignored, ...` | Likely copies across the splits. The constructor warns too; exact copies are refused. Keep each item in one split. |
-| `  preflight    <n> checks passed for each arm at every rung` | Every preflight check passed for each arm at each rung the run will check, on the development split. |
-| `  preflight    a run would end INADMISSIBLE at these checks; the pilot did not run` | A `Search` treatment is checked as `search-seed` with its seed, at its search rung. A check such as `deterministic_replay` may still have called the evaluator. Followed by one `FAILED <check> (<arm> on <rung>): <detail>` line per failure. Fix them; `run_study` would stop at the same checks. |
+| `  preflight    <n> checks passed for each arm at every rung; checks may call the evaluator, which can spend compute and write files` | Every preflight check passed for each arm at each rung the run will check, on the development split. A check such as `deterministic_replay` calls the evaluator; the dry run does not count those calls. |
+| `  preflight    a run would end INADMISSIBLE at its first failing check; the pilot did not run` | A check the run reaches whatever the earlier rungs do has failed: one on the first rung, or a `Search` treatment's `search-seed` check (its seed, at its search rung), which runs before the ladder. Followed by one `FAILED <check> (<arm> on <rung>): <detail>` line per failure. Fix them. |
+| `  preflight    a check fails on a later rung; a run ends INADMISSIBLE there unless an earlier rung ends the study first` | Only checks on later rungs have failed, so the pilot still runs. Followed by the `FAILED` lines. A run reaches each one only if no earlier rung ends the study first, for example by `KILLED` at the screen. |
 | `  pilot  <n> paired seeds <a>-<b> on <rung>; observed paired SD <s>` | The pilot ran. The SD is the sample SD of the paired differences across the pilot seeds. Compare it with `expected_seed_sd`. |
 | `  pilot seeds  warning: each arm scored the same at seeds <a>-<b>, ...` | A hint that the evaluator ignores `context.seed`; an evaluator that uses the seed coarsely can trigger it by chance. Pass it to training and sampling. A deterministic evaluator is fine, but its seed-only interval has no noise in it, so set `Claim(covers="seeds_and_items")`. The run summary's `Seed warning` is a separate test: it fires when each arm scored the same at every seed of the last rung run. |
 | `  pilot split  warning: the baseline scored the second half of dev the same as all of it, ...` | A hint that the evaluator reads data other than `context.split`, so the confirm rung would score the wrong items. Read them from `context.split.items`. Two halves with the same mean score also trigger it by chance. |
@@ -632,8 +633,10 @@ reads `context.split`.
 | `  reachable    CONFIRMED, REFUTED, INCONCLUSIVE, KILLED, UNPROMISING, UNAFFORDABLE, INADMISSIBLE` | The verdicts a study can return. |
 
 `study.check(pilot=False)` skips the pilot and is appropriate for an expensive evaluator. It still
-prints everything else. The check runs every preflight check once per arm at the first rung, as the
-run will, and skips the pilot when one fails. It does not write the ledger or reserve the held-out split.
+prints everything else. The check runs every preflight check once per arm at each rung the run will
+check, and skips the pilot when a check fails on the first rung, where the run would stop before any
+later rung. A check can call the evaluator, and the dry run does not count those calls. It does not
+write the ledger or reserve the held-out split.
 
 ## Preflight checks
 
@@ -661,22 +664,42 @@ a check becomes a failure with the exception's type and message. `@check` return
 `PreflightCheck`, which goes in `checks=`.
 
 **A check's own code and the plain values it names directly are part of the spec.** `@check` takes a
-function written with `def`, or a `functools.partial` of one; a lambda, a bound method, or a
-callable object is refused. Each time the hash is taken, at build, registration, every resume,
-before the held-out split opens, and at the verdict, Gauntlet reads the function's source, every
-global or closed-over name its body loads, and every argument `partial` binds. Code counts by its
-source or name. Numbers, strings, bytes, `None`, and lists, tuples, dicts, or sets of them count by
-value, type, and dict order, so `{0: 1}` and `{"0": 1}` differ. An object with a
-`spec_fingerprint()` method counts by what that returns, and a `HookAdapter` by its hooks' source.
-Any other directly named value is refused with an error that names it. A value that changes after
-the Study is built is refused on resume with `SpecChangedError`; one that changes or becomes
-unhashable during a run ends it `INADMISSIBLE` before the held-out split opens. A parameter with a
+function written with `def`, or a `functools.partial` of one. A lambda, a bound method, a callable
+object, or an `async def` is refused, and so is a function whose source Python cannot read, such as
+one made with `exec`; define the check in a file. Each time the hash is taken, at build,
+registration, every resume, before the held-out split opens, and at the verdict, Gauntlet reads the
+function's source, every global or closed-over name its body loads, and every argument `partial`
+binds, keyword arguments included. Code counts by its source or name. Numbers, strings, bytes,
+`None`, and lists, tuples, dicts, or sets of them count by value, type, and dict order, so `{0: 1}`
+and `{"0": 1}` differ. An object with a `spec_fingerprint()` method counts by what that returns, and
+a `HookAdapter` by its hooks' source. Any other directly named value is refused with an error that
+names it. A value that changes after the Study is built is refused on resume with `SpecChangedError`,
+and so is one that can no longer be hashed, such as an `object()` or a list that contains itself.
+During a run, either one ends it `INADMISSIBLE` before the held-out split opens. A parameter with a
 default is refused, because Gauntlet would pass the arm's settings into it.
 
-**Not tracked:** what a check reads through an object's attributes (`config.limit`), environment
-variables, a helper function's state or mutable defaults, and hooks a factory builds inside a
-`HookAdapter`. Write checks as plain functions of their inputs, and put anything else in a file
-listed under `harness=`.
+**Not tracked:** what a check reads through an attribute of a class or module, such as `Config.limit`,
+environment variables, a helper function's state or mutable defaults, and hooks a factory builds
+inside a `HookAdapter`. An instance such as `config = Config()` is refused when the Study is built,
+because Gauntlet cannot hash an arbitrary object. Write checks as plain functions of their inputs,
+and put anything else in a file listed under `harness=`. The two checks below show the boundary:
+
+```python
+from gepa.oa.study import CheckResult, check
+
+LIMIT = 1
+
+class Config:
+    limit = 1
+
+@check("my: limit is positive")
+def tracked(settings):  # tracked: names the plain value LIMIT
+    return CheckResult(LIMIT > 0, f"LIMIT {LIMIT}")
+
+@check("my: config limit is positive")
+def untracked(settings):  # not tracked: changing Config.limit at run time moves nothing
+    return CheckResult(Config.limit > 0, f"limit {Config.limit}")
+```
 
 The older form still works: a `PreflightCheck(name, fn)` whose `fn` takes `(candidate, context)`.
 
@@ -716,9 +739,11 @@ those under `harness=`, such as `harness=["data/train.jsonl", "configs/run.yaml"
 each hash in the commit, for a study registered before it runs: `harness={"data/train.jsonl":
 "dd110b38..."}`. Write listed paths relative to where you run the study, so the spec hash is the
 same in every clone; an absolute path is refused, and so is a listed file named like an imported
-module. Modules are named by import name, so `python -m pkg.study` and `python pkg/study.py` give
-the same hash when the package root is on `sys.path`; run studies with `-m` to be sure. A file-hash check runs again whenever
-a run resumes, and hashes what a listed symlink points to at that moment.
+module. Modules are named by import name. `python -m pkg.study` always gets that name, but
+`python pkg/study.py` takes the name from the first `sys.path` entry that contains the file, so a
+parent folder listed before the package root gives a longer name and a different hash. Run studies
+with `-m`. A file-hash check runs again whenever a run resumes, and hashes what a listed symlink
+points to at that moment.
 
 The older form still works: `preflight=(evaluation_harness_unchanged(path, file_sha256(path)), ...)`
 from `gepa.oa.study.preflight.core` hashes one file per check, and the calibration study uses it with

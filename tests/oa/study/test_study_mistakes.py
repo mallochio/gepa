@@ -13,13 +13,16 @@ import pytest
 
 from gepa.oa.study import (
     Arm,
+    CheckResult,
     Claim,
     Ledger,
     RunContext,
+    SpecChangedError,
     Split,
     Splits,
     Study,
     Verdict,
+    check,
     open_confirm_split,
     run_study,
     split_disjointness_check,
@@ -31,7 +34,7 @@ HELD_OUT = tuple(f"h{index}" for index in range(120))
 EFFECT = {"dev": 0.08, "held-out": 0.0}
 
 
-def _study(evaluator, *, dev=DEV, held_out=HELD_OUT, name="mistakes", preflight=()) -> Study:
+def _study(evaluator, *, dev=DEV, held_out=HELD_OUT, name="mistakes", preflight=(), checks=None) -> Study:
     return Study(
         name=name,
         hypothesis="The treatment raises the score.",
@@ -41,6 +44,7 @@ def _study(evaluator, *, dev=DEV, held_out=HELD_OUT, name="mistakes", preflight=
         splits=Splits(dev=Split("dev", dev), held_out=Split("held-out", held_out)),
         claim=Claim(metric="score", smallest_effect=0.05, expected_seed_sd=0.02),
         preflight=preflight,
+        checks=checks,
     )
 
 
@@ -245,3 +249,18 @@ def test_a_campaign_admits_fresh_held_out_items_that_reuse_the_same_ids(tmp_path
     assert run_study(keyed_study(rows("first")), campaign=tmp_path).verdict is not Verdict.INADMISSIBLE
     assert run_study(keyed_study(rows("second")), campaign=tmp_path).verdict is not Verdict.INADMISSIBLE
     assert run_study(keyed_study(rows("first")[::-1]), campaign=tmp_path).verdict is Verdict.INADMISSIBLE
+
+
+def test_a_campaign_refuses_a_spec_that_can_no_longer_be_hashed_and_writes_nothing(tmp_path: Path) -> None:
+    state = [1]
+
+    @check("my: state")
+    def allowed():
+        return CheckResult(state is not None, "")
+
+    study = _study(_honest, checks=(allowed,))
+    state[0] = object()
+
+    with pytest.raises(SpecChangedError, match="can no longer be hashed"):
+        run_study(study, campaign=tmp_path)
+    assert list(tmp_path.iterdir()) == []
