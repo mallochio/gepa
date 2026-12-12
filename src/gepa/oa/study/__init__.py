@@ -45,6 +45,7 @@ from gepa.oa.study.gates import (
 from gepa.oa.study.ladders import confirm, ladder, scale, screen
 from gepa.oa.study.ledger import Ledger, LedgerIntegrityError
 from gepa.oa.study.preflight import CheckResult, PreflightCheck, check, split_disjointness_check
+from gepa.oa.study.registration import register_study
 from gepa.oa.study.runner import StudyResult, run_study
 from gepa.oa.study.sealed import open_confirm_split
 from gepa.oa.study.search import Search
@@ -72,7 +73,7 @@ from gepa.oa.study.study_check import StudyCheck, check_study
 from gepa.oa.study.synthetic import PairedSample, Rung, SyntheticEffect, SyntheticEvaluator, analyze_sample
 from gepa.oa.study.t_test import paired_t_test
 from gepa.oa.study.trend import GrowthPower, TrendFit, TrendPoint, fit_trend, growth_power
-from gepa.oa.study.verdict import SpecChangedError, register_study
+from gepa.oa.study.verdict import SpecChangedError
 
 __all__ = [
     "Arm",

@@ -11,7 +11,19 @@ from unittest.mock import patch
 
 import pytest
 
-from gepa.oa.study import Arm, Claim, Ledger, RunContext, Split, Splits, Study, Verdict, run_study
+from gepa.oa.study import (
+    Arm,
+    Claim,
+    Ledger,
+    RunContext,
+    Split,
+    Splits,
+    Study,
+    Verdict,
+    open_confirm_split,
+    register_study,
+    run_study,
+)
 from gepa.oa.study.campaign import Campaign
 from gepa.oa.study.ledger import LedgerIntegrityError
 
@@ -239,17 +251,22 @@ def test_a_campaign_refuses_a_cut_of_one_held_out_run_under_any_split_name(tmp_p
 
 
 
-@pytest.mark.parametrize("campaign", [False, True])
-def test_a_second_process_on_a_run_directory_is_refused_at_once(tmp_path: Path, campaign: bool) -> None:
+@pytest.mark.parametrize("entry", ["run_study", "run_study_in_campaign", "open_confirm_split", "register_study"])
+def test_a_second_process_on_a_run_directory_is_refused_at_once(tmp_path: Path, entry: str) -> None:
     fcntl = pytest.importorskip("fcntl")
     study = _study(_honest)
-    root = tmp_path / study.spec_hash()[:12] if campaign else tmp_path / "run"
+    root = tmp_path / study.spec_hash()[:12] if entry == "run_study_in_campaign" else tmp_path / "run"
     root.mkdir(parents=True)
-    call = (lambda: run_study(study, campaign=tmp_path)) if campaign else (lambda: run_study(study, root))
+    calls = {
+        "run_study": lambda: run_study(study, root),
+        "run_study_in_campaign": lambda: run_study(study, campaign=tmp_path),
+        "open_confirm_split": lambda: open_confirm_split(study, root),
+        "register_study": lambda: register_study(study, root),
+    }
     with (root / "ledger.jsonl").open("a", encoding="utf-8") as other:
         fcntl.flock(other, fcntl.LOCK_EX)
         with pytest.raises(RuntimeError, match="another process is running this study"):
-            call()
+            calls[entry]()
     assert (root / "ledger.jsonl").read_bytes() == b""
 
 

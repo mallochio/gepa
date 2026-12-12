@@ -67,20 +67,3 @@ def record_verdict(study: Study, ledger: Ledger, verdict: Verdict, reason: str) 
         payload["budget"] = {"total": budget, "spent": spent, "remaining": max(0.0, budget - spent)}
     ledger.append("verdict", payload)
     return result_from_ledger(ledger)
-
-
-def register_study(study: Study, run_dir: str | Path) -> str:
-    """Register a study's spec hash before any run and return that hash."""
-    path = Path(run_dir)
-    path.mkdir(parents=True, exist_ok=True)
-    ledger = Ledger.open(path / "ledger.jsonl")
-    current_hash = study.spec_hash()
-    registration = ledger.last("registration")
-    if registration is None:
-        if ledger.entries:
-            raise ValueError("ledger has events but no registration; use a fresh run directory")
-        ledger.append("registration", {"spec_hash": current_hash, "name": study.name})
-        return current_hash
-    if registration["payload"].get("spec_hash") != current_hash:
-        raise SpecChangedError("spec hash changed after registration; start a new study or run directory")
-    return current_hash
