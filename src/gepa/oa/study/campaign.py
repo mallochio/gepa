@@ -10,16 +10,17 @@ run directory already opened, and a ledger that no longer holds an opening the c
 
 from __future__ import annotations
 
+import hashlib
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from gepa.oa.study.fingerprint import canonical_json
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger, LedgerIntegrityError
-from gepa.oa.study.preflight.core import held_out_digest
-from gepa.oa.study.spec import Study
+from gepa.oa.study.spec import Split, Study
 from gepa.oa.study.verdict import SpecChangedError, StudyResult, record_verdict
 
 if sys.platform != "win32":
@@ -32,6 +33,12 @@ def _lock(handle: Any) -> None:
     """Hold an exclusive lock on an open file until it closes, where the platform offers one."""
     if sys.platform != "win32":
         fcntl.flock(handle, fcntl.LOCK_EX)
+
+
+def _content_digest(split: Split) -> str:
+    """Return a SHA-256 digest of a split's items by their content alone: no split key, name, or order."""
+    entries = sorted(canonical_json(item) for item in split.items)
+    return hashlib.sha256("\n".join(entries).encode()).hexdigest()
 
 
 class Campaign:
@@ -83,7 +90,7 @@ class Campaign:
         try:
             with self._record() as record:
                 run = ledger.path.parent.resolve().relative_to(self.root.resolve()).as_posix()
-                digest = held_out_digest(study.splits.held_out)
+                digest = _content_digest(study.splits.held_out)
                 if not any(entry["payload"].get("run") == run for entry in record.events("study")):
                     record.append("study", {"run": run, "name": study.name, "spec_hash": study.spec_hash()})
                 problem = _problem(record, run, digest, ledger)

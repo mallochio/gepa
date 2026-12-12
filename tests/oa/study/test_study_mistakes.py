@@ -264,3 +264,26 @@ def test_a_campaign_refuses_a_spec_that_can_no_longer_be_hashed_and_writes_nothi
     with pytest.raises(SpecChangedError, match="can no longer be hashed"):
         run_study(study, campaign=tmp_path)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_campaign_matches_held_out_items_by_content_not_by_cluster_key(tmp_path: Path) -> None:
+    def rows() -> tuple[dict[str, str], ...]:
+        return tuple({"id": f"r{index}", "text": f"held {index}"} for index in range(120, 240))
+
+    def keyed(candidate: float, context: RunContext) -> dict[str, float]:
+        noise = random.Random(f"{context.seed}-{context.arm.name}-{context.rung.label}").gauss(0.0, 0.02)
+        return {"score": 0.6 + candidate * 0.08 + noise + len(context.split.items) / 1e4}
+
+    dev = Split("dev", tuple({"id": f"d{index}"} for index in range(120)), "id")
+    first = replace(_study(keyed), name="v1", splits=Splits(dev=dev, held_out=Split("held-out", rows())))
+    second = replace(
+        first,
+        name="v2",
+        claim=replace(first.claim, alpha=0.2),
+        splits=Splits(dev=dev, held_out=Split("held-out", rows(), "id")),
+    )
+    assert run_study(first, campaign=tmp_path).verdict is not Verdict.INADMISSIBLE
+    assert Ledger.open(tmp_path / first.spec_hash()[:12] / "ledger.jsonl").sealed_open_count() == 1
+    refused = run_study(second, campaign=tmp_path)
+    assert refused.verdict is Verdict.INADMISSIBLE
+    assert "already opened these held-out items" in refused.reason
