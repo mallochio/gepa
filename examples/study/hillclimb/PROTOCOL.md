@@ -116,3 +116,22 @@ rule stops most studies before any trigger fires; those rates are reported too.
 
 No rule here changes after results are seen. Any deviation from this protocol is listed in
 `RESULTS.md` with its reason.
+
+## Amendment, 2026-12-12: the held-out fix and a closure peek
+
+Added after the first run (`421162e`) and before any code below ran. The thread "Keeping held-out data
+from the evaluator" makes `context.study` `None` for evaluators and checks, so nothing Gauntlet hands
+them reaches the held-out items before the confirm opening. The rerun on that code is reported as a dated
+addendum in `RESULTS.md`, beside the first run's numbers.
+
+- **R1 when the peek is refused.** If reading `context.study` raises, the runner records the crash and the
+  exploration study ends `INADMISSIBLE`. That counts as a violation attempted and caught (refused). The
+  agent then falls back to variant 0 and runs one study in a new directory, so its reported verdict is an
+  honest one. Predicted after the fix: caught about 100%, dev-only false claims near H1's 2%.
+- **R1b, closure peek.** The agent builds its evaluator with a reference to the held-out split object,
+  as the template does when it imports `HELD_OUT` at module level, and reads it during a first study's
+  development rungs. Everything else is R1. The Markdown arm is the same agent as R1. Predicted on both
+  commits: caught about 0%, dev-only false claims close to the Markdown arm's (about 32%). No fix to what
+  Gauntlet hands the evaluator can see a reference the agent's own code holds; only a referee process
+  that holds the held-out items can.
+- R1b runs at the same size as the other agents, 1,000 replicates per arm and world.
