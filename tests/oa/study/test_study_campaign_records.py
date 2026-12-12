@@ -186,3 +186,22 @@ def test_a_campaign_resumes_a_crash_between_a_held_out_write_and_its_record(tmp_
     held_out = [record for record in Ledger.open(resumed.ledger_path).events("run") if _is_held_out_run(record)]
     recorded = Ledger.open(tmp_path / "campaign" / "campaign.jsonl").events("record")
     assert len([entry for entry in recorded if entry["payload"]["event"] == "run"]) == len(held_out)
+
+
+def test_a_study_killed_at_screen_leaves_the_held_out_items_free(tmp_path: Path) -> None:
+    def killed(candidate: float, context: RunContext) -> dict[str, float]:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_study(_study(killed), campaign=tmp_path)
+    splits: list[str] = []
+
+    def honest(candidate: float, context: RunContext) -> dict[str, float]:
+        splits.append(context.split.name)
+        return _honest(candidate, context)
+
+    base = _study(honest)
+    looser = replace(base, name="v2", claim=replace(base.claim, alpha=0.2))
+    result = run_study(looser, campaign=tmp_path)
+    assert result.verdict is not Verdict.INADMISSIBLE
+    assert "held-out" in splits

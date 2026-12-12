@@ -127,9 +127,9 @@ class Campaign:
                 campaign.append("record", {"run": run, "event": record["event"], "head": record["hash"]})
 
     def gate(
-        self, study: Study, ledger: Ledger, open_split: Callable[[], StudyResult | None] = lambda: None
+        self, study: Study, ledger: Ledger, open_split: Callable[[], StudyResult | None] | None = None
     ) -> StudyResult | None:
-        """Refuse a study the campaign does not admit, else call ``open_split`` and record any opening."""
+        """Refuse a study the campaign does not admit; with ``open_split``, claim the held-out items, then call it."""
         with self._record() as record:
             run = ledger.path.parent.resolve().relative_to(self.root.resolve()).as_posix()
             digest = _content_digest(study.splits.held_out)
@@ -141,6 +141,9 @@ class Campaign:
                 record.append("refused", {"run": run, "reason": problem})
                 return record_verdict(study, ledger, Verdict.INADMISSIBLE, problem)
             _record_writes(record, run, ledger)
+            if open_split is None:
+                _record_openings(record, run, digest, ledger)
+                return None
             if ledger.sealed_open_count() == 0 and not any(
                 entry["payload"]["run"] == run for entry in record.events("opening_started")
             ):
