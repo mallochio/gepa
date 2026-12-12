@@ -171,12 +171,12 @@ def test_a_campaign_resumes_a_crash_between_a_held_out_write_and_its_record(tmp_
     note = Campaign._note_write
     writes: list[int] = []
 
-    def crash_before_the_third_record(self: Campaign, run: str, record: dict) -> None:
+    def crash_before_the_third_record(self: Campaign, run: str, spec: Study, record: dict) -> None:
         if _is_held_out_run(record):
             writes.append(1)
             if len(writes) == 3:
                 raise KeyboardInterrupt
-        note(self, run, record)
+        note(self, run, spec, record)
 
     with patch.object(Campaign, "_note_write", crash_before_the_third_record), pytest.raises(KeyboardInterrupt):
         run_study(study, campaign=tmp_path / "campaign")
@@ -205,3 +205,34 @@ def test_a_study_killed_at_screen_leaves_the_held_out_items_free(tmp_path: Path)
     result = run_study(looser, campaign=tmp_path)
     assert result.verdict is not Verdict.INADMISSIBLE
     assert "held-out" in splits
+
+
+@pytest.mark.parametrize("name", ["held-out", "test"])
+def test_a_campaign_refuses_a_cut_of_one_held_out_run_under_any_split_name(tmp_path: Path, name: str) -> None:
+    calls: list[int] = []
+
+    def evaluator(candidate: float, context: RunContext) -> dict[str, float]:
+        calls.append(1)
+        noise = random.Random(f"{context.seed}-{context.arm.name}-{context.rung.label}").gauss(0.0, 0.02)
+        return {"score": 0.6 + noise + (candidate * 0.08 if context.split.name == "dev" else 0.0)}
+
+    study = replace(_study(evaluator), splits=Splits(dev=Split("dev", DEV), held_out=Split(name, HELD_OUT)))
+    append = Ledger.append
+
+    def stop_after_one_held_out_run(self: Ledger, event: str, payload: dict | None = None) -> dict:
+        record = append(self, event, payload)
+        if event == "run" and payload is not None and payload.get("split") == name:
+            raise KeyboardInterrupt
+        return record
+
+    with patch.object(Ledger, "append", stop_after_one_held_out_run), pytest.raises(KeyboardInterrupt):
+        run_study(study, campaign=tmp_path)
+    ledger_file = tmp_path / study.spec_hash()[:12] / "ledger.jsonl"
+    lines = ledger_file.read_text(encoding="utf-8").splitlines(keepends=True)
+    ledger_file.write_text("".join(lines[:-1]), encoding="utf-8")
+    calls.clear()
+
+    refused = run_study(study, campaign=tmp_path)
+    assert refused.verdict is Verdict.INADMISSIBLE
+    assert "no longer holds" in refused.reason
+    assert calls == []
