@@ -162,6 +162,11 @@ def test_named_rungs_keep_the_ladder_rules() -> None:
         ladder(screen(1), Rung("confirm", 2, 8, 2, 2, "confirm"), seeds=2, items=8)
     with pytest.raises(TypeError, match="seed_cap is written out as Ladder"):
         ladder(Rung("screen", 1, 8, 2, 1, "screen"), confirm(2), seeds=2, items=8)
+    with pytest.raises(ValueError, match="divisible by seeds") as error:
+        ladder(screen(1.0), scale(2.0), confirm(4.0), seeds=7, items=120)
+    assert "seed_cap" not in str(error.value)
+    assert "change seeds to 6, which divides 120" in str(error.value)
+    assert "items to 126, a multiple of 7" in str(error.value)
 
 
 def test_unsupported_confirm_test_is_rejected() -> None:

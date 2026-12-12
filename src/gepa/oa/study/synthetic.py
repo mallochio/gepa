@@ -82,9 +82,7 @@ class Rung:
                 f"seed_cap ({cap}) cannot exceed examples ({self.examples}); add examples or lower the cap"
             )
         if self.examples % cap != 0:
-            raise ValueError(
-                f"examples ({self.examples}) must be divisible by the seed cap ({cap}); add examples or lower seed_cap"
-            )
+            raise ValueError(self._indivisible_message(cap))
         if self.cost < 0:
             raise ValueError(f"cost must be non-negative, got {self.cost}")
 
@@ -97,6 +95,22 @@ class Rung:
     def full_cost(self) -> float:
         """Return the cost of running the rung up to its seed cap."""
         return self.cost * self.cap / self.seeds
+
+    def _indivisible_message(self, cap: int) -> str:
+        """Return how to fix items that do not divide by the seed count, or by an explicit seed cap."""
+        if self.seed_cap is not None:
+            return (
+                f"examples ({self.examples}) must be divisible by the seed cap ({cap}); add examples or lower seed_cap"
+            )
+        nearest = min(
+            (count for count in range(2, self.examples + 1) if self.examples % count == 0),
+            key=lambda count: (abs(count - self.seeds), count),
+        )
+        padded = -(-self.examples // self.seeds) * self.seeds
+        return (
+            f"items ({self.examples}) must be divisible by seeds ({self.seeds}); change seeds to {nearest}, "
+            f"which divides {self.examples}, or items to {padded}, a multiple of {self.seeds}"
+        )
 
 
 @dataclass(frozen=True)
