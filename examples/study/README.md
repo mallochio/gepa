@@ -155,10 +155,19 @@ uv run python -m examples.study.template --seeds 12 --campaign runs/sft
 ```
 
 ```text
+Gauntlet study: sft-answer-only-loss
+Claim: After 400 fine-tuning steps, loss on answer characters only gives lower held-out answer loss than loss on every character, for a tiny character model learning two-digit addition.
+Why this study: Prompt characters are copied input, so spending loss on them may slow learning the answer.
+Population: a tiny character model learning two-digit addition
 Arms: all-characters (loss on every character); answer-only (loss on answer characters only)
+Metric: loss (lower is better); smallest effect 0.05; alpha 0.05; power 0.8
+Measured at each rung:
   screen: all-characters 0.9711 -> answer-only 0.8808; effect +0.0903 (95% CI +0.0775 to +0.1032); promote
   scale: all-characters 0.8381 -> answer-only 0.8009; effect +0.0372 (95% CI +0.0256 to +0.0488); promote
   confirm: all-characters 0.9891 -> answer-only 1.0664; effect -0.0773 (95% CI -0.0880 to -0.0666); refute
+What the intervals cover: seed-to-seed variation on the evaluation items that were run. They do not cover how the result would change with a different sample of items.
+  confirm, also counting the choice of its 120 items: effect -0.0773 (95% CI -0.1294 to -0.0252); the baseline's mean score on these items is 0.9891; the verdict uses the seed-only interval above
+Skew: the per-seed differences look roughly symmetric (skew -0.09 against a limit of 0.72; around the medians -0.61 against 2.02; 36 seed pairs).
 Verdict: REFUTED
 Why: confirm upper bound is below zero
 ```
@@ -167,15 +176,15 @@ Answer-only loss was better on the development split at 100 and 200 steps and wo
 split at 400. A comparison at 100 steps alone would have reported the opposite. The confirm rung
 changes both the compute and the split, so this verdict does not say which caused the reversal.
 
-**A campaign holds every try at one question.** `run_study(study, campaign="runs/sft")` runs each
+**A campaign holds every try at one question.** One campaign is one research question and the held-out items that answer it; start a new one for a new question or for new held-out items. `run_study(study, campaign="runs/sft")` runs each
 spec in its own directory, named by the first 12 characters of its spec hash, and records each study
 and each held-out opening in `runs/sft/campaign.jsonl`. Rerunning the same command prints the stored
 verdict and runs nothing, and an interrupted run resumes where it stopped. A changed spec, even only
 `--seeds 10`, gets a new directory but ends `INADMISSIBLE` before it runs anything, because this
 held-out split already answered the question; a study with fresh held-out items runs. A ledger cut
-back to before its held-out opening is refused the same way. Without `campaign=`, `run_study(study,
-run_dir)` works as before: one directory holds one study and refuses a changed spec, but nothing sees
-other directories.
+back to before its held-out opening is refused the same way. A run directory inside a campaign joins it
+even without `campaign=`. Outside every campaign, `run_study(study, run_dir)` works as before: one
+directory holds one study and refuses a changed spec, and no other directory is checked.
 
 ## Read the verdict
 
@@ -187,12 +196,14 @@ come from the ledger.
 that, a new study of this claim needs new held-out data, even if this one ended `KILLED` or
 `INADMISSIBLE`. On a verified ledger, `open_confirm_split` raises an error and writes nothing after a
 verdict or a terminal gate. The summary can miss a recorded opening if the evaluator crashed on the
-held-out split, so after a failed or interrupted run count the campaign's openings:
+held-out split, so after a failed or interrupted run count that study's own openings:
 
 ```python
 from gepa.oa.study import Ledger
+from examples.study.template import build_study
 
-print(len(Ledger.open("runs/sft/campaign.jsonl").events("opening")))
+study = build_study(seeds=12)
+print(Ledger.open(f"runs/sft/{study.spec_hash()[:12]}/ledger.jsonl").sealed_open_count())
 ```
 
 | Verdict | Meaning | What to do next |
@@ -306,8 +317,13 @@ SST-2 study on a local model.
   seed, and the constructor flags items that differ only in case or whitespace. Paraphrased copies,
   a split ignored only at confirm, and a held-out split reused outside a campaign, in a second
   campaign, or after editing it, get through.
-- **A campaign is a directory.** Deleting it, or starting a new one, erases what it saw. Only a
-  process that holds the record out of your code's reach could stop that.
+- **A campaign is a directory you control.** It does not protect against a second campaign folder, a run
+  outside every campaign, never passing `campaign=`, deleting or cutting the end of `campaign.jsonl` (or
+  editing its last line and recomputing that hash), a held-out set with one item changed (it counts as
+  fresh), cutting a ledger after its held-out opening (keep `sealed_open`, delete the held-out runs and
+  the verdict, and the held-out split runs again), or rerunning a finished study, which returns its
+  stored verdict without reading the record. Only a process that holds the record and the held-out items
+  out of your code's reach could stop these.
 - **This is an input boundary, not a sandbox.** Gauntlet withholds held-out items from evaluator inputs before confirm. Code in the same process can still find them in files, module globals, or Python frames and objects.
 - **It runs your code in your process.** There is no scheduler, GPU provisioning, or retry. A long
   study is a series of runs on the same directory.
