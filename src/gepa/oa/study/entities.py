@@ -14,10 +14,11 @@ from gepa.oa.study.synthetic import Rung
 
 @dataclass(frozen=True)
 class Arm:
-    """One fixed side of the comparison."""
+    """One fixed side of the comparison, and what it changes in words."""
 
     name: str
     candidate: Any
+    change: str = ""
 
     def __post_init__(self) -> None:
         """Reject an unnamed arm."""
@@ -25,8 +26,9 @@ class Arm:
             raise ValueError("arm name must not be empty")
 
     def payload(self) -> dict[str, Any]:
-        """Return the arm name and stable candidate payload."""
-        return {"name": self.name, "candidate": stable_value(self.candidate)}
+        """Return the arm name and stable candidate payload, with its change only when it states one."""
+        payload = {"name": self.name, "candidate": stable_value(self.candidate)}
+        return {**payload, "change": self.change} if self.change else payload
 
 
 @dataclass(frozen=True)

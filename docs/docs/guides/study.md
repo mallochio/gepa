@@ -36,7 +36,7 @@ study = Study(
 print(study.check(pilot=False))
 ```
 
-`Study` has nine fields.
+`Study` has eleven fields. A Study that leaves `why` and `population` empty, and arms without `change`, has the same spec hash as before these fields existed, so older ledgers still resume.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -49,6 +49,8 @@ print(study.check(pilot=False))
 | `claim` | `Claim` | `Claim()` | The metric, effect size, error rate, power, noise prior, and guards. |
 | `ladder` | `Ladder` | `Ladder()` | The rungs, their compute scales and costs, the seed range, and the budget. |
 | `preflight` | tuple of `PreflightCheck` | `()` | Checks that run before each rung. When empty, the split-disjointness check is added automatically. |
+| `why` | `str` | `""` | Why the study exists, in your words. Printed by `study.check()` and in the summary, and hashed when set. |
+| `population` | `str` | `""` | What the result speaks for, such as "a tiny character model learning addition". Printed and hashed like `why`. |
 
 Construction runs every static plan check. It rejects a claim that cannot reach its power target
 with the confirm rung's seed count, a budget that cannot reach the confirm rung, overlapping
@@ -57,12 +59,13 @@ malformed rungs. The message names the fix.
 
 ## `Arm`
 
-An arm is a name and a candidate value.
+An arm is a name, a candidate value, and optionally what it changes in words.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `name` | `str` | required | The arm's name in the ledger, summary, and gate records. |
 | `candidate` | `Any` | required | Whatever your evaluator expects. A dict of hyperparameters, a code string, a model object, or a path. The spec's canonical encoder serializes it, with `repr` as the fallback for unknown objects. |
+| `change` | `str` | `""` | What this arm does, in words, such as `"loss on answer characters only"`. Printed by `study.check()` and in the summary, so a reader need not open the training code; hashed when set. |
 
 The candidate is passed to the evaluator as `context.candidate`. The same candidate is used at every
 rung and seed. Gauntlet does not mutate it.

@@ -111,12 +111,23 @@ def _coverage_lines(study: Study, ledger: Ledger) -> list[str]:
     return lines + _seed_lines(study, ledger, rungs[-1]) + _item_lines(study, ledger, rungs[-1])
 
 
+def _purpose_lines(study: Study) -> list[str]:
+    """Return why the study exists, the population it speaks for, and what each arm changes, when stated."""
+    stated = (("Why this study", study.why), ("Population", study.population))
+    lines = [f"{label}: {text}" for label, text in stated if text]
+    arms = [(arm.name, getattr(arm, "change", "")) for arm in (study.baseline, study.treatment)]
+    if any(change for _, change in arms):
+        lines.append("Arms: " + "; ".join(f"{name} ({change or 'no change stated'})" for name, change in arms))
+    return lines
+
+
 def format_summary(study: Study, ledger: Ledger, verdict: Verdict, reason: str) -> str:
     """Return the short human summary stored with a verdict."""
     direction = "lower" if study.claim.direction == "lower" else "higher"
     lines = [
         f"Gauntlet study: {study.name}",
         f"Claim: {study.hypothesis}",
+        *_purpose_lines(study),
         (
             f"Metric: {study.claim.metric} ({direction} is better); smallest effect {study.claim.smallest_effect:g}; "
             f"alpha {study.claim.alpha:g}; power {study.claim.target_power:g}"
