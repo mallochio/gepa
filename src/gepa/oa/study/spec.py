@@ -32,6 +32,7 @@ from gepa.oa.study.fingerprint import callable_fingerprint, canonical_json, stab
 from gepa.oa.study.harness import harness_checks
 from gepa.oa.study.preflight import PreflightCheck, split_disjointness_check
 from gepa.oa.study.preflight._types import _PlainCheck
+from gepa.oa.study.preflight.inputs import base_function
 from gepa.oa.study.search import Search
 from gepa.oa.study.study_check import check_study
 from gepa.oa.study.synthetic import Rung
@@ -65,7 +66,7 @@ def _compose(study: Study) -> tuple[PreflightCheck, ...]:
     if study.preflight and not isinstance(study.preflight, _Composed):
         raise ValueError("pass checks= and harness=, or preflight=, not both; checks= already adds the core checks")
     own = tuple(study.checks or ())
-    roots = [study.evaluator, *(getattr(check.check, "_check", check.check) for check in own)]
+    roots = [study.evaluator, *(base_function(getattr(check.check, "_check", check.check)) for check in own)]
     return _Composed((split_disjointness_check(), *harness_checks(roots, study.harness), *own))
 
 

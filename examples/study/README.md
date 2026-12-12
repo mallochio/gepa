@@ -96,6 +96,24 @@ def build_study(seeds: int = 6) -> Study:
   directly are part of the spec; what it reads through an object, the environment, or another
   function's state is not, so write checks as plain functions of their inputs and put anything else,
   such as data, in a file listed under `harness=["data/train.jsonl"]`. Run with `-m`. Old form works.
+  The two checks below show the boundary: the first is tracked, the second is not.
+
+```python
+from gepa.oa.study import CheckResult, check
+
+LIMIT = 1
+
+class Config:
+    limit = 1
+
+@check("my: limit is positive")
+def tracked(settings):  # tracked: names the plain value LIMIT
+    return CheckResult(LIMIT > 0, f"LIMIT {LIMIT}")
+
+@check("my: config limit is positive")
+def untracked(settings):  # not tracked: changing Config.limit at run time moves nothing
+    return CheckResult(Config.limit > 0, f"limit {Config.limit}")
+```
 
 ### Run the dry run and act on it
 
@@ -104,15 +122,16 @@ uv run python -m examples.study.template --check
 ```
 
 `study.check()` writes no ledger. It prints the claim, the plan, and simulated power, runs your
-preflight checks, and, if they pass, a pilot: five training runs at the first rung on seeds the
-study will not use. `study.check(pilot=False)` skips the pilot. Read:
+preflight checks, and, if the first rung's checks pass, a pilot: five training runs at the first rung
+on seeds the study will not use. `study.check(pilot=False)` skips the pilot. Checks can call the
+evaluator, so a check such as `deterministic_replay` can train even with the pilot off. Read:
 
 ```text
   claim        After 400 fine-tuning steps, loss on answer characters only gives lower held-out answer loss than loss on every character, for a tiny character model learning two-digit addition.
   metric       loss, lower is better; smallest effect 0.05
     whole ladder at 6 seeds: about 25% power (600 simulated studies); needs 11 seeds for 80%
     this ladder is a screen: 6 seeds explore cheaply, but a confirmatory claim needs 11 seeds per rung
-  preflight    5 checks passed for each arm at every rung
+  preflight    5 checks passed for each arm at every rung; checks may call the evaluator, which can spend compute and write files
   pilot        2 paired seeds 6-7 on screen; observed paired SD 0.04151
     all-characters: loss=0.9756 (required metrics present)
     answer-only: loss=0.8538 (required metrics present)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import importlib
 import inspect
 import random
 from dataclasses import replace
@@ -156,7 +157,7 @@ def test_the_dry_run_states_the_claim_and_checks_the_search_seed() -> None:
         "  metric       score, higher is better; smallest effect 0.05",
     ]
     assert "    FAILED my: seed is valid (search-seed on search-screen): seed is invalid" in lines
-    assert "  preflight    a run would end INADMISSIBLE at these checks; the pilot did not run" in lines
+    assert "  preflight    a run would end INADMISSIBLE at its first failing check; the pilot did not run" in lines
 
 
 class _Holder:
@@ -177,16 +178,25 @@ def test_dict_order_enters_the_hash() -> None:
     assert first != _study(_capture({"two": (-1,), "one": (1,)})[0]).spec_hash()
 
 
-def test_a_value_that_becomes_unhashable_mid_run_ends_inadmissible_before_the_split_opens(tmp_path) -> None:
+def _set_object(state) -> None:
+    state[0] = object()
+
+
+def _set_self_referential(state) -> None:
+    state[0] = state
+
+
+@pytest.mark.parametrize("mutate", [_set_object, _set_self_referential])
+def test_a_value_that_becomes_unhashable_mid_run_ends_inadmissible_before_the_split_opens(tmp_path, mutate) -> None:
     state = [1]
 
     @check("my: state")
     def allowed():
-        return CheckResult(state[0] > 0, "")
+        return CheckResult(state[0] is not None, "")
 
     def evaluate(candidate, context):
         if context.rung.role == "screen" and candidate > 0:
-            state[0] = object()
+            mutate(state)
         return _score(candidate, context)
 
     study = replace(_study(allowed), evaluator=evaluate)
@@ -196,6 +206,73 @@ def test_a_value_that_becomes_unhashable_mid_run_ends_inadmissible_before_the_sp
     assert result.verdict is Verdict.INADMISSIBLE
     assert result.reason.startswith("spec can no longer be hashed: check 'my: state' captured 'state'")
     assert ledger.sealed_open_count() == 0
+
+
+@pytest.mark.parametrize("mutate", [_set_object, _set_self_referential])
+def test_a_value_that_becomes_unhashable_before_resume_is_refused_and_writes_nothing(tmp_path, mutate) -> None:
+    state = [1]
+
+    @check("my: state")
+    def allowed():
+        return CheckResult(state[0] is not None, "")
+
+    interrupted = []
+
+    def evaluate(candidate, context):
+        if not interrupted:
+            interrupted.append(context.rung.label)
+            mutate(state)
+            raise KeyboardInterrupt
+        return _score(candidate, context)
+
+    study = replace(_study(allowed), evaluator=evaluate)
+    with pytest.raises(KeyboardInterrupt):
+        run_study(study, tmp_path)
+    before = (tmp_path / "ledger.jsonl").read_bytes()
+
+    with pytest.raises(SpecChangedError, match="can no longer be hashed"):
+        run_study(study, tmp_path)
+    assert (tmp_path / "ledger.jsonl").read_bytes() == before
+
+
+def test_a_check_python_cannot_read_the_source_of_is_refused() -> None:
+    namespace = {"check": check, "CheckResult": CheckResult}
+
+    with pytest.raises(TypeError, match="define the check in a file"):
+        exec("@check('my: exec')\ndef allowed():\n    return CheckResult(True, '')", namespace)
+
+
+def test_an_async_check_is_refused_at_the_decorator() -> None:
+    with pytest.raises(TypeError, match="async def"):
+
+        @check("my: async")
+        async def allowed():
+            return CheckResult(True, "")
+
+
+def test_a_partial_that_binds_a_keyword_hashes_the_value_like_a_positional_one() -> None:
+    positive = _study(check("my: limit")(functools.partial(_over, limit=1))).spec_hash()
+
+    assert positive != _study(check("my: limit")(functools.partial(_over, limit=-1))).spec_hash()
+    with pytest.raises(ValueError, match="partial argument 'limit' is of type object"):
+        _study(check("my: limit")(functools.partial(_over, limit=object())))
+
+
+def test_a_check_built_from_a_partial_hashes_the_project_files_its_function_uses(tmp_path, monkeypatch) -> None:
+    package = f"partial_{tmp_path.name}"
+    (tmp_path / package).mkdir()
+    (tmp_path / package / "__init__.py").write_text("")
+    (tmp_path / package / "limits.py").write_text("def within(limit):\n    return limit > 0\n")
+    (tmp_path / package / "rules.py").write_text(
+        f"from gepa.oa.study import CheckResult\nfrom {package}.limits import within\n\n\n"
+        "def allowed(limit):\n    return CheckResult(within(limit), f'limit {limit}')\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    rules = importlib.import_module(f"{package}.rules")
+
+    study = _study(check("my: threshold")(functools.partial(rules.allowed, 0)))
+
+    assert f"core: {package}.limits unchanged" in [check.name for check in study.preflight]
 
 
 def test_an_old_form_hook_adapter_check_keeps_its_fingerprint() -> None:

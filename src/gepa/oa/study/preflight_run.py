@@ -32,24 +32,38 @@ def hashes_a_file(check: PreflightCheck) -> bool:
     return isinstance(check.check, FingerprintedCheck) and "expected_hash" in check.check.spec_fingerprint()
 
 
-def _plan(study: Study) -> list[tuple[Rung, Arm]]:
-    """Return each rung and arm the run would preflight before the search winner is known."""
-    plan = [(rung, study.baseline) for rung in study.ladder.rungs]
+def _plan(study: Study) -> list[tuple[Rung, Arm, bool]]:
+    """Return each rung and arm the run would preflight before the search winner is known.
+
+    The flag is true when the run reaches the check whatever the earlier rungs do: the first rung's checks,
+    and a search treatment's seed, which the run checks before its ladder starts.
+    """
+    first = study.ladder.rungs[0]
+    plan = [(rung, study.baseline, rung is first) for rung in study.ladder.rungs]
     treatment = study.treatment
     if not isinstance(treatment, Search):
-        return plan + [(rung, treatment) for rung in study.ladder.rungs]
+        return plan + [(rung, treatment, rung is first) for rung in study.ladder.rungs]
     rung = next(rung for rung in study.ladder.rungs if rung.label == treatment.rung)
-    return [*plan, (rung, Arm("search-seed", treatment.seed))]
+    return [*plan, (rung, Arm("search-seed", treatment.seed), True)]
 
 
 def preflight_lines(study: Study) -> tuple[list[str], bool]:
-    """Run every preflight check at each rung and arm the run would, with its inputs, and return its lines."""
+    """Run every preflight check at each rung and arm the run would, and return its lines and whether the pilot may run."""
     failed = [
-        f"    FAILED {check.name} ({arm.name} on {rung.label}): {result.detail}"
-        for rung, arm in _plan(study)
+        (certain, f"    FAILED {check.name} ({arm.name} on {rung.label}): {result.detail}")
+        for rung, arm, certain in _plan(study)
         for check in study.preflight
         if not (result := run_check(study, rung, arm, check)).passed
     ]
     if not failed:
-        return [f"  preflight    {len(study.preflight)} checks passed for each arm at every rung"], True
-    return ["  preflight    a run would end INADMISSIBLE at these checks; the pilot did not run", *failed], False
+        note = "checks may call the evaluator, which can spend compute and write files"
+        return [f"  preflight    {len(study.preflight)} checks passed for each arm at every rung; {note}"], True
+    lines = [line for _, line in failed]
+    if any(certain for certain, _ in failed):
+        header = "  preflight    a run would end INADMISSIBLE at its first failing check; the pilot did not run"
+        return [header, *lines], False
+    header = (
+        "  preflight    a check fails on a later rung; a run ends INADMISSIBLE there unless an earlier "
+        "rung ends the study first"
+    )
+    return [header, *lines], True
