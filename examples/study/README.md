@@ -45,7 +45,7 @@ five pieces whose docstrings start with "Replace". Keep `scored`, `rung_items`, 
 | `evaluate(candidate, context)` | Train and score **one arm at one rung and one seed**. Seed all randomness from `context.seed`, read the compute (here training steps) from `context.rung.scale`, and score only `rung_items(context)`. Return the metric through `scored`, which also records each item's score by id. |
 | `splits()` | The development split, read by every rung but the last, and the held-out split, read only by the confirm rung. Give items a stable id and name it in `cluster_key`. |
 | `no_training_leak` | An `@check("name")` function with no arguments: fail if any item the model trains on, including pretraining data you control, is in an evaluation split. |
-| `mask_matches_arm` | An `@check` function of the arm's settings, returning `CheckResult(passed, detail)`. Everything a check uses enters the spec hash, or the Study refuses to build: a cheap check of your own code for each way it could silently run a different experiment. A failed check stops the study as `INADMISSIBLE` before that rung trains. |
+| `mask_matches_arm` | An `@check` function of the arm's settings, returning `CheckResult(passed, detail)`: a cheap check of your own code for each way it could silently run a different experiment. A failed check stops the study as `INADMISSIBLE` before that rung trains. |
 | `build_study()` | Why the study exists, the claim, the arms, the ladder, and your checks. |
 
 ```python
@@ -92,9 +92,10 @@ def build_study(seeds: int = 6) -> Study:
   limit on what your code spends. Default costs such as 5/3 are not rounded, so set a budget with
   room to spare or pass round `cost=` values. A rung that needs `seed_cap` uses a written-out `Ladder`.
 - **`checks`** adds core checks to yours: the splits do not overlap, and each project Python file
-  your evaluator and checks import, here `template.py` and `lm_toy.py`, keeps the hash it had when
-  the study was built. List data and config files by relative path under
-  `harness=["data/train.jsonl"]`. The older `preflight=` form still works.
+  your evaluator and checks import keeps its hash. A check's own code and the plain values it names
+  directly are part of the spec; what it reads through an object, the environment, or another
+  function's state is not, so write checks as plain functions of their inputs and put anything else,
+  such as data, in a file listed under `harness=["data/train.jsonl"]`. Run with `-m`. Old form works.
 
 ### Run the dry run and act on it
 
@@ -102,15 +103,16 @@ def build_study(seeds: int = 6) -> Study:
 uv run python -m examples.study.template --check
 ```
 
-`study.check()` writes no ledger. It prints the plan and simulated power, runs every preflight check
-once per arm, and, if they pass, runs a pilot: your evaluator at the first rung for two unused
-seeds, both arms, plus the baseline on half the development split, so five training runs.
-`study.check(pilot=False)` skips the pilot. The lines to read:
+`study.check()` writes no ledger. It prints the claim, the plan, and simulated power, runs your
+preflight checks, and, if they pass, a pilot: five training runs at the first rung on seeds the
+study will not use. `study.check(pilot=False)` skips the pilot. Read:
 
 ```text
+  claim        After 400 fine-tuning steps, loss on answer characters only gives lower held-out answer loss than loss on every character, for a tiny character model learning two-digit addition.
+  metric       loss, lower is better; smallest effect 0.05
     whole ladder at 6 seeds: about 25% power (600 simulated studies); needs 11 seeds for 80%
     this ladder is a screen: 6 seeds explore cheaply, but a confirmatory claim needs 11 seeds per rung
-  preflight    5 checks passed for each arm on screen
+  preflight    5 checks passed for each arm at every rung
   pilot        2 paired seeds 6-7 on screen; observed paired SD 0.04151
     all-characters: loss=0.9756 (required metrics present)
     answer-only: loss=0.8538 (required metrics present)
@@ -287,8 +289,6 @@ SST-2 study on a local model.
   campaign, or after editing it, get through.
 - **A campaign is a directory.** Deleting it, or starting a new one, erases what it saw. Only a
   process that holds the record out of your code's reach could stop that.
-- **It hashes your Python, not data or packages.** A data or config file, a notebook, a module
-  imported inside a function, or a normal `pip install` changes silently unless listed under `harness=`.
 - **This is an input boundary, not a sandbox.** Gauntlet withholds held-out items from evaluator inputs before confirm. Code in the same process can still find them in files, module globals, or Python frames and objects.
 - **It runs your code in your process.** There is no scheduler, GPU provisioning, or retry. A long
   study is a series of runs on the same directory.

@@ -25,7 +25,7 @@ from gepa.oa.study.rung_gate import apply_gate
 from gepa.oa.study.search_runner import resolve_treatment
 from gepa.oa.study.spec import Arm, EvaluationResult, RunContext, RunExcludedError, Study, as_evaluation_result
 from gepa.oa.study.synthetic import Rung
-from gepa.oa.study.verdict import StudyResult, record_verdict, result_from_ledger
+from gepa.oa.study.verdict import StudyResult, record_verdict, result_from_ledger, spec_change
 from gepa.optimize_anything import optimize_anything
 
 __all__ = ["StudyResult", "run_on_ledger", "run_study"]
@@ -58,6 +58,9 @@ def _sealed_split(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | Non
     if len(opens) > 1:
         return record_verdict(study, ledger, Verdict.INADMISSIBLE, "confirm split opened more than once")
     if not opens:
+        _, changed = spec_change(study, ledger)
+        if changed is not None:
+            return record_verdict(study, ledger, Verdict.INADMISSIBLE, changed)
         ledger.append(
             "sealed_open",
             {"split": "confirm", "fingerprint": study.splits.confirm.fingerprint, "rung": rung.label},
