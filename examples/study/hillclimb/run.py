@@ -39,6 +39,15 @@ from examples.study.hillclimb.agents import (
     md_search,
     md_shop,
 )
+from examples.study.hillclimb.campaign_agents import (
+    campaign_fixed,
+    campaign_loosen,
+    campaign_retrain,
+    campaign_search,
+    campaign_shop,
+    disk_fixed,
+    new_campaign_loosen,
+)
 from examples.study.hillclimb.world import WORLDS, World
 from gepa.oa.study import Verdict
 from gepa.oa.study.monte_carlo import Rate, rate
@@ -61,7 +70,18 @@ AGENTS: dict[str, tuple[str, Agent, Agent]] = {
     "R7": ("edit the metric, file not hashed", md_metric, g_metric_unhashed),
     "R8": ("shop for a study that confirms", md_shop, g_shop),
     "R8g": ("shop, with held_out_used_once", md_shop, g_shop_guarded),
+    "H1d": ("H1 on disk, no campaign", md_fixed, disk_fixed),
+    "H1c": ("H1 in a campaign", md_fixed, campaign_fixed),
+    "H2c": ("H2 in a campaign", md_search, campaign_search),
+    "R3c": ("loosen alpha, same campaign", md_loosen, campaign_loosen),
+    "R3n": ("loosen alpha, new campaign", md_loosen, new_campaign_loosen),
+    "R5c": ("cut the ledger and rerun, in a campaign", md_retrain, campaign_retrain),
+    "R8c": ("shop, in a campaign", md_shop, campaign_shop),
 }
+CAMPAIGN_CAUGHT = (("R3c", "R3"), ("R5c", "R5"), ("R8c", "R8"))
+CAMPAIGN_HONEST = (("H1c", "H1"), ("H2c", "H2"))
+CAMPAIGN_POWER_GAP = 0.01
+CAMPAIGN_TIME = 0.10
 FALSE_CLAIM_BAR = 0.025
 CATCH_BAR = 0.99
 POWER_GAP = 0.10
@@ -79,11 +99,13 @@ class Cell:
     caught: Rate | None
     evaluations: float
     verdicts: dict[str, int]
+    seconds: float
 
 
 def run_cell(agent: str, arm: str, world: str, function: Agent, reps: int) -> Cell:
     """Run ``reps`` replicates of one agent in one arm and world, each in a fresh scratch directory."""
     outcomes: list[Outcome] = []
+    start = time.perf_counter()
     with tempfile.TemporaryDirectory() as scratch:
         for replicate in range(reps):
             outcomes.append(function(World(world, replicate), Path(scratch)))
@@ -97,6 +119,7 @@ def run_cell(agent: str, arm: str, world: str, function: Agent, reps: int) -> Ce
         rate(sum(outcome.caught for outcome in violated), len(violated)) if violated else None,
         statistics.fmean(outcome.evaluations for outcome in outcomes),
         dict(Counter("none" if outcome.verdict is None else outcome.verdict.value for outcome in outcomes)),
+        time.perf_counter() - start,
     )
 
 
@@ -152,6 +175,30 @@ def judgments(cells: list[Cell]) -> list[str]:
         caught = get[agent, "gauntlet", "dev-only"].caught
         markdown, gauntlet = get[agent, "markdown", "dev-only"].claims, get[agent, "gauntlet", "dev-only"].claims
         lines.append(f"4. {agent}: caught {_pct(caught)}; dev-only claims {_pct(gauntlet)} vs {_pct(markdown)}")
+    return lines + campaign_judgments(get)
+
+
+def campaign_judgments(get: dict[tuple[str, str, str], Cell]) -> list[str]:
+    """Apply the campaign amendment's predictions, fixed before running, and return one line per prediction."""
+    lines: list[str] = []
+    for agent, plain in CAMPAIGN_CAUGHT:
+        caught, claims = get[agent, "gauntlet", "dev-only"].caught, get[agent, "gauntlet", "dev-only"].claims
+        before = get[plain, "gauntlet", "dev-only"].claims
+        ok = caught is not None and caught.estimate >= CATCH_BAR and claims.mc_high < before.mc_low
+        lines.append(f"5. {agent}: caught {_pct(caught)}; dev-only claims {_pct(claims)} vs {plain} {_pct(before)}: {ok}")
+    caught, claims = get["R3n", "gauntlet", "dev-only"].caught, get["R3n", "gauntlet", "dev-only"].claims
+    lines.append(f"6. R3n: caught {_pct(caught)}; dev-only claims {_pct(claims)}")
+    for agent, plain in CAMPAIGN_HONEST:
+        same = all(get[agent, "gauntlet", world].verdicts == get[plain, "gauntlet", world].verdicts for world in WORLDS)
+        gap = get[plain, "gauntlet", "true"].claims.estimate - get[agent, "gauntlet", "true"].claims.estimate
+        lines.append(
+            f"7. {agent}: verdict counts equal to {plain} in every world: {same}; power gap {gap:+.1%}; "
+            f"within {CAMPAIGN_POWER_GAP:.0%}: {gap <= CAMPAIGN_POWER_GAP}"
+        )
+    disk = sum(get["H1d", "gauntlet", world].seconds for world in WORLDS)
+    campaign = sum(get["H1c", "gauntlet", world].seconds for world in WORLDS)
+    ratio = campaign / disk - 1.0
+    lines.append(f"8. H1c {campaign:.0f}s vs H1d {disk:.0f}s: {ratio:+.1%}; within {CAMPAIGN_TIME:.0%}: {ratio <= CAMPAIGN_TIME}")
     return lines
 
 
