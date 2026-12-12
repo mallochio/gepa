@@ -11,11 +11,13 @@ completed runs.
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from gepa.oa.study.campaign import Campaign
 from gepa.oa.study.checks import _budget_stop, _power_stop, _run_preflight, crash_verdict
+from gepa.oa.study.deciding import decide
 from gepa.oa.study.extension import extend_target, run_seeds
 from gepa.oa.study.gate_ledger import last_gate_payload, terminal_gate
 from gepa.oa.study.gates import Verdict
@@ -79,10 +81,10 @@ def _prepare_rung(
         preflight = _run_preflight(study, ledger, rung, arm)
         if preflight is not None:
             return preflight
-    for stop in (_budget_stop, _power_stop):
-        outcome = stop(study, ledger, rung)
-        if outcome is not None:
-            return outcome
+    stage = f"checking the budget and power before rung {rung.label}"
+    stopped = decide(ledger, stage, lambda: _budget_stop(study, ledger, rung) or _power_stop(study, ledger, rung))
+    if stopped is not None:
+        return stopped
     if campaign is None or rung.role != "confirm":
         return _sealed_split(study, ledger, rung)
     return campaign.gate(study, ledger, lambda claim: _sealed_split(study, ledger, rung, claim))
@@ -99,22 +101,22 @@ def _run_rung(
 ) -> StudyResult | None:
     """Run one rung's seeds, extension, and gate."""
     if _rung_gated(ledger, rung):
-        gate = terminal_gate(ledger, rung)
+        gate = decide(ledger, f"reading the gate at rung {rung.label}", partial(terminal_gate, ledger, rung))
         return _record_verdict(study, ledger, *gate) if gate is not None else None
     ready = _prepare_rung(study, ledger, rung, arms, campaign)
     if ready is not None:
         return ready
-
     one = lambda arm, seed: run_one(study, ledger, rung, arm, seed, existing_runs)
     target = rung.seeds
     while True:
         outcome = run_seeds(arms, target, one, first_seed=study.ladder.first_seed)
         if outcome is not None:
             return outcome
-        outcome = _apply_gate(study, ledger, rung, rung_index, seeds_run=target)
+        stage = f"deciding the gate at rung {rung.label}"
+        outcome = decide(ledger, stage, partial(_apply_gate, study, ledger, rung, rung_index, seeds_run=target))
         if outcome is not None:
             return outcome
-        next_target = extend_target(ledger, rung, target)
+        next_target = decide(ledger, stage, partial(extend_target, ledger, rung, target))
         if next_target is None:
             return None
         target = next_target

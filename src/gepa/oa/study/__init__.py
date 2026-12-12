@@ -33,6 +33,7 @@ The main public pieces are:
 Nothing here depends on an LLM, NumPy, or an optional extra.
 """
 
+from gepa.oa.study.deciding import GauntletInternalError
 from gepa.oa.study.gates import (
     EffectType,
     GateAction,
@@ -80,6 +81,7 @@ __all__ = [
     "CheckResult",
     "Claim",
     "EvaluationResult",
+    "GauntletInternalError",
     "Guard",
     "Ladder",
     "Ledger",

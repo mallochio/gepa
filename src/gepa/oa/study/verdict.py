@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from gepa.oa.study.deciding import decide
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.report import format_summary
@@ -50,6 +51,11 @@ def spec_change(study: Study, ledger: Ledger) -> tuple[str | None, str | None]:
 
 def _record_verdict(study: Study, ledger: Ledger, verdict: Verdict, reason: str) -> StudyResult:
     """Append a verdict, downgrading it when the spec hash changed or can no longer be taken."""
+    return decide(ledger, "recording the verdict", lambda: _write_verdict(study, ledger, verdict, reason))
+
+
+def _write_verdict(study: Study, ledger: Ledger, verdict: Verdict, reason: str) -> StudyResult:
+    """Build the verdict record with its summary and append it."""
     current_hash, changed = spec_change(study, ledger)
     if changed is not None:
         verdict = Verdict.INADMISSIBLE

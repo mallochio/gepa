@@ -262,6 +262,8 @@ recorded and ignored by the gate.
 
 If the ledger file itself cannot be written, for example because the disk is full, `run_study` raises `OSError` saying so, and the file keeps its last complete record. Rerunning the same command resumes the study and writes the same ledger and verdict as a run that never failed; only the run whose record was lost is evaluated again.
 
+If Gauntlet's own code fails while it decides from recorded runs, in a gate, a power or budget check, an interval, or the verdict, `run_study` raises `GauntletInternalError`, records nothing, and says whether the held-out data is open. This is a bug in Gauntlet, not in your code: upgrade Gauntlet and rerun the same command, which resumes the same ledger with the runs already recorded and does not open the held-out data again.
+
 If every counted run at a rung returns `info["item_scores"]`, a mapping from each evaluation item's
 id to its score, the summary adds an interval that also counts the choice of items:
 
@@ -353,7 +355,7 @@ Resuming, rerunning the same spec, and a fresh held-out split, even one that reu
 An incomplete last line of `campaign.jsonl`, left by a crash mid-write, is dropped and noted in the
 record. Any other damage stops the run with an error, and nothing is written to the study. A run
 directory outside every campaign is unchanged: the spec hash, the ledger, and resume are as before, and
-no other directory is checked.
+no other directory is checked. A damaged `campaign.jsonl` stops a finished study too: rerunning it raises the same error with how to repair the record, and the study's stored verdict is left as it is.
 
 A run directory takes one process at a time, with or without a campaign. A second `run_study`,
 `open_confirm_split`, or `register_study` on the same directory is refused at once, with an error that names the directory.
@@ -974,5 +976,6 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
 
 These are documented, not fixed:
 
+- A `GauntletInternalError` means a bug in Gauntlet's deciding code, with no verdict recorded; report it, upgrade, and rerun the same command to resume without a second held-out look.
 - Run studies with `-m` consistently; a by-path launch can choose a longer module name when a parent directory comes before the package root on `sys.path`.
 - Legacy specs that pin absolute harness paths, such as calibration, can get a different hash in a different checkout directory.
