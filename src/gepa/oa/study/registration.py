@@ -2,12 +2,34 @@
 
 from __future__ import annotations
 
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger, LedgerIntegrityError
 from gepa.oa.study.spec import Study
 from gepa.oa.study.verdict import SpecChangedError, StudyResult, record_verdict
+
+if sys.platform != "win32":
+    import fcntl
+
+
+@contextmanager
+def exclusive_run(ledger_path: Path) -> Iterator[None]:
+    """Hold a run directory's ledger for this process until the block ends; another process is refused at once."""
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    with ledger_path.open("a", encoding="utf-8") as handle:
+        if sys.platform != "win32":
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise RuntimeError(
+                    f"another process is running this study in {ledger_path.parent}; wait for it to finish, "
+                    "or use another run directory"
+                ) from exc
+        yield
 
 
 def open_ledger(path: Path) -> tuple[Ledger | None, StudyResult | None]:

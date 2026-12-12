@@ -20,7 +20,7 @@ from gepa.oa.study.gate_ledger import last_gate_payload, terminal_gate
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.item_scores import run_problem
 from gepa.oa.study.ledger import Ledger
-from gepa.oa.study.registration import ensure_registration, open_ledger
+from gepa.oa.study.registration import ensure_registration, exclusive_run, open_ledger
 from gepa.oa.study.rung_gate import apply_gate
 from gepa.oa.study.search_runner import resolve_treatment
 from gepa.oa.study.spec import Arm, EvaluationResult, RunContext, RunExcludedError, Study, as_evaluation_result
@@ -257,11 +257,12 @@ def run_study(study: Study, run_dir: str | Path | None = None, *, campaign: str 
     """Run or resume a study and return its verdict; ``campaign=`` runs it in that campaign's directory for the spec."""
     path, joined = Campaign.locate(study, run_dir, campaign)
     path.mkdir(parents=True, exist_ok=True)
-    ledger, error = open_ledger(path / "ledger.jsonl")
-    if ledger is None:
-        assert error is not None
-        return error
-    return run_on_ledger(study, ledger, path, joined)
+    with exclusive_run(path / "ledger.jsonl"):
+        ledger, error = open_ledger(path / "ledger.jsonl")
+        if ledger is None:
+            assert error is not None
+            return error
+        return run_on_ledger(study, ledger, path, joined)
 
 
 def run_on_ledger(study: Study, ledger: Ledger, path: Path, campaign: Campaign | None = None) -> StudyResult:

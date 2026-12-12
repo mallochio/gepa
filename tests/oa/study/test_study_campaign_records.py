@@ -236,3 +236,18 @@ def test_a_campaign_refuses_a_cut_of_one_held_out_run_under_any_split_name(tmp_p
     assert refused.verdict is Verdict.INADMISSIBLE
     assert "no longer holds" in refused.reason
     assert calls == []
+
+
+
+@pytest.mark.parametrize("campaign", [False, True])
+def test_a_second_process_on_a_run_directory_is_refused_at_once(tmp_path: Path, campaign: bool) -> None:
+    fcntl = pytest.importorskip("fcntl")
+    study = _study(_honest)
+    root = tmp_path / study.spec_hash()[:12] if campaign else tmp_path / "run"
+    root.mkdir(parents=True)
+    call = (lambda: run_study(study, campaign=tmp_path)) if campaign else (lambda: run_study(study, root))
+    with (root / "ledger.jsonl").open("a", encoding="utf-8") as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        with pytest.raises(RuntimeError, match="another process is running this study"):
+            call()
+    assert (root / "ledger.jsonl").read_bytes() == b""

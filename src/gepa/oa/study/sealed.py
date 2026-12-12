@@ -8,7 +8,7 @@ from gepa.oa.study.campaign import Campaign
 from gepa.oa.study.gate_ledger import terminal_gate
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger
-from gepa.oa.study.registration import ensure_registration, open_ledger
+from gepa.oa.study.registration import ensure_registration, exclusive_run, open_ledger
 from gepa.oa.study.spec import Study
 from gepa.oa.study.verdict import StudyResult, record_verdict
 
@@ -22,25 +22,26 @@ def open_confirm_split(study: Study, results_dir: str | Path) -> StudyResult | N
     """
     path = Path(results_dir)
     path.mkdir(parents=True, exist_ok=True)
-    ledger, error = open_ledger(path / "ledger.jsonl")
-    if ledger is None:
-        assert error is not None
-        return error
-    finished = ledger.has("verdict")
-    campaign = Campaign.around(path)
-    if campaign is not None and not finished:
-        campaign.verify()
-    if not finished or ledger.has("registration"):
-        registration = ensure_registration(study, ledger)
-        if registration is not None:
-            return registration
-    if finished:
-        raise ValueError(f"Cannot open the confirm split in {path}: the ledger already has a verdict.")
-    if any(terminal_gate(ledger, rung) is not None for rung in study.ladder.rungs):
-        raise ValueError(f"Cannot open the confirm split in {path}: a terminal gate already decided the study.")
-    if campaign is None:
-        return _open(study, ledger)
-    return campaign.gate(study, ledger, lambda: _open(study, ledger))
+    with exclusive_run(path / "ledger.jsonl"):
+        ledger, error = open_ledger(path / "ledger.jsonl")
+        if ledger is None:
+            assert error is not None
+            return error
+        finished = ledger.has("verdict")
+        campaign = Campaign.around(path)
+        if campaign is not None and not finished:
+            campaign.verify()
+        if not finished or ledger.has("registration"):
+            registration = ensure_registration(study, ledger)
+            if registration is not None:
+                return registration
+        if finished:
+            raise ValueError(f"Cannot open the confirm split in {path}: the ledger already has a verdict.")
+        if any(terminal_gate(ledger, rung) is not None for rung in study.ladder.rungs):
+            raise ValueError(f"Cannot open the confirm split in {path}: a terminal gate already decided the study.")
+        if campaign is None:
+            return _open(study, ledger)
+        return campaign.gate(study, ledger, lambda: _open(study, ledger))
 
 
 def _open(study: Study, ledger: Ledger) -> StudyResult | None:
