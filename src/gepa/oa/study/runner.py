@@ -19,12 +19,12 @@ from gepa.oa.study.checks import budget_stop, power_stop, previous_run, run_pref
 from gepa.oa.study.extension import extend_target, run_seeds
 from gepa.oa.study.gate_ledger import last_gate_payload, terminal_gate
 from gepa.oa.study.gates import Verdict
-from gepa.oa.study.item_scores import run_problem
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.registration import ensure_registration, exclusive_run, open_ledger
+from gepa.oa.study.run_result import result_problem
 from gepa.oa.study.rung_gate import apply_gate
 from gepa.oa.study.search_runner import resolve_treatment
-from gepa.oa.study.spec import Arm, EvaluationResult, RunContext, RunExcludedError, Study, as_evaluation_result
+from gepa.oa.study.spec import Arm, RunContext, RunExcludedError, Study, as_evaluation_result
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.verdict import StudyResult, record_verdict, result_from_ledger, spec_change
 from gepa.optimize_anything import optimize_anything
@@ -115,19 +115,6 @@ def _evaluate_arm(study: Study, arm: Arm, context: RunContext) -> tuple[Any, tup
     return as_evaluation_result(result), None
 
 
-def _result_problem(study: Study, result: Any, rung: Rung, runs: dict[str, dict[str, Any]]) -> str | None:
-    """Return why an evaluator result is unusable, if it is."""
-    if not isinstance(result, EvaluationResult):
-        return f"evaluator returned {type(result).__name__}, expected EvaluationResult"
-    required = {study.claim.metric, *(guard.name for guard in study.claim.guards)}
-    missing = sorted(required.difference(result.metrics))
-    if missing:
-        return f"evaluator did not return metrics {missing}"
-    if study.claim.covers == "seeds_and_items":
-        return run_problem(result.info, rung.label, runs)
-    return None
-
-
 def _record_run_error(
     study: Study, ledger: Ledger, existing: dict[str, dict[str, Any]], payload: dict[str, Any], reason: str
 ) -> StudyResult:
@@ -192,7 +179,7 @@ def _run_one(
     result, error = _evaluate_arm(study, arm, context)
     if error is not None:
         return _handle_run_error(study, ledger, existing, key, arm, rung, seed, context, error)
-    problem = _result_problem(study, result, rung, existing)
+    problem = result_problem(study, result, context, existing)
     if problem is not None:
         payload = _run_payload(key, arm, rung, seed, context, "crashed", reason=problem)
         return _record_run_error(study, ledger, existing, payload, problem)

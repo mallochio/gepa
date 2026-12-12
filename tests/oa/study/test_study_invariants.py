@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -9,9 +10,11 @@ import pytest
 from gepa.oa.study import (
     Arm,
     Claim,
+    EvaluationResult,
     Guard,
     Ladder,
     Ledger,
+    RunContext,
     Rung,
     Split,
     Splits,
@@ -120,3 +123,34 @@ def test_check_pilot_uses_seeds_outside_the_registered_range() -> None:
     report = study.check()
 
     assert "pilot        2 paired seeds 1004-1005" in str(report)
+
+
+class _NonFinite(SyntheticArmEvaluator):
+    """Return one non-finite score for one declared treatment run, and the synthetic score for every other run."""
+
+    def __init__(self, value: float, rung: str, seed: int) -> None:
+        super().__init__(effect_for_sd_ratio(0.25, EffectType.CONSTANT, magnitude=0.2))
+        self.value = value
+        self.at = (rung, seed)
+
+    def __call__(self, candidate: object, context: RunContext) -> EvaluationResult:
+        result = super().__call__(candidate, context)
+        if (context.rung.label, context.seed) != self.at or context.arm.name != "treatment":
+            return result
+        return EvaluationResult(metrics={**result.metrics, "score": self.value}, info=result.info)
+
+
+@pytest.mark.parametrize(("value", "rung", "seed"), [(float("nan"), "screen", 1), (float("inf"), "confirm", 0)])
+def test_non_finite_metric_is_a_crashed_run_with_a_verdict(tmp_path: Path, value: float, rung: str, seed: int) -> None:
+    study = replace(_study(), evaluator=_NonFinite(value, rung, seed))
+    result = run_study(study, tmp_path)
+
+    assert result.verdict is Verdict.INADMISSIBLE
+    assert f"metric 'score' is {value!r} for arm treatment at rung {rung}, seed {seed}" in result.reason
+    ledger = Ledger.open(tmp_path / "ledger.jsonl")
+    crashed = [payload for payload in ledger.run_records().values() if payload["status"] == "crashed"]
+    assert [payload["key"] for payload in crashed] == [f"treatment|{rung}|{seed}"]
+    opened = 1 if rung == "confirm" else 0
+    assert ledger.sealed_open_count() == opened
+    assert run_study(study, tmp_path).verdict is Verdict.INADMISSIBLE
+    assert Ledger.open(tmp_path / "ledger.jsonl").sealed_open_count() == opened

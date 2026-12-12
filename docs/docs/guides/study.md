@@ -250,8 +250,10 @@ An evaluator may return a plain metrics mapping or an `EvaluationResult`.
 
 A returned mapping is converted to `EvaluationResult` with empty `info`. A missing claim or guard
 metric records a crashed run and makes the study `INADMISSIBLE`, before a gate decision. An
-exception in the evaluator does the same. Raise `RunExcludedError("reason")` to record a declared
-exclusion instead; an excluded run is recorded and ignored by the gate.
+exception in the evaluator does the same. A metric that is NaN, infinite, or not a number does the
+same, and the reason names the arm, rung, seed, and value. If divergence should count as a result,
+return a finite score, for example a capped loss. Raise `RunExcludedError("reason")` to record a
+declared exclusion instead; an excluded run is recorded and ignored by the gate.
 
 If every counted run at a rung returns `info["item_scores"]`, a mapping from each evaluation item's
 id to its score, the summary adds an interval that also counts the choice of items:
