@@ -558,6 +558,8 @@ reads `context.split`.
 | Line | Meaning |
 | --- | --- |
 | `Study <name>` | The study being checked. |
+| `  why <text>`, `  population <text>` | Shown only when the Study sets `why` or `population`. The summary prints them as `Why this study:` and `Population:`. |
+| `  arms  <arm>: <change>` | Shown when either arm sets `change`, one line per arm; an arm without one reads `no change stated`. The summary prints them on one `Arms:` line. |
 | `  ladder` | The rung table. |
 | `    <label>  <n> seeds <start>-<end>  cost <c>  <e> evaluations` | One rung. `n` is the first batch, or `a->b` when a cap allows extension. The seed range is inclusive. `cost` is the full cost at the cap. `e` is `2 * cap` evaluations, both arms. |
 | `  worst case   <e> evaluations, cost <c>` | Every rung at its cap. |
@@ -666,13 +668,7 @@ hash is taken when the Study is built and enters the spec hash. A changed file t
 **Automatic hashing stops at Python source reached through module globals.** It skips installed
 packages, the standard library, and Gauntlet itself, and it cannot see data files, config files,
 files opened by path, a module imported only inside a function, or a package's version. List those
-under `harness=`:
-
-```python
-harness=["data/train.jsonl", "configs/run.yaml"]
-```
-
-A mapping pins each hash in the commit, for a study registered before it runs:
+under `harness=`, such as `harness=["data/train.jsonl", "configs/run.yaml"]`. A mapping pins each hash in the commit, for a study registered before it runs:
 `harness={"data/train.jsonl": "dd110b38..."}`. A listed path enters the spec hash as written, so write
 it relative to where you run the study. Files are named by import name, so the spec hash is the same
 in every clone.
@@ -689,6 +685,8 @@ the number you checked, so a failure is readable a month later.
 ```python
 import math
 
+from gepa.oa.study import CheckResult, check
+
 def initial_cross_entropy() -> float:
     return math.log(4.0)
 
@@ -703,6 +701,7 @@ print(initial_loss_near_uniform.run({}, None))
 For training code with several hooks, use `HookAdapter`:
 
 ```python
+from gepa.oa.study import CheckResult, check
 from gepa.oa.study.preflight import HookAdapter
 
 hooks = HookAdapter({

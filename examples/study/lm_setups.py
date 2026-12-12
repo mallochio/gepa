@@ -1,6 +1,6 @@
 """Three more language-model studies at toy scale: LoRA, a training objective, and RL.
 
-They reuse the Gauntlet code in ``template``; ``--setup sft`` runs the template's own study. Each
+They reuse the template's checks and helpers; ``--setup sft`` runs the template's own study. Each
 trains the tiny character model in ``lm_toy`` on CPU and finishes in under 15 seconds.
 
     uv run python -m examples.study.lm_setups --setup lora --check
@@ -17,28 +17,8 @@ from typing import Any
 import torch
 
 from examples.study.lm_toy import TRAIN, TinyLM, answer_losses, from_base, generate, policy_gradient, sft_weights, train
-from examples.study.template import build_study, checks, rung_items, scored, splits
-from gepa.oa.study import (
-    Arm,
-    Claim,
-    EvaluationResult,
-    PreflightCheck,
-    RunContext,
-    Study,
-    confirm,
-    ladder,
-    run_study,
-    scale,
-    screen,
-)
-from gepa.oa.study.preflight.core import evaluation_harness_unchanged, file_sha256
-
-HERE = Path(__file__)
-
-
-def own_checks() -> tuple[PreflightCheck, ...]:
-    """Return the template's checks plus a hash of this file, which holds these evaluators."""
-    return checks(evaluation_harness_unchanged(HERE, file_sha256(HERE)))
+from examples.study.template import build_study, no_training_leak, rung_items, scored, splits
+from gepa.oa.study import Arm, Claim, EvaluationResult, RunContext, Study, confirm, ladder, run_study, scale, screen
 
 
 def lora(candidate: dict[str, Any], context: RunContext) -> EvaluationResult:
@@ -75,13 +55,13 @@ def lora_study(seeds: int = 10) -> Study:
         name="lora-vs-full",
         hypothesis="A rank-4 LoRA adapter on the hidden layer reaches lower held-out answer loss than "
         "fine-tuning every weight, when both start from the same base and see 160 examples.",
-        baseline=Arm("full", {"rank": 0, "lr": 3e-3}),
-        treatment=Arm("lora-r4", {"rank": 4, "lr": 1e-2}),
+        baseline=Arm("full", {"rank": 0, "lr": 3e-3}, change="every weight trains, learning rate 3e-3"),
+        treatment=Arm("lora-r4", {"rank": 4, "lr": 1e-2}, change="only a rank-4 adapter trains, learning rate 1e-2"),
         evaluator=lora,
         splits=splits(),
         claim=Claim(metric="loss", direction="lower", smallest_effect=0.05, expected_seed_sd=0.03),
         ladder=ladder(screen(100), scale(200), confirm(400), seeds=seeds, items=120),
-        preflight=own_checks(),
+        checks=(no_training_leak,),
     )
 
 
@@ -91,13 +71,13 @@ def objective_study(seeds: int = 10) -> Study:
         name="next-next-char-objective",
         hypothesis="Adding a next-next-character prediction loss at weight 0.5 lowers held-out answer "
         "loss for a character model trained from scratch on two-digit addition.",
-        baseline=Arm("next-char", {"aux_weight": 0.0}),
-        treatment=Arm("plus-next-next", {"aux_weight": 0.5}),
+        baseline=Arm("next-char", {"aux_weight": 0.0}, change="next-character loss only"),
+        treatment=Arm("plus-next-next", {"aux_weight": 0.5}, change="adds a next-next-character loss at weight 0.5"),
         evaluator=objective,
         splits=splits(),
         claim=Claim(metric="loss", direction="lower", smallest_effect=0.05, expected_seed_sd=0.03),
         ladder=ladder(screen(300), scale(600), confirm(1200), seeds=seeds, items=120),
-        preflight=own_checks(),
+        checks=(no_training_leak,),
     )
 
 
@@ -107,13 +87,15 @@ def rl_study(seeds: int = 10) -> Study:
         name="rl-group-advantage",
         hypothesis="Policy-gradient tuning with group-relative advantages (four samples per prompt, as in "
         "GRPO) solves more held-out sums than the same updates with a batch-mean baseline.",
-        baseline=Arm("batch-mean", {"advantage": "batch"}),
-        treatment=Arm("group-relative", {"advantage": "group"}),
+        baseline=Arm("batch-mean", {"advantage": "batch"}, change="reward minus the batch mean"),
+        treatment=Arm(
+            "group-relative", {"advantage": "group"}, change="reward minus the mean of four samples per prompt"
+        ),
         evaluator=rl,
         splits=splits(),
         claim=Claim(metric="solved", smallest_effect=0.05, expected_seed_sd=0.03),
         ladder=ladder(screen(25), scale(50), confirm(100), seeds=seeds, items=120),
-        preflight=own_checks(),
+        checks=(no_training_leak,),
     )
 
 
