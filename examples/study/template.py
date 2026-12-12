@@ -5,7 +5,7 @@ five pieces whose docstrings start with "Replace": ``build_study``, ``evaluate``
 ``no_training_leak``, and ``mask_matches_arm``. Keep ``scored``, ``rung_items``, and ``main``.
 
     uv run python -m examples.study.template --check
-    uv run python -m examples.study.template --seeds 12 --run-dir runs/sft
+    uv run python -m examples.study.template --seeds 12 --campaign runs/sft
 """
 
 from __future__ import annotations
@@ -97,17 +97,18 @@ def rung_items(context: RunContext) -> list[dict[str, str]]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Print the dry run, or run the study in a directory and print its summary."""
+    """Print the dry run, or run the study in a campaign or a directory and print its summary."""
     parser = argparse.ArgumentParser(description="Run the template Gauntlet study.")
     parser.add_argument("--seeds", type=int, default=6)
     parser.add_argument("--check", action="store_true", help="print study.check() and stop")
+    parser.add_argument("--campaign", type=Path, default=None, help="one directory for every try at this question")
     parser.add_argument("--run-dir", type=Path, default=None)
     args = parser.parse_args(argv)
     study = build_study(args.seeds)
-    if args.check or args.run_dir is None:
+    if args.check or (args.run_dir is None and args.campaign is None):
         print(study.check())
         return 0
-    print(run_study(study, args.run_dir).summary)
+    print(run_study(study, args.run_dir, campaign=args.campaign).summary)
     return 0
 
 

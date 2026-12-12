@@ -94,10 +94,7 @@ def build_study(seeds: int = 6) -> Study:
 - **`checks`** adds core checks to yours: the splits do not overlap, and each project Python file
   your evaluator and checks import, here `template.py` and `lm_toy.py`, keeps the hash it had when
   the study was built. List data and config files by relative path under
-  `harness=["data/train.jsonl"]`. To guard the held-out split across run directories, add
-  `held_out_used_once("runs/sft")` from `gepa.oa.study.preflight.core` to `checks` and keep every
-  run of this question under it; a second spec there, such as a looser `alpha`, then fails. The
-  older `preflight=` form still works.
+  `harness=["data/train.jsonl"]`. The older `preflight=` form still works.
 
 ### Run the dry run and act on it
 
@@ -133,7 +130,7 @@ seeds, both arms, plus the baseline on half the development split, so five train
 ### Run it
 
 ```bash
-uv run python -m examples.study.template --seeds 12 --run-dir runs/sft
+uv run python -m examples.study.template --seeds 12 --campaign runs/sft
 ```
 
 ```text
@@ -149,10 +146,15 @@ Answer-only loss was better on the development split at 100 and 200 steps and wo
 split at 400. A comparison at 100 steps alone would have reported the opposite. The confirm rung
 changes both the compute and the split, so this verdict does not say which caused the reversal.
 
-**One directory holds one study.** Rerunning the same command prints the stored verdict and runs
-nothing, and an interrupted run resumes where it stopped. A changed spec there, even only
-`--seeds 10`, is refused with an error and writes nothing, so the stored verdict or the runs so far
-stay as they were. Use a new `--run-dir` before you change anything.
+**A campaign holds every try at one question.** `run_study(study, campaign="runs/sft")` runs each
+spec in its own directory, named by the first 12 characters of its spec hash, and records each study
+and each held-out opening in `runs/sft/campaign.jsonl`. Rerunning the same command prints the stored
+verdict and runs nothing, and an interrupted run resumes where it stopped. A changed spec, even only
+`--seeds 10`, gets a new directory but ends `INADMISSIBLE` before it runs anything, because this
+held-out split already answered the question; a study with fresh held-out items runs. A ledger cut
+back to before its held-out opening is refused the same way. Without `campaign=`, `run_study(study,
+run_dir)` works as before: one directory holds one study and refuses a changed spec, but nothing sees
+other directories.
 
 ## Read the verdict
 
@@ -164,12 +166,12 @@ come from the ledger.
 that, a new study of this claim needs new held-out data, even if this one ended `KILLED` or
 `INADMISSIBLE`. On a verified ledger, `open_confirm_split` raises an error and writes nothing after a
 verdict or a terminal gate. The summary can miss a recorded opening if the evaluator crashed on the
-held-out split, so after a failed or interrupted run ask the ledger:
+held-out split, so after a failed or interrupted run count the campaign's openings:
 
 ```python
 from gepa.oa.study import Ledger
 
-print(Ledger.open("runs/sft/ledger.jsonl").sealed_open_count())
+print(len(Ledger.open("runs/sft/campaign.jsonl").events("opening")))
 ```
 
 | Verdict | Meaning | What to do next |
@@ -281,8 +283,10 @@ SST-2 study on a local model.
   2.5%, and the summary warns.
 - **Some mistakes only warn.** The pilot flags an evaluator that ignores `context.split` or the
   seed, and the constructor flags items that differ only in case or whitespace. Paraphrased copies,
-  a split ignored only at confirm, and a held-out split reused without `held_out_used_once`, or
-  after editing it, get through.
+  a split ignored only at confirm, and a held-out split reused outside a campaign, in a second
+  campaign, or after editing it, get through.
+- **A campaign is a directory.** Deleting it, or starting a new one, erases what it saw. Only a
+  process that holds the record out of your code's reach could stop that.
 - **It hashes your Python, not data or packages.** A data or config file, a notebook, a module
   imported inside a function, or a normal `pip install` changes silently unless listed under `harness=`.
 - **This is an input boundary, not a sandbox.** Gauntlet withholds held-out items from evaluator inputs before confirm. Code in the same process can still find them in files, module globals, or Python frames and objects.
