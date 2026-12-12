@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from gepa.oa.study.campaign import Campaign
@@ -41,13 +42,14 @@ def open_confirm_split(study: Study, results_dir: str | Path) -> StudyResult | N
             raise ValueError(f"Cannot open the confirm split in {path}: a terminal gate already decided the study.")
         if campaign is None:
             return _open(study, ledger)
-        return campaign.gate(study, ledger, lambda: _open(study, ledger))
+        return campaign.gate(study, ledger, lambda claim: _open(study, ledger, claim))
 
 
-def _open(study: Study, ledger: Ledger) -> StudyResult | None:
+def _open(study: Study, ledger: Ledger, claim: Callable[[], None] = lambda: None) -> StudyResult | None:
     """Record the opening, or an inadmissible verdict when the ledger already opened the split."""
     if ledger.sealed_open_count() > 0:
         return record_verdict(study, ledger, Verdict.INADMISSIBLE, "confirm split opened twice")
+    claim()
     ledger.append(
         "sealed_open",
         {"split": "confirm", "fingerprint": study.splits.held_out.fingerprint, "rung": study.ladder.rungs[-1].label},

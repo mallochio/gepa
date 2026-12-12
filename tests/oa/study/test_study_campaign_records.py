@@ -251,3 +251,25 @@ def test_a_second_process_on_a_run_directory_is_refused_at_once(tmp_path: Path, 
         with pytest.raises(RuntimeError, match="another process is running this study"):
             call()
     assert (root / "ledger.jsonl").read_bytes() == b""
+
+
+
+def test_a_study_that_fails_its_spec_check_before_opening_leaves_no_claim(tmp_path: Path) -> None:
+    study = _study(_honest)
+    changed = (None, "spec hash changed after registration")
+    with patch("gepa.oa.study.runner.spec_change", return_value=changed):
+        first = run_study(study, campaign=tmp_path)
+    assert first.verdict is Verdict.INADMISSIBLE
+    assert Ledger.open(tmp_path / "campaign.jsonl").events("opening_started") == []
+
+    splits: list[str] = []
+
+    def honest(candidate: float, context: RunContext) -> dict[str, float]:
+        splits.append(context.split.name)
+        return _honest(candidate, context)
+
+    base = _study(honest)
+    looser = replace(base, name="v2", claim=replace(base.claim, alpha=0.2))
+    second = run_study(looser, campaign=tmp_path)
+    assert second.verdict is not Verdict.INADMISSIBLE
+    assert "held-out" in splits

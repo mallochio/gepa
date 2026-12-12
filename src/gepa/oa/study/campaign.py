@@ -127,9 +127,9 @@ class Campaign:
                 campaign.append("record", {"run": run, "event": record["event"], "head": record["hash"]})
 
     def gate(
-        self, study: Study, ledger: Ledger, open_split: Callable[[], StudyResult | None] | None = None
+        self, study: Study, ledger: Ledger, open_split: Callable[[Callable[[], None]], StudyResult | None] | None = None
     ) -> StudyResult | None:
-        """Refuse a study the campaign does not admit; with ``open_split``, claim the held-out items, then call it."""
+        """Refuse a study the campaign does not admit; with ``open_split``, call it with the claim to make before opening."""
         with self._record() as record:
             run = ledger.path.parent.resolve().relative_to(self.root.resolve()).as_posix()
             digest = _content_digest(study.splits.held_out)
@@ -144,11 +144,13 @@ class Campaign:
             if open_split is None:
                 _record_openings(record, run, digest, ledger)
                 return None
-            if ledger.sealed_open_count() == 0 and not any(
-                entry["payload"]["run"] == run for entry in record.events("opening_started")
-            ):
-                record.append("opening_started", {"run": run, "held_out": digest})
-            outcome = open_split()
+
+            def claim() -> None:
+                """Record the claim on these held-out items, once, just before the split opens."""
+                if not any(entry["payload"]["run"] == run for entry in record.events("opening_started")):
+                    record.append("opening_started", {"run": run, "held_out": digest})
+
+            outcome = open_split(claim)
             _record_openings(record, run, digest, ledger)
             return outcome
 

@@ -10,6 +10,7 @@ completed runs.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -50,7 +51,9 @@ def _previous_crash(study: Study, ledger: Ledger, existing_runs: dict[str, dict[
     return None
 
 
-def _sealed_split(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
+def _sealed_split(
+    study: Study, ledger: Ledger, rung: Rung, claim: Callable[[], None] = lambda: None
+) -> StudyResult | None:
     """Open the sealed confirm split once, or reject a repeat opening."""
     if rung.role != "confirm":
         return None
@@ -61,6 +64,7 @@ def _sealed_split(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | Non
         _, changed = spec_change(study, ledger)
         if changed is not None:
             return record_verdict(study, ledger, Verdict.INADMISSIBLE, changed)
+        claim()
         ledger.append(
             "sealed_open",
             {"split": "confirm", "fingerprint": study.splits.confirm.fingerprint, "rung": rung.label},
@@ -218,7 +222,7 @@ def _prepare_rung(
             return outcome
     if campaign is None or rung.role != "confirm":
         return _sealed_split(study, ledger, rung)
-    return campaign.gate(study, ledger, lambda: _sealed_split(study, ledger, rung))
+    return campaign.gate(study, ledger, lambda claim: _sealed_split(study, ledger, rung, claim))
 
 
 def _run_rung(
