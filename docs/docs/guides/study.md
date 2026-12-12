@@ -335,7 +335,8 @@ when:
 
 - another run directory in the campaign already opened the same held-out items, matched by content in
   any order and under any split name, such as the same study rerun with a looser `alpha`; or
-- its ledger no longer holds an opening the campaign recorded, because it was cut back or deleted.
+- its ledger no longer holds an opening, a held-out run, or a verdict the campaign recorded, because it was
+  cut back or deleted.
 
 Resuming, rerunning the same spec, and a fresh held-out split, even one that reuses item ids, all run.
 An incomplete last line of `campaign.jsonl`, left by a crash mid-write, is dropped and noted in the
@@ -915,9 +916,10 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
   same spec in a new directory, and misses a held-out split with one item changed. It catches the
   same items reordered or renamed only when both studies ran with the guard at the same Gauntlet version; it
   counts a torn opening line as an opening.
-- **Cutting a ledger after its held-out opening repeats the look.** Keep the study's `sealed_open` line,
-  delete its held-out run records and its verdict, and rerun: the held-out split is evaluated again,
-  with or without a campaign. Neither a plain run nor a campaign detects it.
+- **Cutting a ledger after its held-out opening repeats the look without a campaign.** Keep the study's
+  `sealed_open` line, delete its held-out run records and its verdict, and rerun: the held-out split is
+  evaluated again, and no check in a plain run notices. Inside a campaign the cut is refused, except for
+  a held-out run or verdict written just before a crash and cut back before the next run in the campaign.
 - **A campaign lives in a directory you control.** It does not protect against a second campaign
   folder, a run directory outside every campaign, never passing `campaign=`, deleting or cutting the
   end of `campaign.jsonl`, or editing its last line and recomputing that hash. A held-out set with one
