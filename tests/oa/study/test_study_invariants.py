@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -26,6 +27,19 @@ from gepa.oa.study import (
 )
 from gepa.oa.study.gates import EffectType
 from gepa.oa.study.simulation import effect_for_sd_ratio
+
+
+BAD_RESULTS: dict[str, Callable[[EvaluationResult], object]] = {
+    "string guard in a mapping": lambda result: {**result.metrics, "quality": "diverged"},
+    "None metric in a mapping": lambda result: {**result.metrics, "score": None},
+    "integer too large for a float in a mapping": lambda result: {**result.metrics, "quality": 10**500},
+    "integer too large for a float in an EvaluationResult": lambda result: EvaluationResult(
+        metrics={**result.metrics, "quality": 10**500}
+    ),
+    "guard missing from a mapping": lambda result: {"score": result.metrics["score"]},
+    "empty mapping": lambda result: {},
+    "list instead of a result": lambda result: [result.metrics["score"]],
+}
 
 
 def _study() -> Study:
@@ -175,6 +189,39 @@ def test_non_finite_metric_is_a_crashed_run_with_a_verdict(tmp_path: Path, value
     assert ledger.sealed_open_count() == opened
     assert run_study(study, tmp_path).verdict is Verdict.INADMISSIBLE
     assert Ledger.open(tmp_path / "ledger.jsonl").sealed_open_count() == opened
+
+
+class _BadResult:
+    """Return the synthetic result, except for the treatment run at seed 0 of the confirm rung, which returns make_bad's value."""
+
+    def __init__(self, make_bad: Callable[[EvaluationResult], object]) -> None:
+        self.base = SyntheticArmEvaluator(effect_for_sd_ratio(0.25, EffectType.CONSTANT, magnitude=0.2))
+        self.make_bad = make_bad
+
+    def __call__(self, candidate: object, context: RunContext) -> object:
+        result = self.base(candidate, context)
+        if (context.rung.role, context.arm.name, context.seed) != ("confirm", "treatment", 0):
+            return result
+        return self.make_bad(result)
+
+
+@pytest.mark.parametrize("make_bad", BAD_RESULTS.values(), ids=BAD_RESULTS.keys())
+def test_a_bad_evaluator_result_is_a_crashed_run_with_one_verdict(
+    tmp_path: Path, make_bad: Callable[[EvaluationResult], object]
+) -> None:
+    result = run_study(replace(_study(), evaluator=_BadResult(make_bad)), tmp_path)
+
+    assert result.verdict is Verdict.INADMISSIBLE
+    ledger = Ledger.open(tmp_path / "ledger.jsonl")
+    crashed = [payload["key"] for payload in ledger.run_records().values() if payload["status"] == "crashed"]
+    assert crashed == ["treatment|confirm|0"]
+    assert ledger.sealed_open_count() == 1
+
+
+def test_an_invalid_metric_at_confirm_says_the_held_out_look_is_used(tmp_path: Path) -> None:
+    result = run_study(replace(_study(), evaluator=_BadResult(BAD_RESULTS["string guard in a mapping"])), tmp_path)
+
+    assert "At rung confirm the held-out data is now open, so this study's one look is used." in result.reason
 
 
 class _LoggedNonFinite(SyntheticArmEvaluator):

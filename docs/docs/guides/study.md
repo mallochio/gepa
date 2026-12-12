@@ -252,8 +252,9 @@ Non-finite floats in `info`, at any depth, are stored as the strings `"nan"`, `"
 
 A returned mapping is converted to `EvaluationResult` with empty `info`. A missing claim or guard
 metric records a crashed run and makes the study `INADMISSIBLE`, before a gate decision. An
-exception in the evaluator does the same. A metric that is NaN, infinite, or not a number does the
-same, and the reason names the arm, rung, seed, and value. If divergence should count as a result,
+exception in the evaluator does the same. A metric that is NaN, infinite, too large to store as a float, or not a number does the
+same, and the reason names the arm, rung, seed, and value. At rung confirm the held-out data is
+now open, so this study's one look is used. If divergence should count as a result,
 return a finite score, for example a capped loss. Raise `RunExcludedError("reason")` to record a
 declared exclusion instead; an excluded run is recorded and ignored by the gate.
 

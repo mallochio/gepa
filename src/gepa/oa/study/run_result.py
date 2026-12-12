@@ -13,12 +13,14 @@ from gepa.oa.study.item_scores import recorded_item_scores, run_problem
 if TYPE_CHECKING:
     from gepa.oa.study.spec import Study
 
+_HELD_OUT_OPEN = " At rung confirm the held-out data is now open, so this study's one look is used."
+
 
 def _finite(value: Any) -> bool:
     """Return whether a metric is a real number that the ledger can store."""
     try:
         return math.isfinite(float(value))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return False
 
 
@@ -32,9 +34,11 @@ def result_problem(study: Study, result: Any, context: RunContext, runs: dict[st
         return f"evaluator did not return metrics {missing}"
     for metric, value in result.metrics.items():
         if not _finite(value):
+            opened = _HELD_OUT_OPEN if context.rung.role == "confirm" else ""
             return (
                 f"metric {metric!r} is {value!r} for arm {context.arm.name} at rung {context.rung.label}, "
-                f"seed {context.seed}; return a finite score, for example a capped loss, if divergence should count"
+                f"seed {context.seed}; return a finite score, for example a capped loss, if divergence should count."
+                f"{opened}"
             )
     if study.claim.covers == "seeds_and_items":
         for item, score in recorded_item_scores(result.info).items():

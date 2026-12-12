@@ -107,12 +107,12 @@ def _run_payload(
 def _evaluate_arm(study: Study, arm: Arm, context: RunContext) -> tuple[Any, tuple[str, str] | None]:
     """Evaluate one arm, accepting a metrics mapping or an EvaluationResult."""
     try:
-        result = study.evaluator(arm.candidate, context)
+        result = as_evaluation_result(study.evaluator(arm.candidate, context))
     except RunExcludedError as exc:
         return None, ("excluded", exc.reason)
     except Exception as exc:
         return None, ("crashed", f"{type(exc).__name__}: {exc}")
-    return as_evaluation_result(result), None
+    return result, None
 
 
 def _record_run_error(

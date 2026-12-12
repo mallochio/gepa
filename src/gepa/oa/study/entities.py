@@ -270,9 +270,9 @@ class EvaluationResult:
 
 
 def as_evaluation_result(result: EvaluationResult | Mapping[str, float]) -> EvaluationResult:
-    """Accept a plain metrics mapping wherever an EvaluationResult is expected."""
+    """Accept a plain metrics mapping wherever an EvaluationResult is expected; the run checks each value."""
     if isinstance(result, Mapping):
-        return EvaluationResult(metrics={str(key): float(value) for key, value in result.items()})
+        return EvaluationResult(metrics={str(key): value for key, value in result.items()})
     return result
 
 
