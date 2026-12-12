@@ -14,6 +14,7 @@ from typing import Any
 
 import dspy
 
+from gepa.adapters.dspy_study.compile_watch import CompileWatch
 from gepa.oa.study.fingerprint import callable_fingerprint
 
 _SHORT_NAMES = {"GEPA": "gepa", "MIPROv2": "mipro", "BootstrapFewShot": "fewshot", "BootstrapFinetune": "finetune"}
@@ -115,13 +116,19 @@ class Arm:
         return 4 * train_size + 20
 
     def run(self, program: Any, trainset: Sequence[Any], valset: Sequence[Any], seed: int, metric: Metric) -> Any:
-        """Compile a fresh copy of the program with this arm, or return the copy uncompiled."""
+        """Compile a fresh copy of the program with this arm, or return the copy uncompiled.
+
+        An item error during compile fails the compile, because the optimizer would otherwise log it and go on.
+        """
         fresh = program.deepcopy()
         if self.optimizer is None:
             return fresh
-        optimizer = _prepared(self.optimizer, seed, metric)
-        with _seeded(seed):
-            return optimizer.compile(fresh, **_compile_kwargs(optimizer, trainset, valset, seed))
+        watch = CompileWatch(type(program), {"train": trainset, "valset": valset})
+        optimizer = _prepared(self.optimizer, seed, watch.metric(metric))
+        with _seeded(seed), dspy.context(callbacks=[*dspy.settings.callbacks, watch]):
+            compiled = optimizer.compile(fresh, **_compile_kwargs(optimizer, trainset, valset, seed))
+        watch.raise_if_failed(self.name)
+        return compiled
 
 
 def arm_from(value: Any, default: str) -> Arm:

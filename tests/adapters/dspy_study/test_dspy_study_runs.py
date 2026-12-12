@@ -85,6 +85,33 @@ def test_an_item_that_raises_fails_the_run_and_names_the_item(tmp_path: Path, fa
     assert any(record["status"] == "crashed" for record in runs)
 
 
+@pytest.mark.parametrize("failing", ["metric", "program"])
+def test_an_item_error_during_compile_fails_the_run_and_names_the_training_item(tmp_path: Path, failing: str) -> None:
+    class FlakyProgram(dspy.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.predict = dspy.Predict("sentence -> sentiment")
+
+        def forward(self, sentence: str) -> dspy.Prediction:
+            if sentence.startswith("train"):
+                raise RuntimeError("transient program failure")
+            return self.predict(sentence=sentence)
+
+    def flaky_metric(gold: dspy.Example, pred: dspy.Prediction, trace: object = None) -> bool:
+        if gold.sentence.startswith("train") and trace is not None:
+            raise RuntimeError("transient metric failure")
+        return _metric(gold, pred, trace)
+
+    flaw = {"metric": {"metric": flaky_metric}, "program": {"program": FlakyProgram()}}[failing]
+    with dspy.settings.context(lm=DummyLM(GOOD)):
+        result = run_study(_study(**flaw), tmp_path)
+
+    crashed = [r for r in Ledger.open(tmp_path / "ledger.jsonl").run_records().values() if r["status"] == "crashed"]
+    assert result.verdict is Verdict.INADMISSIBLE
+    assert f"train item 0 raised RuntimeError: transient {failing} failure" in result.reason
+    assert crashed and crashed[0]["rung"] == "screen" and crashed[0]["split"] == "dev"
+
+
 def test_every_call_runs_the_lm_and_adapter_the_study_was_built_with(tmp_path: Path) -> None:
     used: list[str] = []
 
