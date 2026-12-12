@@ -42,7 +42,7 @@ from gepa.oa.study.gates import (
     decide_gate,
     expected_effect,
 )
-from gepa.oa.study.ladders import RungStep, confirm, ladder, scale, screen
+from gepa.oa.study.ladders import confirm, ladder, scale, screen
 from gepa.oa.study.ledger import Ledger, LedgerIntegrityError
 from gepa.oa.study.preflight import CheckResult, PreflightCheck, check, split_disjointness_check
 from gepa.oa.study.runner import StudyResult, run_study
@@ -103,7 +103,6 @@ __all__ = [
     "GateDecision",
     "PairedSample",
     "Rung",
-    "RungStep",
     "SyntheticEffect",
     "SyntheticEvaluator",
     "GrowthPower",
