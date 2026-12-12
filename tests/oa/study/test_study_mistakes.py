@@ -15,6 +15,7 @@ from gepa.oa.study import (
     Arm,
     CheckResult,
     Claim,
+    EvaluationResult,
     Ledger,
     RunContext,
     SpecChangedError,
@@ -67,6 +68,12 @@ def _seedless(candidate: float, context: RunContext) -> dict[str, float]:
     return {"score": 0.6 + candidate * 0.08 + len(context.split.items) / 1e4}
 
 
+def _seedless_with_items(candidate: float, context: RunContext) -> EvaluationResult:
+    """Read the items but never the seed, and report one score per item."""
+    score = 0.6 + candidate * 0.08 + len(context.split.items) / 1e4
+    return EvaluationResult(metrics={"score": score}, info={"item_scores": dict.fromkeys(context.split.items, score)})
+
+
 def _lines(study: Study, marker: str) -> list[str]:
     return [line for line in str(study.check()).splitlines() if marker in line]
 
@@ -83,6 +90,17 @@ def test_pilot_and_summary_flag_an_evaluator_that_ignores_the_seed(tmp_path: Pat
     honest = run_study(_study(_honest, name="honest"), tmp_path / "honest")
     assert "Seed warning" in seedless.summary
     assert "Seed warning" not in honest.summary
+
+
+def test_seed_warning_offers_seeds_and_items_only_when_the_claim_does_not_use_it(tmp_path: Path) -> None:
+    plain = run_study(_study(_seedless), tmp_path / "plain").summary
+    covered = _study(_seedless_with_items)
+    covered = replace(covered, claim=replace(covered.claim, covers="seeds_and_items"))
+    summary = run_study(covered, tmp_path / "covered").summary
+
+    advice = 'Claim(covers="seeds_and_items") counts the choice of items'
+    assert "Seed warning" in plain and advice in plain
+    assert "Seed warning" in summary and advice not in summary
 
 
 def test_case_and_whitespace_copies_across_splits_warn() -> None:

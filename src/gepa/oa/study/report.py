@@ -94,10 +94,14 @@ def _seed_lines(study: Study, ledger: Ledger, rung: Rung) -> list[str]:
         scores.setdefault(str(payload["arm"]), set()).add(float(payload["metrics"][study.claim.metric]))
     if len(payloads) < 4 or any(len(values) > 1 for values in scores.values()):
         return []
+    advice = (
+        ""
+        if study.claim.covers == "seeds_and_items"
+        else '; for a deterministic evaluator, Claim(covers="seeds_and_items") counts the choice of items'
+    )
     return [
         f"Seed warning: each arm scored the same at every seed of {rung.label}, so the evaluator ignores the seed or "
-        "is deterministic. The seed-only interval has no noise in it; for a deterministic evaluator, "
-        'Claim(covers="seeds_and_items") counts the choice of items.'
+        f"is deterministic. The seed-only interval has no noise in it{advice}."
     ]
 
 
