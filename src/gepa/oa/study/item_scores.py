@@ -25,6 +25,7 @@ from gepa.oa.study.synthetic import Rung
 if TYPE_CHECKING:
     from gepa.oa.study.spec import Study
 
+SCORE_LIMIT = 1e50
 _HOW = "return EvaluationResult(metrics=..., info={'item_scores': {item_id: score, ...}}) with one score per evaluation item"
 ITEM_SCORES_MISSING = (
     f"the claim covers seeds and items, but the evaluator recorded no per-item scores; {_HOW}, "
@@ -44,14 +45,18 @@ OLDER_RUN = (
 
 
 def recorded_item_scores(info: Any) -> dict[str, float]:
-    """Return a run's per-item scores by item id, or nothing when it recorded none or recorded them without ids."""
+    """Return a run's per-item scores by item id, or nothing when it recorded none, recorded them without ids, or one is not finite or is larger than SCORE_LIMIT in size."""
     values = info.get("item_scores") if isinstance(info, dict) else None
     if not isinstance(values, Mapping) or not values:
         return {}
     scores = {str(key): value for key, value in values.items()}
     if len(scores) != len(values) or not all(isinstance(value, (int, float)) for value in scores.values()):
         return {}
-    return {key: float(value) for key, value in scores.items()}
+    try:
+        floats = {key: float(value) for key, value in scores.items()}
+    except OverflowError:
+        return {}
+    return floats if all(abs(value) <= SCORE_LIMIT for value in floats.values()) else {}
 
 
 def _has_item_scores(info: Any) -> bool:

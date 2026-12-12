@@ -72,14 +72,18 @@ def test_item_scores_without_ids_are_refused_with_the_way_to_add_them(tmp_path: 
 
     covering = Claim(smallest_effect=0.3, expected_seed_sd=0.06, covers="seeds_and_items")
     refused = run_study(_study(as_list, covering), tmp_path / "items")
-    reported = run_study(_study(as_list, Claim(smallest_effect=0.1, expected_seed_sd=0.02), name="seeds"), tmp_path / "s")
+    reported = run_study(
+        _study(as_list, Claim(smallest_effect=0.1, expected_seed_sd=0.02), name="seeds"), tmp_path / "s"
+    )
 
     assert refused.verdict is Verdict.INADMISSIBLE
     assert "recorded item scores as a list, without item ids" in refused.reason
     assert "info={'item_scores': {item_id: score, ...}}" in refused.reason
     assert "without item ids" in str(_study(as_list, covering).check())
     assert reported.verdict is Verdict.CONFIRMED
-    assert "no interval that counts the choice of items; the evaluator recorded item scores as a list" in reported.summary
+    assert (
+        "no interval that counts the choice of items; the evaluator recorded item scores as a list" in reported.summary
+    )
 
 
 def test_a_run_whose_item_ids_differ_from_the_other_runs_is_refused_and_named(tmp_path: Path) -> None:
@@ -110,7 +114,9 @@ def _right_or_wrong(baseline_right: int) -> object:
         if candidate != "baseline":
             scores[6] = scores[7] = 1.0
             scores[0] = scores[0] if context.seed % 2 == 0 else 0.0
-        return EvaluationResult(metrics={"score": statistics.fmean(scores)}, info={"item_scores": dict(enumerate(scores))})
+        return EvaluationResult(
+            metrics={"score": statistics.fmean(scores)}, info={"item_scores": dict(enumerate(scores))}
+        )
 
     return evaluate
 
@@ -141,7 +147,9 @@ def test_check_reports_the_pilot_baseline_and_warns_when_it_is_far_from_half() -
     high = str(_study(_right_or_wrong(7), claim).check())
     middle = str(_study(_right_or_wrong(4), claim).check())
 
-    assert "with right-or-wrong scores and a baseline far from 50% right, this test confirms or refutes too often" in low
+    assert (
+        "with right-or-wrong scores and a baseline far from 50% right, this test confirms or refutes too often" in low
+    )
     assert "pilot items  the baseline got 12% of the 8 development items right" in low
     assert "warning: with right-or-wrong scores and a baseline this far below 50%" in low
     assert "a baseline this far above 50%" in high and "refutes too often" in high
@@ -160,4 +168,4 @@ def test_a_non_finite_item_score_refuses_the_run_because_the_interval_reads_it(t
     result = run_study(_study(_nan_item, claim), tmp_path)
 
     assert result.verdict is Verdict.INADMISSIBLE
-    assert "item 0 score is nan for arm baseline at rung screen, seed 0" in result.reason
+    assert "arm baseline at rung screen, seed 0: item 0 score is nan;" in result.reason

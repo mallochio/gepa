@@ -15,16 +15,16 @@ from pathlib import Path
 from typing import Any
 
 from gepa.oa.study.campaign import Campaign
-from gepa.oa.study.checks import budget_stop, power_stop, previous_run, run_preflight
+from gepa.oa.study.checks import budget_stop, crash_verdict, power_stop, run_preflight
 from gepa.oa.study.extension import extend_target, run_seeds
 from gepa.oa.study.gate_ledger import last_gate_payload, terminal_gate
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.registration import ensure_registration, exclusive_run, open_ledger
-from gepa.oa.study.run_result import result_problem, storable_info
+from gepa.oa.study.run_boundary import run_one
 from gepa.oa.study.rung_gate import apply_gate
 from gepa.oa.study.search_runner import resolve_treatment
-from gepa.oa.study.spec import Arm, RunContext, RunExcludedError, Study, as_evaluation_result
+from gepa.oa.study.spec import Arm, Study
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.verdict import StudyResult, record_verdict, result_from_ledger, spec_change
 from gepa.optimize_anything import optimize_anything
@@ -32,22 +32,11 @@ from gepa.optimize_anything import optimize_anything
 __all__ = ["StudyResult", "run_on_ledger", "run_study"]
 
 
-def _run_key(arm: str, rung: str, seed: int) -> str:
-    """Return the stable ledger key for one arm, rung, and seed."""
-    return f"{arm}|{rung}|{seed}"
-
-
-def _split_for_rung(study: Study, rung: Rung):
-    """Return the split a rung is allowed to evaluate."""
-    return study.splits.for_role(rung.role)
-
-
 def _previous_crash(study: Study, ledger: Ledger, existing_runs: dict[str, dict[str, Any]]) -> StudyResult | None:
     """Reject a ledger that already contains a crashed run."""
     for payload in existing_runs.values():
         if payload.get("status") == "crashed":
-            reason = f"previous run crashed: {payload.get('reason', '')}"
-            return record_verdict(study, ledger, Verdict.INADMISSIBLE, reason)
+            return crash_verdict(study, ledger, payload)
     return None
 
 
@@ -71,119 +60,6 @@ def _sealed_split(
         )
     elif opens[0]["payload"].get("split") != "confirm":
         return record_verdict(study, ledger, Verdict.INADMISSIBLE, "sealed split is not the confirm split")
-    return None
-
-
-def _run_payload(
-    key: str,
-    arm: Arm,
-    rung: Rung,
-    seed: int,
-    context: RunContext,
-    status: str,
-    *,
-    reason: str | None = None,
-    metrics: dict[str, float] | None = None,
-    info: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Return one run record payload."""
-    payload: dict[str, Any] = {
-        "key": key,
-        "arm": arm.name,
-        "rung": rung.label,
-        "seed": seed,
-        "split": context.split.name,
-        "status": status,
-    }
-    if reason is not None:
-        payload["reason"] = reason
-    if metrics is not None:
-        payload["metrics"] = metrics
-    if info is not None:
-        payload["info"] = info
-    return payload
-
-
-def _evaluate_arm(study: Study, arm: Arm, context: RunContext) -> tuple[Any, tuple[str, str] | None]:
-    """Evaluate one arm, accepting a metrics mapping or an EvaluationResult."""
-    try:
-        result = as_evaluation_result(study.evaluator(arm.candidate, context))
-    except RunExcludedError as exc:
-        return None, ("excluded", exc.reason)
-    except Exception as exc:
-        return None, ("crashed", f"{type(exc).__name__}: {exc}")
-    return result, None
-
-
-def _record_run_error(
-    study: Study, ledger: Ledger, existing: dict[str, dict[str, Any]], payload: dict[str, Any], reason: str
-) -> StudyResult:
-    """Append a failed run and record its verdict."""
-    ledger.append("run", payload)
-    existing[payload["key"]] = payload
-    return record_verdict(study, ledger, Verdict.INADMISSIBLE, reason)
-
-
-def _handle_run_error(
-    study: Study,
-    ledger: Ledger,
-    existing: dict[str, dict[str, Any]],
-    key: str,
-    arm: Arm,
-    rung: Rung,
-    seed: int,
-    context: RunContext,
-    error: tuple[str, str],
-) -> StudyResult | None:
-    """Record an excluded or crashed evaluator run."""
-    status, reason = error
-    payload = _run_payload(key, arm, rung, seed, context, status, reason=reason)
-    if status == "excluded":
-        ledger.append("run", payload)
-        existing[key] = payload
-        return None
-    return _record_run_error(study, ledger, existing, payload, f"run crashed: {reason}")
-
-
-def _record_counted(
-    ledger: Ledger,
-    existing: dict[str, dict[str, Any]],
-    key: str,
-    arm: Arm,
-    rung: Rung,
-    seed: int,
-    context: RunContext,
-    result: Any,
-) -> None:
-    """Append one counted run to the ledger."""
-    metrics = {metric: float(value) for metric, value in result.metrics.items()}
-    payload = _run_payload(key, arm, rung, seed, context, "counted", metrics=metrics, info=storable_info(result.info))
-    ledger.append("run", payload)
-    existing[key] = payload
-
-
-def _run_one(
-    study: Study,
-    ledger: Ledger,
-    rung: Rung,
-    arm: Arm,
-    seed: int,
-    existing: dict[str, dict[str, Any]],
-) -> StudyResult | None:
-    """Evaluate one arm, rung, and seed, recording its outcome in the ledger."""
-    key = _run_key(arm.name, rung.label, seed)
-    seen, outcome = previous_run(study, ledger, existing.get(key))
-    if seen:
-        return outcome
-    context = RunContext(rung=rung, arm=arm, seed=seed, split=_split_for_rung(study, rung))
-    result, error = _evaluate_arm(study, arm, context)
-    if error is not None:
-        return _handle_run_error(study, ledger, existing, key, arm, rung, seed, context, error)
-    problem = result_problem(study, result, context, existing)
-    if problem is not None:
-        payload = _run_payload(key, arm, rung, seed, context, "crashed", reason=problem)
-        return _record_run_error(study, ledger, existing, payload, problem)
-    _record_counted(ledger, existing, key, arm, rung, seed, context, result)
     return None
 
 
@@ -229,10 +105,10 @@ def _run_rung(
     if ready is not None:
         return ready
 
-    run_one = lambda arm, seed: _run_one(study, ledger, rung, arm, seed, existing_runs)
+    one = lambda arm, seed: run_one(study, ledger, rung, arm, seed, existing_runs)
     target = rung.seeds
     while True:
-        outcome = run_seeds(arms, target, run_one, first_seed=study.ladder.first_seed)
+        outcome = run_seeds(arms, target, one, first_seed=study.ladder.first_seed)
         if outcome is not None:
             return outcome
         outcome = apply_gate(study, ledger, rung, rung_index, seeds_run=target)

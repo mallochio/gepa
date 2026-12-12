@@ -229,15 +229,15 @@ def test_a_campaign_refuses_a_cut_of_one_held_out_run_under_any_split_name(tmp_p
         return {"score": 0.6 + noise + (candidate * 0.08 if context.split.name == "dev" else 0.0)}
 
     study = replace(_study(evaluator), splits=Splits(dev=Split("dev", DEV), held_out=Split(name, HELD_OUT)))
-    append = Ledger.append
+    write = Ledger.write
 
-    def stop_after_one_held_out_run(self: Ledger, event: str, payload: dict | None = None) -> dict:
-        record = append(self, event, payload)
-        if event == "run" and payload is not None and payload.get("split") == name:
+    def stop_after_one_held_out_run(self: Ledger, record: dict, line: str) -> dict:
+        written = write(self, record, line)
+        if record["event"] == "run" and record["payload"].get("split") == name:
             raise KeyboardInterrupt
-        return record
+        return written
 
-    with patch.object(Ledger, "append", stop_after_one_held_out_run), pytest.raises(KeyboardInterrupt):
+    with patch.object(Ledger, "write", stop_after_one_held_out_run), pytest.raises(KeyboardInterrupt):
         run_study(study, campaign=tmp_path)
     ledger_file = tmp_path / study.spec_hash()[:12] / "ledger.jsonl"
     lines = ledger_file.read_text(encoding="utf-8").splitlines(keepends=True)
@@ -248,7 +248,6 @@ def test_a_campaign_refuses_a_cut_of_one_held_out_run_under_any_split_name(tmp_p
     assert refused.verdict is Verdict.INADMISSIBLE
     assert "no longer holds" in refused.reason
     assert calls == []
-
 
 
 @pytest.mark.parametrize("entry", ["run_study", "run_study_in_campaign", "open_confirm_split", "register_study"])
@@ -268,7 +267,6 @@ def test_a_second_process_on_a_run_directory_is_refused_at_once(tmp_path: Path, 
         with pytest.raises(RuntimeError, match="another process is running this study"):
             calls[entry]()
     assert (root / "ledger.jsonl").read_bytes() == b""
-
 
 
 def test_a_study_that_fails_its_spec_check_before_opening_leaves_no_claim(tmp_path: Path) -> None:

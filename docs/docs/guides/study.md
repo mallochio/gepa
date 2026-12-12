@@ -248,15 +248,19 @@ An evaluator may return a plain metrics mapping or an `EvaluationResult`.
 | `metrics` | `dict[str, float]` | required | The claim metric and every guard metric must be present. Cannot be empty. |
 | `info` | `dict[str, Any]` | `{}` | Free-form run detail, such as loss curves, wall time, or a candidate recipe. It is stored in the ledger and passed to a search engine as side information. |
 
-Non-finite floats in `info`, at any depth, are stored as the strings `"nan"`, `"inf"`, or `"-inf"`, and any other value the ledger cannot write is stored as its `repr`, so the run keeps its metrics and verdict. A non-finite item score under `Claim(covers="seeds_and_items")` is different: the interval reads it, so that run is recorded as crashed.
+`info` is your own log, so nothing in it stops a run. Non-finite floats, at any depth, are stored as the strings `"nan"`, `"inf"`, or `"-inf"`. Any other value the ledger cannot write is stored as its `repr`. One value stored this way adds at most 100,000 characters: a `repr` that is longer, or that raises, is stored as a placeholder such as `"<Model: repr() is over 100,000 characters>"`. An integer with more than 4,300 digits and a container nested more than 100 deep are stored the same way. Strings, numbers, and lists the ledger can write are stored whole. An item score under `Claim(covers="seeds_and_items")` is different: the interval reads it, so a non-finite item score is a crashed run.
 
-A returned mapping is converted to `EvaluationResult` with empty `info`. A missing claim or guard
-metric records a crashed run and makes the study `INADMISSIBLE`, before a gate decision. An
-exception in the evaluator does the same. A metric that is NaN, infinite, too large to store as a float, or not a number does the
-same, and the reason names the arm, rung, seed, and value. At rung confirm the held-out data is
-now open, so this study's one look is used. If divergence should count as a result,
-return a finite score, for example a capped loss. Raise `RunExcludedError("reason")` to record a
-declared exclusion instead; an excluded run is recorded and ignored by the gate.
+A returned mapping is converted to `EvaluationResult` with empty `info`. Everything that reads what
+the evaluator returned, from the call to the exact line the ledger writes, runs inside one boundary.
+Anything that fails there is a crashed run, and the study becomes `INADMISSIBLE` before a gate decision.
+That covers an exception in the evaluator, a missing claim or guard metric, and a metric or item score
+that is NaN, infinite, larger than 1e50 in size, or not a number. The reason names the arm, rung, seed,
+and what failed. At rung confirm it also says that the held-out data is now open, so this study's one
+look is used. If divergence should count as a result, return a finite score, for example a capped
+loss. Raise `RunExcludedError("reason")` to record a declared exclusion instead; an excluded run is
+recorded and ignored by the gate.
+
+If the ledger file itself cannot be written, for example because the disk is full, `run_study` raises `OSError` saying so, and the file keeps its last complete record. Rerunning the same command resumes the study and writes the same ledger and verdict as a run that never failed; only the run whose record was lost is evaluated again.
 
 If every counted run at a rung returns `info["item_scores"]`, a mapping from each evaluation item's
 id to its score, the summary adds an interval that also counts the choice of items:

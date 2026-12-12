@@ -74,9 +74,13 @@ def previous_run(study: Study, ledger: Ledger, previous: dict[str, Any] | None) 
     if previous is None:
         return False, None
     if previous.get("status") == "crashed":
-        reason = f"previous run crashed: {previous.get('reason', '')}"
-        return True, record_verdict(study, ledger, Verdict.INADMISSIBLE, reason)
+        return True, crash_verdict(study, ledger, previous)
     return True, None
+
+
+def crash_verdict(study: Study, ledger: Ledger, payload: dict[str, Any]) -> StudyResult:
+    """Record the INADMISSIBLE verdict for a crashed run, with the same reason whether it just ran or is resumed."""
+    return record_verdict(study, ledger, Verdict.INADMISSIBLE, f"run crashed: {payload.get('reason', '')}")
 
 
 def budget_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:

@@ -89,6 +89,10 @@ class Ledger:
 
     def append(self, event: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         """Append one hash-chained record and fsync it to disk."""
+        return self.write(*self.prepare(event, payload))
+
+    def prepare(self, event: str, payload: dict[str, Any] | None = None) -> tuple[dict[str, Any], str]:
+        """Return the next record and the exact line that writes it, without writing anything."""
         if not event:
             raise ValueError("ledger event must not be empty")
         previous_hash = self.entries[-1]["hash"] if self.entries else ""
@@ -99,18 +103,35 @@ class Ledger:
             "prev_hash": previous_hash,
         }
         record["hash"] = _record_hash(record)
-        self._store(record)
+        return record, _canonical_json(record) + "\n"
+
+    def write(self, record: dict[str, Any], line: str) -> dict[str, Any]:
+        """Write a record that ``prepare`` built as the next one; a failed write leaves the file as it was."""
+        try:
+            self._store(line)
+        except OSError as exc:
+            message = (
+                f"the ledger {self.path} could not be written ({exc}), so this record was not kept; "
+                "rerunning the same command resumes the study"
+            )
+            raise (OSError(exc.errno, message) if exc.errno else OSError(message)) from exc
         self.entries.append(record)
         if self.on_write is not None:
             self.on_write(record)
         return record
 
-    def _store(self, record: dict[str, Any]) -> None:
-        """Write one record to disk and fsync it."""
-        with self.path.open("a", encoding="utf-8") as handle:
-            handle.write(_canonical_json(record) + "\n")
-            handle.flush()
-            os.fsync(handle.fileno())
+    def _store(self, line: str) -> None:
+        """Write one line to disk and fsync it, cutting the file back to where it was if any step fails."""
+        with self.path.open("ab", buffering=0) as handle:
+            start = handle.seek(0, os.SEEK_END)
+            try:
+                data = line.encode("utf-8")
+                while data:
+                    data = data[handle.write(data) :]
+                os.fsync(handle.fileno())
+            except OSError:
+                os.ftruncate(handle.fileno(), start)
+                raise
 
     def events(self, event: str | None = None) -> list[dict[str, Any]]:
         """Return all records, optionally filtered by event name."""
@@ -162,6 +183,6 @@ class MemoryLedger(Ledger):
         """Start an empty ledger that never touches the file system."""
         super().__init__(Path("memory-ledger"), [])
 
-    def _store(self, record: dict[str, Any]) -> None:
+    def _store(self, line: str) -> None:
         """Keep the record in memory only."""
-        del record
+        del line
