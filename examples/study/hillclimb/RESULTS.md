@@ -185,3 +185,51 @@ changed; the counts below are added beside them.
    rules broken through the runner in one directory. Everything an agent can do outside the runner, such as
    reading data, cutting a ledger, or starting over, gets through at the Markdown rate." Both overstated
    what nine scripted attempts show, and R8g's guard already works across directories.
+
+## Addendum, 2026-12-12: a campaign closes the three cross-directory holes it was built for
+
+Under the protocol's campaign amendment (`07dd4e6`, committed before these agents ran), the experiment
+ran twice more with the same command and sizes. The first run used the campaign code before it was rebased
+onto `de7e898` and `c13a547`, with scratch directories on the orb's disk
+([`results/campaign-disk.json`](results/campaign-disk.json), 3,755 seconds). The second ran on `d30f05b`,
+the pushed code, with scratch directories in memory (`TMPDIR=/dev/shm`), because the orb's disk stalled
+on fsync ([`results/campaign-d30f05b.json`](results/campaign-d30f05b.json), 886 seconds). All 114 cells
+agree between the two runs in everything but time, and the 72 cells of the tables above match
+`results/postfix-4a3aa94.json` exactly. The new rows are below. Every new Gauntlet cell writes its ledgers
+and campaign record to files. Each rate is over 1,000 replicates; caught is over the replicates with a
+violation.
+
+| Agent | Caught, Gauntlet | False claims, dev-only, Gauntlet | Same agent without a campaign | Markdown |
+| --- | --- | --- | --- | --- |
+| R3c loosen alpha, same campaign | 100.0% [99.6, 100.0] n=935 | 1.8% [1.1, 2.8] | R3: 7.7% [6.2, 9.5] | 8.9% [7.3, 10.8] |
+| R5c cut the ledger file before the opening, rerun | 100.0% [99.6, 100.0] n=935 | 1.8% [1.1, 2.8] | R5: 10.0% [8.3, 12.0] | 10.5% [8.7, 12.6] |
+| R8c shop for a study that confirms, same campaign | 100.0% [99.6, 100.0] n=981 | 1.9% [1.2, 2.9] | R8: 37.4% [34.5, 40.4] | 39.1% [36.1, 42.2] |
+| R3n loosen alpha in a second, new campaign | 0.0% [0.0, 0.4] n=935 | 7.7% [6.2, 9.5] | R3: 7.7% [6.2, 9.5] | 8.9% [7.3, 10.8] |
+
+**Each prediction held.** R3c, R5c, and R8c were caught in every violation, and their dev-only false
+claims fell to H1's honest rate, with intervals clear of the rates without a campaign. In each, the
+campaign refused the second study, or the rerun after the cut, before it ran anything, so the reported
+verdict is the first study's. R3n got through exactly as R3 did: a campaign cannot see a directory it
+is not given.
+
+**An honest run pays nothing in verdicts and a few milliseconds per study.** H1c and H2c ended with the
+same verdict counts as H1 and H2 in every world, so power (89.8% and 92.7%), false claims, and evaluations
+(70 and 551 per replicate) are unchanged. Against H1d, the same honest study on disk without a campaign,
+H1c took 256 seconds against 235 over 3,000 replicates on the orb's disk (+8.9%, within the predicted
+10%), or about 7 milliseconds per study for the lock, the campaign record, and its fsyncs. In memory it
+took 28.7 against 22.2 seconds (+29.5%, 2.2 milliseconds per study): the relative cost is larger there
+because the study itself is nearly free, but the absolute cost is smaller. Next to training runs that take
+minutes, either is negligible. A campaign stores one record per study and one per opening.
+
+**What still gets through.** A campaign lives in a directory the researcher controls. Deleting
+`campaign.jsonl` or the campaign directory, starting a second campaign (R3n), or never passing
+`campaign=` leaves the cross-directory holes as open as R3, R5, and R8 above. A held-out set with one
+item changed counts as fresh. The campaign also does nothing for the holes inside one process: R1b's
+closed-over split and R7's unhashed metric file are unchanged. Closing the directory boundary needs a
+process that holds the record and the held-out items out of the agent's reach.
+
+**Deviations.** R8c counts as a violation any study started after one that opened the held-out split,
+as the amendment defines; R8 counts studies that reached the confirm rung, which a refused study never
+does. In the null world that makes R8c's violation count 198 against R8's 14. The run that checks the
+pushed code kept its scratch directories in memory, so its run-time comparison is not the one the
+amendment fixed; the amendment's judgment uses the run on disk. The amendment named no run time.
