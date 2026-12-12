@@ -837,8 +837,9 @@ broken harness before the expensive run, not to reproduce the run.
 
 ## Reading the ledger
 
-The ledger is a JSONL file. Use `Ledger` rather than parsing it by hand. This reads the quickstart
-run from `runs/tiny-lift`:
+The ledger is a JSONL file. Use `Ledger` rather than parsing it by hand. Run the quickstart with
+`uv run python -m examples.study.quickstart --run` first. This reads the run it writes to
+`runs/tiny-lift`:
 
 ```python
 from gepa.oa.study import Ledger

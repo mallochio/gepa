@@ -1,4 +1,4 @@
-"""The four task-shape examples run through the same public API."""
+"""The four task-shape examples run through the same public API, and the quickstart's --run writes its ledger."""
 
 from __future__ import annotations
 
@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from examples.study import quickstart
 from examples.study.shapes import TASK_SHAPES, build_study
-from gepa.oa.study import Arm, Split, Splits, Study, Verdict, run_study
+from gepa.oa.study import Arm, Ledger, Split, Splits, Study, Verdict, run_study
 
 
 @pytest.mark.parametrize("shape", TASK_SHAPES)
@@ -37,3 +38,16 @@ def test_smallest_study_uses_defaults_and_accepts_a_metrics_mapping(tmp_path: Pa
     assert study.claim.target_power == pytest.approx(0.8)
     assert len(study.ladder.rungs) == 3
     assert result.verdict is Verdict.CONFIRMED
+
+
+def test_quickstart_run_writes_the_ledger_the_guide_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    quickstart.main([])
+    assert not (tmp_path / "runs").exists()
+
+    quickstart.main(["--run"])
+    ledger = Ledger.open(tmp_path / "runs" / "tiny-lift" / "ledger.jsonl")
+    assert len(ledger.run_records()) == 36
+    assert ledger.sealed_open_count() == 1
+    assert ledger.spent_budget() == pytest.approx(7.0)
+    assert [record["payload"]["action"] for record in ledger.events("gate")] == ["promote", "promote", "confirm"]

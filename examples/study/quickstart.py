@@ -1,17 +1,18 @@
 """The smallest useful Study, with a stand-in evaluator.
 
-Run ``uv run python -m examples.study.quickstart`` to see ``study.check()``.
-Replace ``score`` with your own training and evaluation function, then call
-``run_study(build_study(), "runs/tiny-lift")``.
+Run ``uv run python -m examples.study.quickstart`` to see ``study.check()``, or add ``--run`` to run
+the study into ``runs/tiny-lift`` and print its summary. Replace ``score`` with your own training and
+evaluation function, then call ``run_study(build_study(), "runs/tiny-lift")``.
 """
 
 from __future__ import annotations
 
+import argparse
 import math
 import random
 import statistics
 
-from gepa.oa.study import Arm, Claim, RunContext, Split, Splits, Study
+from gepa.oa.study import Arm, Claim, RunContext, Split, Splits, Study, run_study
 
 
 def build_study() -> Study:
@@ -39,10 +40,16 @@ def build_study() -> Study:
     )
 
 
-def main() -> None:
-    """Print the dry run."""
-
-    print(build_study().check())
+def main(argv: list[str] | None = None) -> None:
+    """Print the dry run, or run the study into ``runs/tiny-lift`` and print its summary."""
+    parser = argparse.ArgumentParser(description="Check the quickstart Study, or run it.")
+    parser.add_argument("--run", action="store_true", help="run the study into runs/tiny-lift")
+    args = parser.parse_args(argv)
+    study = build_study()
+    if args.run:
+        print(run_study(study, "runs/tiny-lift").summary)
+    else:
+        print(study.check())
 
 
 if __name__ == "__main__":

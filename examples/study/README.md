@@ -27,7 +27,8 @@ uv pip install --index-url https://download.pytorch.org/whl/cpu torch numpy
 ```
 
 Gauntlet itself needs only the standard library; torch is for the examples.
-`uv run python -m examples.study.quickstart` checks a study around a fake evaluator in a second.
+`uv run python -m examples.study.quickstart` checks a study around a fake evaluator in a second. Add
+`--run` to run it into `runs/tiny-lift`, the ledger the guide's reading example reads.
 
 ## Write your study from the template
 
