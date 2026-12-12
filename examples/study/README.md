@@ -331,6 +331,8 @@ SST-2 study on a local model.
 
 [`ERROR_RATES.md`](ERROR_RATES.md) has every measured rate with the command that reproduces it.
 
+The reference lists [two known limits of the hashing](../../docs/docs/guides/study.md#known-limits): run with `-m`, and absolute harness paths change the hash in another checkout.
+
 ## More
 
 - [The Study reference](../../docs/docs/guides/study.md): every field, default, check line, and

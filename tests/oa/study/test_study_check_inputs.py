@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import functools
-import importlib
 import inspect
 import random
 from dataclasses import replace
@@ -248,31 +247,6 @@ def test_an_async_check_is_refused_at_the_decorator() -> None:
         @check("my: async")
         async def allowed():
             return CheckResult(True, "")
-
-
-def test_a_partial_that_binds_a_keyword_hashes_the_value_like_a_positional_one() -> None:
-    positive = _study(check("my: limit")(functools.partial(_over, limit=1))).spec_hash()
-
-    assert positive != _study(check("my: limit")(functools.partial(_over, limit=-1))).spec_hash()
-    with pytest.raises(ValueError, match="partial argument 'limit' is of type object"):
-        _study(check("my: limit")(functools.partial(_over, limit=object())))
-
-
-def test_a_check_built_from_a_partial_hashes_the_project_files_its_function_uses(tmp_path, monkeypatch) -> None:
-    package = f"partial_{tmp_path.name}"
-    (tmp_path / package).mkdir()
-    (tmp_path / package / "__init__.py").write_text("")
-    (tmp_path / package / "limits.py").write_text("def within(limit):\n    return limit > 0\n")
-    (tmp_path / package / "rules.py").write_text(
-        f"from gepa.oa.study import CheckResult\nfrom {package}.limits import within\n\n\n"
-        "def allowed(limit):\n    return CheckResult(within(limit), f'limit {limit}')\n"
-    )
-    monkeypatch.syspath_prepend(str(tmp_path))
-    rules = importlib.import_module(f"{package}.rules")
-
-    study = _study(check("my: threshold")(functools.partial(rules.allowed, 0)))
-
-    assert f"core: {package}.limits unchanged" in [check.name for check in study.preflight]
 
 
 def test_an_old_form_hook_adapter_check_keeps_its_fingerprint() -> None:

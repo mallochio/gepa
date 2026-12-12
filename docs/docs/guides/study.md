@@ -622,6 +622,7 @@ reads `context.split`.
 | `    <label>  uses <x> of <y>  SHORT: split has <y>` | The rung asks for more items than its split has. Fix the rung or the split before running; the check only flags it. |
 | `    warning: <n> held-out items match development items once case and whitespace are ignored, ...` | Likely copies across the splits. The constructor warns too; exact copies are refused. Keep each item in one split. |
 | `  preflight    <n> checks passed for each arm at every rung; checks may call the evaluator, which can spend compute and write files` | Every preflight check passed for each arm at each rung the run will check, on the development split. A check such as `deterministic_replay` calls the evaluator; the dry run does not count those calls. |
+| `  preflight    <n> checks passed for the baseline at every rung and the search seed at <rung>; the search winner is checked when the run finds it; ...` | The line for a `Search` treatment. The winner does not exist until the run finds it, so the dry run checks only the baseline and the search seed. The run checks the winner at each rung once the search returns it. |
 | `  preflight    a run would end INADMISSIBLE at its first failing check; the pilot did not run` | A check the run reaches whatever the earlier rungs do has failed: one on the first rung, or a `Search` treatment's `search-seed` check (its seed, at its search rung), which runs before the ladder. Followed by one `FAILED <check> (<arm> on <rung>): <detail>` line per failure. Fix them. |
 | `  preflight    a check fails on a later rung; a run ends INADMISSIBLE there unless an earlier rung ends the study first` | Only checks on later rungs have failed, so the pilot still runs. Followed by the `FAILED` lines. A run reaches each one only if no earlier rung ends the study first, for example by `KILLED` at the screen. |
 | `  pilot  <n> paired seeds <a>-<b> on <rung>; observed paired SD <s>` | The pilot ran. The SD is the sample SD of the paired differences across the pilot seeds. Compare it with `expected_seed_sd`. |
@@ -753,6 +754,12 @@ points to at that moment.
 The older form still works: `preflight=(evaluation_harness_unchanged(path, file_sha256(path)), ...)`
 from `gepa.oa.study.preflight.core` hashes one file per check, and the calibration study uses it with
 pinned hashes. A Study passes `checks=` and `harness=`, or `preflight=`, not both.
+
+**Hash changes in this version.** A check built from `functools.partial` now pins the module that
+defines its function and the helpers that module imports. The earlier version pinned none of them, so
+a Study with such a check has a new hash, and its older run directories are refused. A keyword-bound
+`partial` now hashes like the positional form, so its hash changed too. Old-form specs and the shipped
+examples did not change.
 
 ### Write a check for your own training code
 
@@ -939,3 +946,10 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
   writes the core Study for you. Its
   [README](https://github.com/mallochio/gepa/blob/study/src/gepa/adapters/dspy_study/README.md)
   is the API reference.
+
+## Known limits
+
+These are documented, not fixed:
+
+- Run studies with `-m` consistently; a by-path launch can choose a longer module name when a parent directory comes before the package root on `sys.path`.
+- Legacy specs that pin absolute harness paths, such as calibration, can get a different hash in a different checkout directory.

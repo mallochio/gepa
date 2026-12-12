@@ -74,10 +74,15 @@ def base_function(function: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def _inputs(function: Callable[..., Any], label: str) -> Iterator[tuple[str, Any]]:
-    """Yield each named value a check depends on: partial arguments, closed-over variables, and globals."""
+    """Yield each named value a check depends on: partial arguments, closed-over variables, and globals.
+
+    A partial argument is keyed by its parameter's position, so binding it by position or by keyword gives one key.
+    """
     while isinstance(function, functools.partial):
-        yield from ((f"{label} partial argument {index}", value) for index, value in enumerate(function.args))
-        yield from ((f"{label} partial argument {key!r}", value) for key, value in function.keywords.items())
+        signature = inspect.signature(function.func)
+        positions = {name: index for index, name in enumerate(signature.parameters)}
+        bound = signature.bind_partial(*function.args, **function.keywords).arguments
+        yield from ((f"{label} partial argument {positions[name]}", value) for name, value in bound.items())
         function = function.func
     code = getattr(function, "__code__", None)
     if code is None:

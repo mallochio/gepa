@@ -57,7 +57,13 @@ def preflight_lines(study: Study) -> tuple[list[str], bool]:
     ]
     if not failed:
         note = "checks may call the evaluator, which can spend compute and write files"
-        return [f"  preflight    {len(study.preflight)} checks passed for each arm at every rung; {note}"], True
+        scope = "for each arm at every rung"
+        if isinstance(study.treatment, Search):
+            scope = (
+                f"for the baseline at every rung and the search seed at {study.treatment.rung}; "
+                "the search winner is checked when the run finds it"
+            )
+        return [f"  preflight    {len(study.preflight)} checks passed {scope}; {note}"], True
     lines = [line for _, line in failed]
     if any(certain for certain, _ in failed):
         header = "  preflight    a run would end INADMISSIBLE at its first failing check; the pilot did not run"

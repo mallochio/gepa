@@ -186,5 +186,10 @@ class Study:
         }
 
     def spec_hash(self) -> str:
-        """Return the SHA-256 hash of the canonical spec payload."""
-        return hashlib.sha256(canonical_json(self.spec_payload()).encode()).hexdigest()
+        """Return the SHA-256 hash of the spec payload; any error while taking it means the spec cannot be hashed."""
+        try:
+            return hashlib.sha256(canonical_json(self.spec_payload()).encode()).hexdigest()
+        except ValueError:
+            raise
+        except Exception as exc:
+            raise ValueError(f"a fingerprint raised {type(exc).__name__}: {exc}") from exc

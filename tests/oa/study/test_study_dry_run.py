@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from gepa.oa.study import Arm, CheckResult, Claim, Split, Splits, Study, check, confirm, ladder, screen
+from dataclasses import replace
+
+from gepa.oa.study import Arm, CheckResult, Claim, Search, Split, Splits, Study, check, confirm, ladder, screen
 
 
 def _score(candidate, context):
@@ -21,6 +23,20 @@ def _study(*checks) -> Study:
         ladder=ladder(screen(1), confirm(2), seeds=4, items=8),
         checks=checks,
     )
+
+
+def test_a_search_dry_run_does_not_claim_the_winner_passed_before_the_run_finds_it() -> None:
+    @check("my: winner is valid")
+    def winner_valid(settings):
+        return CheckResult(settings != "invalid-winner", f"settings {settings}")
+
+    lines = str(replace(_study(winner_valid), treatment=Search(seed=0.2, rung="screen")).check(pilot=False))
+
+    assert (
+        "checks passed for the baseline at every rung and the search seed at screen; "
+        "the search winner is checked when the run finds it"
+    ) in lines
+    assert "for each arm" not in lines
 
 
 def test_a_check_that_fails_only_at_confirm_is_named_by_its_rung_and_the_pilot_still_runs() -> None:
