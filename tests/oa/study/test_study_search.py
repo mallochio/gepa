@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from inspect import getclosurevars
 from pathlib import Path
 
 import pytest
@@ -147,6 +148,8 @@ def test_search_uses_only_the_search_split(tmp_path: Path, monkeypatch: pytest.M
     assert captured["dataset"] == list(SEARCH_ITEMS)
     assert captured["valset"] == list(SEARCH_ITEMS)
     assert captured.get("test_set") is None
+    closure = getclosurevars(captured["evaluator"]).nonlocals
+    assert not any(isinstance(value, (Study, Splits)) for value in closure.values())
     config = captured["config"]
     assert config.engine == "gepa"
     assert config.max_evals == 16
@@ -155,7 +158,7 @@ def test_search_uses_only_the_search_split(tmp_path: Path, monkeypatch: pytest.M
     confirm_contexts = [context for context in contexts if context.split.name == "confirm"]
     assert optimizer_contexts
     assert {context.split.name for context in optimizer_contexts} == {"search"}
-    assert all(context.study is None for context in contexts)
+    assert all(not hasattr(context, "study") for context in contexts)
     assert all(context.split.items == SEARCH_ITEMS for context in optimizer_contexts)
     assert all(context.split.items == CONFIRM_ITEMS for context in confirm_contexts)
     assert {context.seed for context in confirm_contexts} == set(range(6))

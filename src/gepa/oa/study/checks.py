@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from gepa.oa.study.entities import _StudyCheckContext
 from gepa.oa.study.gate_ledger import charged_for_rung
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.preflight import CheckResult, PreflightCheck
-from gepa.oa.study.preflight.core import HeldOutUseCheck, split_disjointness
+from gepa.oa.study.preflight.core import _study_check
 from gepa.oa.study.spec import Arm, RunContext, Study
 from gepa.oa.study.stats import required_sample_size
 from gepa.oa.study.synthetic import Rung
@@ -25,16 +26,14 @@ def _preflight_records(ledger: Ledger) -> dict[str, dict[str, Any]]:
     return records
 
 
-def _preflight_context(study: Study, rung: Rung, arm: Arm, check: PreflightCheck) -> RunContext:
-    """Keep custom checks and evaluator replays on dev, including before confirm opens."""
-    internal = check.check is split_disjointness or isinstance(check, HeldOutUseCheck)
-    return RunContext(rung=rung, arm=arm, seed=0, split=study.splits.dev, study=study if internal else None)
-
-
 def _run_check(study: Study, rung: Rung, arm: Arm, check: PreflightCheck) -> CheckResult:
     """Run one preflight check, turning exceptions into a failure."""
-    context = _preflight_context(study, rung, arm, check)
     try:
+        split = study.splits.dev
+        internal = _study_check(check)
+        if internal is not None:
+            return internal(arm.candidate, _StudyCheckContext(rung=rung, arm=arm, seed=0, split=split, study=study))
+        context = RunContext(rung=rung, arm=arm, seed=0, split=split)
         return check.run(context.candidate, context)
     except Exception as exc:
         return CheckResult(False, f"{type(exc).__name__}: {exc}")

@@ -285,7 +285,7 @@ SST-2 study on a local model.
   after editing it, get through.
 - **It hashes Python, not data.** A data or config file, a notebook, or a module imported inside a
   function changes silently unless it is listed under `harness=`.
-- **The split is not a sandbox.** Before confirm, Gauntlet keeps held-out items out of evaluator inputs; it cannot stop code from loading them from a file or a module global.
+- **This is an input boundary, not a sandbox.** Gauntlet withholds held-out items from evaluator inputs before confirm. Code in the same process can still find them in files, module globals, or Python frames and objects.
 - **It runs your code in your process.** There is no scheduler, GPU provisioning, or retry. A long
   study is a series of runs on the same directory.
 
