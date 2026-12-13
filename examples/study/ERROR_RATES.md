@@ -280,7 +280,18 @@ side than on the other. They differ in how it does that:
   and every changed item flips on about nine seeds in ten, so gains and losses are both whole items.
 
 Real models probably fall between: a change fixes some items on every seed and others only now and
-then. Each cell is false `CONFIRMED` / false `REFUTED` with its 95% Monte Carlo interval, 4,000
+then.
+
+A third population sits between the two. An independent review on 2026-12-05, on a different model,
+used its own simulation, not `item_simulation`: each item has a fixed baseline answer, the
+treatment's chance of being right on each item is drawn from a Beta distribution with mean equal
+to the baseline accuracy and concentration 2, and the true effect is zero. It measured false
+`CONFIRMED` only, with 10,000 studies per case and the interval as it was before it took the
+largest of its four variance terms: with 6 seeds × 24 items, 3.4% at a 30% baseline, 4.0% at 20%
+and 7.0% at 10%; at a 10% baseline with 10 seeds, 3.7% at 100 items and 3.0% at 400. It did not
+measure false `REFUTED` at high baselines.
+
+In the table below, each cell is false `CONFIRMED` / false `REFUTED` with its 95% Monte Carlo interval, 4,000
 studies per cell at 6 × 24 and 2,000 at the other sizes, `--seed 0`. At a 50% baseline the two
 populations draw the same studies, so their cells are identical.
 
@@ -332,8 +343,8 @@ its pilot, with the same warning led by what to do before registering. In the gu
 > `Claim(covers="seeds")` only if the claim really is about the items you ran; switching to it after
 > the held-out data is open chooses the claim after seeing the result.
 
-Note, 2026-12-13: three corrections to the interval were tested and rejected, so the rule stays and
-the warning carries the limit. Each was scored on the confirm-rung tables of the same simulated
+Note, 2026-12-13: four approaches were tried and rejected, so the rule stays and the warning
+carries the limit. The first three are corrections to the interval. Each was scored on the confirm-rung tables of the same simulated
 studies as the spread rows above, with the first screen left to the current rule, and the current
 rule rescored that way reproduced every cell. Cells are false `CONFIRMED` / false `REFUTED`.
 
@@ -352,3 +363,6 @@ rule rescored that way reproduced every cell. Cells are false `CONFIRMED` / fals
   0.1% / 0.0% at 90% with 6 × 24 and 1.9% / 0.4% and 0.2% / 2.4% with 10 × 100, by widening every
   right-or-wrong interval: power at a 50% baseline fell from 11.0% to 5.8% at 6 × 24 and from 57.6%
   to 53.8% at 10 × 100 (2,000 studies each, `--baseline-accuracy 0.5`).
+- **A skew check on the item means that blocks `CONFIRMED`**, tried by the 2026-12-05 review in its
+  own simulation, described above. At 24 items it changed almost nothing: 6.57% to 6.54% false
+  `CONFIRMED` at a 10% baseline. At 100 items it removed the excess but cut power from 52% to 7.5%.

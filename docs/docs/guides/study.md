@@ -567,9 +567,12 @@ This table was rerun on 2026-12-13 with the current interval; the
 [error-rate page](https://github.com/mallochio/gepa/blob/study/examples/study/ERROR_RATES.md#right-or-wrong-scores-the-item-rule-holds-25-near-a-50-baseline-and-exceeds-it-far-from-50)
 has a dated note on what changed.
 
-The rule is unchanged: three corrections to the interval, tested on the same simulated studies,
-did not repair it at 24 items, and the error-rate page has a dated note on each. The summary
-instead prints the baseline's share beside the interval and warns when every score is 0 or 1 and the share is below 35% or above 65%:
+The rule is unchanged. Three corrections to the interval, tested on the same simulated studies,
+did not repair it at 24 items. Neither did the 2026-12-05 review's skew check on the item means,
+which blocked `CONFIRMED`: at 24 items it changed almost nothing (6.57% to 6.54% false `CONFIRMED`
+at a 10% baseline), and at 100 items it removed the excess but cut power from 52% to 7.5%. The
+error-rate page has a dated note on each. The summary instead prints the baseline's share beside
+the interval and warns when every score is 0 or 1 and the share is below 35% or above 65%:
 
 ```text
   confirm, also counting the choice of its 8 items: effect +0.5000 (95% CI +0.0921 to +0.9079); the baseline got 12% of these items right; this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
@@ -596,7 +599,19 @@ is fixed and the treatment does nothing on the held-out items. In the **spread**
 one in the table above, the treatment changes the same share of items either way and the rarer side
 flips each of them on only a few seeds. In the **whole-item** population the rarer side changes
 fewer items, and every changed item flips on about nine seeds in ten. Real models probably fall
-between. False `CONFIRMED` / false `REFUTED`, with 95% Monte Carlo intervals:
+between.
+
+A third population sits between the two. An independent review on 2026-12-05, on a different model,
+used its own simulation, not `item_simulation`: each item has a fixed baseline answer, the
+treatment's chance of being right on each item is drawn from a Beta distribution with mean equal
+to the baseline accuracy and concentration 2, and the true effect is zero. It measured false
+`CONFIRMED` only, with 10,000 studies per case and the interval as it was before it took the
+largest of its four variance terms: with 6 seeds × 24 items, 3.4% at a 30% baseline, 4.0% at 20%
+and 7.0% at 10%; at a 10% baseline with 10 seeds, 3.7% at 100 items and 3.0% at 400. It did not
+measure false `REFUTED` at high baselines.
+
+False `CONFIRMED` / false `REFUTED` in the two `item_simulation` populations, with 95% Monte Carlo
+intervals:
 
 | Baseline is right | Seeds × items | Spread population | Whole-item population |
 | ---: | ---: | --- | --- |
