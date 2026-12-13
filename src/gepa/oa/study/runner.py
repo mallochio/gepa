@@ -15,6 +15,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from gepa.oa.study.brief_rules import admit, before_rung
 from gepa.oa.study.campaign import Campaign
 from gepa.oa.study.checks import _budget_stop, _power_stop, _run_preflight, crash_verdict
 from gepa.oa.study.deciding import decide
@@ -22,6 +23,7 @@ from gepa.oa.study.extension import extend_target, run_seeds
 from gepa.oa.study.gate_ledger import last_gate_payload, terminal_gate
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger, MemoryLedger
+from gepa.oa.study.referee import RefereeError
 from gepa.oa.study.registration import _ensure_registration, exclusive_run, open_ledger
 from gepa.oa.study.run_boundary import run_one
 from gepa.oa.study.rung_gate import _apply_gate
@@ -51,17 +53,36 @@ def _sealed_split(
     opens = ledger.events("sealed_open")
     if len(opens) > 1:
         return _record_verdict(study, ledger, Verdict.INADMISSIBLE, "confirm split opened more than once")
+    release = getattr(study.splits.held_out, "release", None)
     if not opens:
         _, changed = spec_change(study, ledger)
         if changed is not None:
             return _record_verdict(study, ledger, Verdict.INADMISSIBLE, changed)
         claim()
+        refused = _released(study, ledger, release)
+        if refused is not None:
+            return refused
         ledger.append(
             "sealed_open",
             {"split": "confirm", "fingerprint": study.splits.confirm.fingerprint, "rung": rung.label},
         )
     elif opens[0]["payload"].get("split") != "confirm":
         return _record_verdict(study, ledger, Verdict.INADMISSIBLE, "sealed split is not the confirm split")
+    else:
+        return _released(study, ledger, release)
+    return None
+
+
+def _released(study: Study, ledger: Ledger, release: Callable[[str], None] | None) -> StudyResult | None:
+    """Fetch the held-out items from an outside referee, if one keeps them; a refusal ends the study."""
+    if release is None:
+        return None
+    try:
+        release(study.spec_hash())
+    except RefereeError as exc:
+        if not exc.refused:
+            raise
+        return _record_verdict(study, ledger, Verdict.INADMISSIBLE, str(exc))
     return None
 
 
@@ -103,7 +124,7 @@ def _run_rung(
     if _rung_gated(ledger, rung):
         gate = decide(ledger, f"reading the gate at rung {rung.label}", partial(terminal_gate, ledger, rung))
         return _record_verdict(study, ledger, *gate) if gate is not None else None
-    ready = _prepare_rung(study, ledger, rung, arms, campaign)
+    ready = before_rung(study, ledger, rung, campaign) or _prepare_rung(study, ledger, rung, arms, campaign)
     if ready is not None:
         return ready
     one = lambda arm, seed: run_one(study, ledger, rung, arm, seed, existing_runs)
@@ -123,7 +144,12 @@ def _run_rung(
 
 
 def run_study(study: Study, run_dir: str | Path | None = None, *, campaign: str | Path | None = None) -> StudyResult:
-    """Run or resume a study and return its verdict; ``campaign=`` runs it in that campaign's directory for the spec."""
+    """Run or resume a study and return its verdict; ``campaign=`` runs it in that campaign's directory for the spec.
+
+    A variant of a brief runs in its brief's campaign, so pass neither.
+    """
+    if study.variant is not None and run_dir is None and campaign is None:
+        campaign = study.variant.campaign
     path, joined = Campaign.locate(study, run_dir, campaign)
     path.mkdir(parents=True, exist_ok=True)
     with exclusive_run(path / "ledger.jsonl"):
@@ -149,8 +175,8 @@ def run_on_ledger(study: Study, ledger: Ledger, path: Path, campaign: Campaign |
 
 def _run_on_ledger(study: Study, ledger: Ledger, path: Path, campaign: Campaign | None) -> StudyResult:
     """Run or resume a study on a ledger the caller has locked (or a memory ledger)."""
-    if campaign is not None and ledger.last("verdict") is None:
-        campaign.verify()
+    if ledger.last("verdict") is None:
+        admit(study, ledger, campaign)
     registration = _ensure_registration(study, ledger)
     if registration is not None:
         return registration

@@ -161,11 +161,11 @@ def _ladder(study: Study, train: tuple[Any, ...], baseline: Arm, treatment: Arm)
     ladder = study.ladder or default_ladder(
         train_size=len(train),
         dev_size=len(study.splits.dev.items),
-        held_out_size=len(study.splits.held_out.items),
+        held_out_size=study.splits.held_out.size,
         arms=(baseline, treatment),
         program=study.program,
     )
-    validate_ladder(ladder, len(train), len(study.splits.dev.items), len(study.splits.held_out.items))
+    validate_ladder(ladder, len(train), len(study.splits.dev.items), study.splits.held_out.size)
     return ladder
 
 

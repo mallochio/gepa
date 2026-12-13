@@ -15,6 +15,7 @@ You need a little Python and some machine learning. The
 - [Install](#install)
 - [Write your study from the template](#write-your-study-from-the-template)
 - [Read the verdict](#read-the-verdict)
+- [A lead's brief and researchers' variants](#a-leads-brief-and-researchers-variants)
 - [Other language-model setups](#other-language-model-setups)
 - [Limits](#limits)
 
@@ -232,6 +233,28 @@ Reading a finished run with `Ledger.open` is fine. To write to a run directory, 
 | `INADMISSIBLE` | A rule was broken: a failed preflight, a crash, a spec that changed while the study was running, or a second look at the held-out data. | Fix the cause and start a new run directory. Do not edit the ledger. |
 
 The reference has [every cause of every verdict](../../docs/docs/guides/study.md#verdicts).
+
+## A lead's brief and researchers' variants
+
+A `Brief` splits one question between a research lead and the researchers, people or agents. The lead
+fixes the ends: the claim, the data and held-out data, the baseline, the checks, the ladder, a few
+settings in `fixed`, the budget, and `breadth`. A person approves and freezes the brief at a terminal;
+agents cannot approve. Researchers own the means: each idea is a variant of the treatment arm, declared
+with a reason and a kill rule before it runs.
+
+```python
+brief = Brief(study=build_study(), campaign="runs/spacing", fixed={"exposures": 5}, budget=40, breadth=4)
+brief.approve(by="Ana")                     # a person, at a terminal
+study = brief.variant(Arm("expanding", {...}), reason="...", kill_if="...")
+run_study(study)                            # dev rungs; held until 4 ideas have screened
+brief.learned(study, "expanding gaps learned as badly as massed ones")
+brief.promote(study, by="researcher 3")     # one variant faces the held-out data
+print(brief.sheet())                        # the whole state a fresh researcher needs
+```
+
+[`briefs/`](briefs/README.md) holds three draft briefs, each with the Markdown plan a careful researcher
+would write for the same work. To keep the held-out data away from the researchers' machines entirely,
+serve it with `serve_referee` and put `Referee(url)` in place of the held-out `Split`.
 
 ## Other language-model setups
 

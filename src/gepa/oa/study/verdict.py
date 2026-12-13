@@ -17,6 +17,14 @@ class SpecChangedError(ValueError):
     """Raised when a run directory is registered to a different spec and the call is refused."""
 
 
+class BriefHoldError(RuntimeError):
+    """Raised when a brief holds a study until someone acts; nothing is written, and a rerun resumes it.
+
+    The brief holds a study when it is still a draft, before ``breadth`` ideas have screened, and at the
+    confirm rung until the lead promotes it.
+    """
+
+
 @dataclass(frozen=True)
 class StudyResult:
     """The verdict read back from the ledger."""

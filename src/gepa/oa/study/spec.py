@@ -40,6 +40,7 @@ from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.validation import validate_study
 
 if TYPE_CHECKING:
+    from gepa.oa.study.brief import Variant
     from gepa.oa.study.study_check import StudyCheck
 
 __all__ = [
@@ -68,7 +69,7 @@ def _compose(study: Study) -> tuple[PreflightCheck, ...]:
         raise ValueError("pass checks= and harness=, or preflight=, not both; checks= already adds the core checks")
     own = tuple(study.checks or ())
     roots = [study.evaluator, *(base_function(getattr(check.check, "_check", check.check)) for check in own)]
-    return _Composed((split_disjointness_check(), *harness_checks(roots, study.harness), *own))
+    return _Composed((split_disjointness_check(study.splits), *harness_checks(roots, study.harness), *own))
 
 
 def _preflight_payload(checks: tuple[PreflightCheck, ...]) -> list[dict[str, Any]]:
@@ -142,6 +143,7 @@ class Study:
     population: str = ""
     checks: Sequence[PreflightCheck] | None = None
     harness: Sequence[str | Path] | Mapping[str | Path, str] = ()
+    variant: Variant | None = None
 
     def __post_init__(self) -> None:
         """Reject an unnamed study, a duplicate arm, or an impossible plan."""
@@ -154,7 +156,7 @@ class Study:
         if self.checks is not None or self.harness:
             object.__setattr__(self, "preflight", _compose(self))
         elif not self.preflight:
-            object.__setattr__(self, "preflight", (split_disjointness_check(),))
+            object.__setattr__(self, "preflight", (split_disjointness_check(self.splits),))
         if isinstance(self.treatment, Search):
             rungs = {rung.label: rung for rung in self.ladder.rungs}
             if self.treatment.rung not in rungs:
@@ -165,6 +167,8 @@ class Study:
         for check in self.preflight:
             if isinstance(check.check, _PlainCheck):
                 check.check.spec_fingerprint()
+        if self.variant is not None:
+            self.variant.validate(self)
 
     def check(self, *, pilot: bool = True) -> StudyCheck:
         """Return a dry-run report, optionally evaluating two pilot pairs per arm."""
@@ -175,8 +179,12 @@ class Study:
         return render_sheet(self)
 
     def spec_payload(self) -> dict[str, Any]:
-        """Return the complete, hashable payload of the frozen spec; ``why`` and ``population`` only when set."""
-        stated = {key: value for key, value in (("why", self.why), ("population", self.population)) if value}
+        """Return the complete, hashable payload of the frozen spec; ``why``, ``population`` and ``variant`` only when set."""
+        stated: dict[str, Any] = {
+            key: value for key, value in (("why", self.why), ("population", self.population)) if value
+        }
+        if self.variant is not None:
+            stated["variant"] = self.variant.payload()
         return {
             **stated,
             "name": self.name,

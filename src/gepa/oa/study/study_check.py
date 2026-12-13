@@ -258,10 +258,10 @@ def _split_lines(study: Study) -> list[str]:
     """Return split sizes and whether each rung's example count fits."""
     lines = [
         "  splits",
-        f"    dev {len(study.splits.dev.items)}, held-out {len(study.splits.held_out.items)}",
+        f"    dev {study.splits.dev.size}, held-out {study.splits.held_out.size}",
     ]
     for rung in study.ladder.rungs:
-        available = len(study.splits.for_role(rung.role).items)
+        available = study.splits.for_role(rung.role).size
         flag = "" if rung.examples <= available else f"  SHORT: split has {available}"
         lines.append(f"    {rung.label:<16} uses {rung.examples} of {available}{flag}")
     duplicates = near_duplicate_warning(study)

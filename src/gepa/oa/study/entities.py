@@ -6,10 +6,13 @@ import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from itertools import pairwise
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from gepa.oa.study.fingerprint import canonical_json, stable_value
 from gepa.oa.study.synthetic import Rung
+
+if TYPE_CHECKING:
+    from gepa.oa.study.referee import Referee
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,11 @@ class Split:
             raise ValueError("split cluster_key must be non-empty when set")
 
     @property
+    def size(self) -> int:
+        """Return the number of items."""
+        return len(self.items)
+
+    @property
     def fingerprint(self) -> str:
         """Return the SHA-256 fingerprint of the split's name, items, and cluster key."""
         encoded = canonical_json({"name": self.name, "items": self.items, "cluster_key": self.cluster_key}).encode()
@@ -57,10 +65,14 @@ class Split:
 
 @dataclass(frozen=True)
 class Splits:
-    """The development split used by screens and scale rungs, and the sealed held-out split."""
+    """The development split used by screens and scale rungs, and the sealed held-out split.
+
+    The held-out split is a local ``Split``, or a ``Referee`` that keeps the items outside until the
+    confirm rung opens them.
+    """
 
     dev: Split
-    held_out: Split
+    held_out: Split | Referee
 
     def __post_init__(self) -> None:
         """Reject development and held-out splits that reuse the same name."""
@@ -73,11 +85,11 @@ class Splits:
         return self.dev
 
     @property
-    def confirm(self) -> Split:
+    def confirm(self) -> Split | Referee:
         """Return the held-out split under its older name."""
         return self.held_out
 
-    def for_role(self, role: str) -> Split:
+    def for_role(self, role: str) -> Split | Referee:
         """Return the held-out split for a confirm rung, else the development split."""
         return self.held_out if role == "confirm" else self.dev
 
@@ -231,7 +243,7 @@ class RunContext:
     rung: Rung
     arm: Arm
     seed: int
-    split: Split
+    split: Split | Referee
     example: Any | None = None
 
     def __getattr__(self, name: str) -> Any:

@@ -39,7 +39,7 @@ def _claim_lines(study: Study) -> list[str]:
     better = "higher" if claim.direction == "higher" else "lower"
     covers = "seeds and the choice of items" if claim.covers == "seeds_and_items" else "seeds on these items"
     lines = [
-        f"- Metric `{claim.metric}`, {better} is better. The smallest effect that matters is "
+        f"- Metric `{claim.metric}`; the claim is that the treatment makes it {better}. The smallest effect that matters is "
         f"{_number(claim.smallest_effect)}, and the expected seed-to-seed SD of the difference is "
         f"{_number(claim.expected_seed_sd)}.",
         f"- Confirmed only when the whole {1 - claim.alpha:.0%} confirm interval is on the better side of zero; "
@@ -77,6 +77,12 @@ def render_sheet(study: Study) -> str:
     if study.why:
         lines += [f"**Why.** {study.why}", ""]
     lines += [f"**Hypothesis.** {study.hypothesis}", ""]
+    if study.variant is not None:
+        lines += [
+            f"**Variant** of brief `{study.variant.brief[:12]}`. Reason: {study.variant.reason} "
+            f"Kill if: {study.variant.kill_if}",
+            "",
+        ]
     if study.population:
         lines += [f"**Population.** {study.population}", ""]
     lines += ["## Arms", "", _arm("Baseline", study.baseline), _arm("Treatment", study.treatment), ""]
@@ -85,8 +91,9 @@ def render_sheet(study: Study) -> str:
     lines += [
         "## Data",
         "",
-        f"- Development split `{dev.name}`: {len(dev.items)} items.",
-        f"- Held-out split `{held_out.name}`: {len(held_out.items)} items, read once at the confirm rung.",
+        f"- Development split `{dev.name}`: {dev.size} items.",
+        f"- Held-out split `{held_out.name}`: {held_out.size} items, read once at the confirm rung"
+        + (f", kept by the referee at {url} until then." if (url := getattr(held_out, "url", None)) else "."),
         "",
     ]
     lines += ["## Ladder", "", *_ladder_lines(study), ""]

@@ -20,7 +20,7 @@ from typing import Any
 from gepa.oa.study.fingerprint import canonical_json
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.ledger import Ledger, LedgerIntegrityError
-from gepa.oa.study.spec import Split, Study
+from gepa.oa.study.spec import Study
 from gepa.oa.study.verdict import SpecChangedError, StudyResult, _record_verdict
 
 if sys.platform != "win32":
@@ -35,8 +35,10 @@ def _lock(handle: Any) -> None:
         fcntl.flock(handle, fcntl.LOCK_EX)
 
 
-def _content_digest(split: Split) -> str:
+def _content_digest(split: Any) -> str:
     """Return a SHA-256 digest of a split's items by their content alone: no split key, name, or order."""
+    if hasattr(split, "digest"):
+        return split.digest
     entries = sorted(canonical_json(item) for item in split.items)
     return hashlib.sha256("\n".join(entries).encode()).hexdigest()
 

@@ -106,7 +106,7 @@ def test_sheet_states_the_registered_plan_without_running_it() -> None:
     assert "**Why.** Cross-entropy alone rewards overconfidence." in sheet
     assert "`ce`: cross-entropy only" in sheet
     assert "`ce+brier`: `{'brier': 0.75}`" in sheet
-    assert "Metric `ece`, lower is better" in sheet
+    assert "Metric `ece`; the claim is that the treatment makes it lower" in sheet
     assert "Guard `f1` (higher is better) may not get worse by more than 0.01." in sheet
     assert "| screen-300 (screen) | 300 | dev-docs | 10 | 20 |" in sheet
     assert "| scale | 600 | dev-docs | 10 | 20 |" in sheet

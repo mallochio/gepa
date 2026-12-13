@@ -410,6 +410,49 @@ name of every preflight check, the rules the runner enforces, and the spec hash.
 writes nothing. Hand it to a reviewer, or to a coding agent in place of a hand-written Markdown
 spec; the rules it lists are the ones `run_study` enforces.
 
+## `Brief`: a lead's frozen plan and researchers' variants
+
+`Brief(study, campaign, fixed={}, budget=None, breadth=1, drafted_by="", open="")` is one question
+split between a research lead, who sets the bar, and researchers, who do the work. `study` is the
+lead's plan. Its claim, splits, baseline, checks, ladder, and evaluator are the ends no researcher may
+change. `fixed` names treatment settings that stay fixed too. `budget` is in the ladder's cost units
+and covers every variant in the campaign together. `breadth` is how many different ideas must screen
+before any idea runs a later rung. `open` says in words what the open settings do.
+
+- `brief.approve(by=name)` approves and freezes the brief. It prints the sheet and asks the person
+  to type the start of the brief hash at an interactive terminal; without a terminal it refuses, so
+  an agent cannot approve. The campaign records who drafted and who approved. A campaign holds one
+  brief; approve a changed brief in a new campaign directory.
+- `brief.variant(arm, reason=..., kill_if=...)` returns a `Study` of one idea: the lead's study with
+  this treatment. Both strings are required and enter the spec hash. A variant that changes a fixed
+  setting or any end raises `ValueError` when it is built.
+- `run_study(variant)` runs in the brief's campaign. The runner refuses an unapproved brief, a study
+  without a variant in a brief's campaign, and changed ends. It raises `BriefHoldError` and writes
+  nothing when a variant must wait: before `breadth` ideas have screened, and at the confirm rung
+  until a variant is promoted. Rerun the same command once the wait is over. A rung that would take
+  the campaign over its budget ends the variant `UNAFFORDABLE`; a variant other than the promoted one
+  that reaches the confirm rung ends `INADMISSIBLE`.
+- `brief.learned(variant, note)` records what an idea taught, most often why its kill rule fired.
+- `brief.promote(variant, by=name)` picks the one variant that faces the held-out data, after its
+  last development rung passed. A second promotion is refused.
+- `brief.sheet()` renders the brief, what researchers may change, the rules, and every variant with
+  its reason, kill rule, furthest rung, verdict, and notes. A fresh agent can resume from it alone.
+
+The statistics do not change: only the promoted variant opens the held-out data, once. A `Study`
+built without a brief keeps its spec hash, since `variant` enters the hash only when set. DSPy
+studies cannot be briefed yet.
+
+## `Referee`: held-out data outside the researchers' machine
+
+`serve_referee(items, name="held-out", record="referee.jsonl", port=...)` runs a small HTTP server
+that keeps the held-out items and releases them to one spec hash, once, writing each release and
+refusal to its own hash-chained record. `Referee(url)` takes the place of the held-out `Split` in
+`Splits`. It knows the split's name, size, fingerprint, content digest, and the hashes of its keys,
+so the spec hash pins the items and the split-disjointness check compares key hashes, but the items
+arrive only when the confirm rung opens the held-out split. A refusal ends the study `INADMISSIBLE`;
+an unreachable referee raises `RefereeError` and the run resumes on rerun. The referee holds data
+and counts looks; it does not run the evaluator.
+
 ## `StudyCheck`
 
 `study.check()` returns a `StudyCheck`.

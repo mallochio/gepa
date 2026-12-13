@@ -6,7 +6,7 @@ import warnings
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
-from gepa.oa.study.preflight.core import near_duplicates, split_keys
+from gepa.oa.study.preflight.core import near_duplicates, overlapping_keys
 from gepa.oa.study.stats import MAX_SAMPLE_SIZE, fits, seeds_for_power
 
 if TYPE_CHECKING:
@@ -71,9 +71,7 @@ def _check_budget(study: Study) -> None:
 
 def _check_splits(study: Study) -> None:
     """Reject development and held-out splits that overlap."""
-    dev = set(split_keys(study.splits.dev))
-    held_out = set(split_keys(study.splits.held_out))
-    overlap = sorted(dev & held_out)
+    overlap = overlapping_keys(study.splits.dev, study.splits.held_out)
     if overlap:
         raise ValueError(
             f"development and held-out splits overlap on {len(overlap)} items, for example {overlap[0]!r}. "

@@ -14,6 +14,8 @@ inconclusive verdict.
 
 The main public pieces are:
 
+* :mod:`gepa.oa.study.brief` — a lead's frozen brief and the variants researchers try inside it.
+* :mod:`gepa.oa.study.referee` — an outside referee that keeps the held-out items until the confirm rung.
 * :mod:`gepa.oa.study.spec` — frozen study specs, arms, splits, and hashing.
 * :mod:`gepa.oa.study.ladders` — named screen, scale, and confirm rungs for a ladder.
 * :mod:`gepa.oa.study.search` — a search treatment that hands a winner to the ladder.
@@ -33,6 +35,7 @@ The main public pieces are:
 Nothing here depends on an LLM, NumPy, or an optional extra.
 """
 
+from gepa.oa.study.brief import Brief, Variant
 from gepa.oa.study.deciding import GauntletInternalError
 from gepa.oa.study.gates import (
     EffectType,
@@ -46,6 +49,7 @@ from gepa.oa.study.gates import (
 from gepa.oa.study.ladders import confirm, ladder, scale, screen
 from gepa.oa.study.ledger import Ledger, LedgerIntegrityError
 from gepa.oa.study.preflight import CheckResult, PreflightCheck, check, split_disjointness_check
+from gepa.oa.study.referee import Referee, RefereeError, serve_referee
 from gepa.oa.study.registration import register_study
 from gepa.oa.study.runner import StudyResult, run_study
 from gepa.oa.study.sealed import open_confirm_split
@@ -74,10 +78,16 @@ from gepa.oa.study.study_check import StudyCheck, check_study
 from gepa.oa.study.synthetic import PairedSample, Rung, SyntheticEffect, SyntheticEvaluator, analyze_sample
 from gepa.oa.study.t_test import paired_t_test
 from gepa.oa.study.trend import GrowthPower, TrendFit, TrendPoint, fit_trend, growth_power
-from gepa.oa.study.verdict import SpecChangedError
+from gepa.oa.study.verdict import BriefHoldError, SpecChangedError
 
 __all__ = [
     "Arm",
+    "Brief",
+    "BriefHoldError",
+    "Referee",
+    "RefereeError",
+    "Variant",
+    "serve_referee",
     "CheckResult",
     "Claim",
     "EvaluationResult",

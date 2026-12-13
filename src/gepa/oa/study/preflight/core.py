@@ -64,7 +64,7 @@ def deterministic_replay(evaluator: Any) -> PreflightCheck:
     return PreflightCheck("core: deterministic replay", check)
 
 
-def split_keys(split: Split) -> list[str]:
+def split_keys(split: Any) -> list[str]:
     """Return each item's declared cluster key, or its repr when unkeyed."""
     keys: list[str] = []
     for item in split.items:
@@ -92,21 +92,43 @@ def _text_keys(split: Split) -> list[str]:
     return [item if isinstance(item, str) else key for item, key in zip(split.items, split_keys(split), strict=True)]
 
 
-def near_duplicates(dev: Split, held_out: Split) -> list[str]:
-    """Return held-out keys that differ from a development key only in case or whitespace."""
+def key_hash(key: str) -> str:
+    """Return the SHA-256 of one item key, so overlap can be checked without revealing held-out items."""
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def overlapping_keys(dev: Split, held_out: Any) -> list[str]:
+    """Return the development keys that are also held-out keys; a referee's keys are compared by their hashes."""
+    hashes = getattr(held_out, "key_hashes", None)
+    if hashes is not None:
+        return sorted({key for key in split_keys(dev) if key_hash(key) in hashes})
+    return sorted(set(split_keys(dev)).intersection(split_keys(held_out)))
+
+
+def near_duplicates(dev: Split, held_out: Any) -> list[str]:
+    """Return held-out keys that differ from a development key only in case or whitespace; none for a referee."""
+    if hasattr(held_out, "key_hashes"):
+        return []
     exact = set(_text_keys(dev))
     loose = {_loose(key) for key in exact}
     return [key for key in _text_keys(held_out) if key not in exact and _loose(key) in loose]
 
 
-def held_out_digest(split: Split) -> str:
+def held_out_digest(split: Any) -> str:
     """Return the key-based digest the guard wrote before the content-only change, kept to recognise those records."""
+    if hasattr(split, "digest"):
+        return split.digest
     entries = sorted(canonical_json([key, item]) for key, item in zip(split_keys(split), split.items, strict=True))
     return hashlib.sha256("\n".join(entries).encode()).hexdigest()
 
 
-def held_out_content_digest(split: Split) -> str:
-    """Return a SHA-256 digest of a split's items by their content alone: no key, split name, or order."""
+def held_out_content_digest(split: Any) -> str:
+    """Return a SHA-256 digest of a split's items by their content alone: no key, split name, or order.
+
+    A referee declares this digest itself, so the items need not be on this machine.
+    """
+    if hasattr(split, "digest"):
+        return split.digest
     entries = sorted(canonical_json(item) for item in split.items)
     return hashlib.sha256("\n".join(entries).encode()).hexdigest()
 
@@ -184,8 +206,22 @@ def split_disjointness(candidate: Any, context: RunContext) -> CheckResult:
     return CheckResult(True, "development and held-out splits are disjoint")
 
 
-def split_disjointness_check() -> PreflightCheck:
-    """Return the split-disjointness check as a reusable preflight check."""
+def referee_disjointness(candidate: Any, context: RunContext) -> CheckResult:
+    """Fail if a development key hashes to a key the referee holds."""
+    del candidate
+    study: Study | None = getattr(context, "study", None)
+    if study is None:
+        return CheckResult(False, "split check has no study context")
+    overlap = overlapping_keys(study.splits.dev, study.splits.held_out)
+    if overlap:
+        return CheckResult(False, f"development items {overlap[:3]} are also held by the referee")
+    return CheckResult(True, "no development key matches a key the referee holds")
+
+
+def split_disjointness_check(splits: Any = None) -> PreflightCheck:
+    """Return the split-disjointness check; for a held-out split kept by a referee, it compares key hashes."""
+    if splits is not None and hasattr(splits.held_out, "key_hashes"):
+        return PreflightCheck("core: splits disjoint", referee_disjointness)
     return PreflightCheck("core: splits disjoint", split_disjointness)
 
 
@@ -194,7 +230,9 @@ def _study_check(check: PreflightCheck) -> Callable[[Any, RunContext], CheckResu
     callback = check.check
     if type(callback) is FingerprintedCheck:
         callback = cast(FingerprintedCheck, callback)._check
-    if callback is split_disjointness or (type(callback) is FunctionType and callback in _HELD_OUT_CHECKS):
+    if callback in (split_disjointness, referee_disjointness) or (
+        type(callback) is FunctionType and callback in _HELD_OUT_CHECKS
+    ):
         return callback
     return None
 
