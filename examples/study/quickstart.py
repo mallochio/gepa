@@ -1,7 +1,7 @@
 """The smallest useful Study, with a stand-in evaluator.
 
-Run ``uv run python -m examples.study.quickstart`` to see ``study.check()``, or add ``--run`` to run
-the study into ``runs/tiny-lift`` and print its summary. Replace ``score`` with your own training and
+Run ``uv run python -m examples.study.quickstart`` to see ``study.check()``, add ``--sheet`` to print
+the spec sheet, or add ``--run`` to run the study into ``runs/tiny-lift`` and print its summary. Replace ``score`` with your own training and
 evaluation function, then call ``run_study(build_study(), "runs/tiny-lift")``.
 """
 
@@ -29,8 +29,10 @@ def build_study() -> Study:
     return Study(
         name="tiny-lift",
         hypothesis="A lift of 0.08 raises the score.",
-        baseline=Arm("baseline", {"lift": 0.0}),
-        treatment=Arm("treatment", {"lift": 0.08}),
+        why="A stand-in for your own change; replace it with the reason you expect the treatment to help.",
+        population="the 240 numbered stand-in items, split 120 and 120",
+        baseline=Arm("baseline", {"lift": 0.0}, change="no lift"),
+        treatment=Arm("treatment", {"lift": 0.08}, change="adds 0.08 to every score"),
         evaluator=score,
         splits=Splits(
             dev=Split("dev", tuple(range(120))),
@@ -41,12 +43,15 @@ def build_study() -> Study:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Print the dry run, or run the study into ``runs/tiny-lift`` and print its summary."""
+    """Print the dry run or the spec sheet, or run the study into ``runs/tiny-lift`` and print its summary."""
     parser = argparse.ArgumentParser(description="Check the quickstart Study, or run it.")
     parser.add_argument("--run", action="store_true", help="run the study into runs/tiny-lift")
+    parser.add_argument("--sheet", action="store_true", help="print the spec sheet and stop")
     args = parser.parse_args(argv)
     study = build_study()
-    if args.run:
+    if args.sheet:
+        print(study.sheet())
+    elif args.run:
         print(run_study(study, "runs/tiny-lift").summary)
     else:
         print(study.check())

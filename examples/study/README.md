@@ -28,7 +28,8 @@ uv pip install --index-url https://download.pytorch.org/whl/cpu torch numpy
 
 Gauntlet itself needs only the standard library; torch is for the examples.
 `uv run python -m examples.study.quickstart` checks a study around a fake evaluator in a second. Add
-`--run` to run it into `runs/tiny-lift`, the ledger the guide's reading example reads.
+`--sheet` to print its spec sheet, or `--run` to run it into `runs/tiny-lift`, the ledger the guide's
+reading example reads.
 
 ## Write your study from the template
 
@@ -115,6 +116,14 @@ def tracked(settings):  # tracked: names the plain value LIMIT
 def untracked(settings):  # not tracked: changing Config.limit at run time moves nothing
     return CheckResult(Config.limit > 0, f"limit {Config.limit}")
 ```
+
+### Read your spec as a sheet
+
+`print(build_study().sheet())` renders the Study as one Markdown page: why, hypothesis, population,
+arms, claim, data, ladder, checks, the rules the runner enforces, and the spec hash. It runs nothing.
+Share it for review, or give it to a coding agent instead of a hand-written Markdown spec: it comes
+from the same object the runner enforces, so it cannot drift from the plan. Set `why`, `population`,
+and each arm's `change` so the sheet says what the arms do without the reader opening your code.
 
 ### Run the dry run and act on it
 

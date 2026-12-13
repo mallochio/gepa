@@ -34,6 +34,7 @@ from gepa.oa.study.preflight import PreflightCheck, split_disjointness_check
 from gepa.oa.study.preflight._types import _PlainCheck
 from gepa.oa.study.preflight.inputs import base_function
 from gepa.oa.study.search import Search
+from gepa.oa.study.sheet import render_sheet
 from gepa.oa.study.study_check import check_study
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.validation import validate_study
@@ -168,6 +169,10 @@ class Study:
     def check(self, *, pilot: bool = True) -> StudyCheck:
         """Return a dry-run report, optionally evaluating two pilot pairs per arm."""
         return check_study(self, pilot=pilot)
+
+    def sheet(self) -> str:
+        """Return the study as a Markdown spec sheet to read, share, or hand to an agent; it runs nothing."""
+        return render_sheet(self)
 
     def spec_payload(self) -> dict[str, Any]:
         """Return the complete, hashable payload of the frozen spec; ``why`` and ``population`` only when set."""

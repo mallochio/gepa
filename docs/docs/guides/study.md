@@ -401,6 +401,15 @@ hash. Running the same Study in the same directory later resumes from that regis
 | `ledger_path` | `Path` | The `ledger.jsonl` that holds the record. |
 | `summary` | `str` | The printed summary. It is also stored in the ledger's verdict record. |
 
+## `study.sheet()`
+
+`study.sheet()` returns the Study as a Markdown spec sheet: the name, `why`, `hypothesis`,
+`population`, both arms (each arm's `change`, or its candidate when `change` is empty), the claim
+with its guards, both splits, one table row per rung with its compute, split, seeds, and items, the
+name of every preflight check, the rules the runner enforces, and the spec hash. It runs nothing and
+writes nothing. Hand it to a reviewer, or to a coding agent in place of a hand-written Markdown
+spec; the rules it lists are the ones `run_study` enforces.
+
 ## `StudyCheck`
 
 `study.check()` returns a `StudyCheck`.
