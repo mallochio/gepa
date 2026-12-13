@@ -23,7 +23,7 @@ import random
 import statistics
 from collections.abc import Hashable, Sequence
 
-from gepa.oa.study.estimates import EffectEstimate
+from gepa.oa.study.estimates import EffectEstimate, sample_sd
 
 MAX_SAMPLE_SIZE = 10_000_000
 
@@ -108,7 +108,7 @@ def paired_bootstrap(
     generator = _rng(rng)
     bootstrap_means = [sum(generator.choices(deltas, k=n)) / n for _ in range(n_resamples)]
     ci_low, ci_high = _interval(bootstrap_means, confidence)
-    unit_sd = statistics.stdev(deltas) if n > 1 else 0.0
+    unit_sd = sample_sd(deltas) if n > 1 else 0.0
     return EffectEstimate(
         estimate=estimate,
         ci_low=ci_low,
@@ -180,7 +180,7 @@ def cluster_bootstrap(
             bootstrap_means.append(numerator / denominator)
 
     ci_low, ci_high = _interval(bootstrap_means, confidence)
-    unit_sd = statistics.stdev(cluster_means) if seeds > 1 else 0.0
+    unit_sd = sample_sd(cluster_means) if seeds > 1 else 0.0
     return EffectEstimate(
         estimate=estimate,
         ci_low=ci_low,

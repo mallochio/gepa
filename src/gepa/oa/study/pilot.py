@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import statistics
 from typing import TYPE_CHECKING
 
 from gepa.oa.study.entities import Arm, EvaluationResult, RunContext, Split, as_evaluation_result
+from gepa.oa.study.estimates import sample_sd
 from gepa.oa.study.item_baseline import pilot_lines
 from gepa.oa.study.item_scores import recorded_item_scores, shape_problem
 from gepa.oa.study.search import Search
@@ -46,7 +46,7 @@ def pilot_run(study: Study, seeds: int = 2) -> tuple[dict[str, dict[str, float]]
         if len(arms) == 2:
             claim = [metrics[arm.name].get(study.claim.metric, 0.0) for arm in arms]
             deltas.append(claim[1] - claim[0])
-    observed = statistics.stdev(deltas) if len(deltas) > 1 else None
+    observed = sample_sd(deltas) if len(deltas) > 1 else None
     span = f"{first}-{first + seeds - 1}"
     subject = f"{seeds} paired seeds {span} on {rung.label}; observed paired SD {observed or 0:.4g}"
     line = f"  pilot        {subject}" if len(arms) == 2 else "  pilot        search treatment resolved at run"

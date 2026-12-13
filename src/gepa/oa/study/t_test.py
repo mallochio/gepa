@@ -6,7 +6,7 @@ import math
 import statistics
 from collections.abc import Sequence
 
-from gepa.oa.study.estimates import EffectEstimate
+from gepa.oa.study.estimates import EffectEstimate, sample_sd
 from gepa.oa.study.tdist import t_quantile
 
 
@@ -18,7 +18,7 @@ def mean_t_test(values: Sequence[float], *, confidence: float = 0.95) -> EffectE
         raise ValueError(f"confidence must be in (0, 1), got {confidence}")
     count = len(values)
     estimate = statistics.fmean(values)
-    unit_sd = statistics.stdev(values)
+    unit_sd = sample_sd(values)
     standard_error = unit_sd / math.sqrt(count)
     critical = t_quantile(1.0 - (1.0 - confidence) / 2.0, count - 1)
     return EffectEstimate(

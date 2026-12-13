@@ -35,7 +35,7 @@ import statistics
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
-from gepa.oa.study.estimates import EffectEstimate
+from gepa.oa.study.estimates import EffectEstimate, sample_sd
 from gepa.oa.study.gates import EffectType, GateAction, GateConfig, decide_gate, expected_effect
 from gepa.oa.study.item_interval import interval_from_terms
 from gepa.oa.study.skew import FALSE_FLAG_RATE, MIN_PAIRS
@@ -161,7 +161,7 @@ def _analysis(values: list[float], alpha: float) -> EffectEstimate:
     """Return the paired t interval for one rung's seed means."""
     count = len(values)
     estimate = statistics.fmean(values)
-    unit_sd = statistics.stdev(values) if count > 1 else 0.0
+    unit_sd = sample_sd(values) if count > 1 else 0.0
     standard_error = unit_sd / math.sqrt(count)
     critical = _critical(count, alpha)
     return EffectEstimate(

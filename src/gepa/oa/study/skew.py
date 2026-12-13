@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
+from gepa.oa.study.estimates import sample_sd
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.pairs import improvements
 
@@ -76,7 +77,7 @@ class SkewCheck:
 
 def _mean_scaled(values: Sequence[float]) -> list[float]:
     """Return one rung's values centred on their mean and scaled by their SD; all zero when they do not vary."""
-    spread = statistics.stdev(values)
+    spread = sample_sd(values)
     if spread <= 0.0:
         return [0.0] * len(values)
     centre = statistics.fmean(values)

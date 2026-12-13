@@ -226,6 +226,5 @@ def test_every_deciding_step_in_the_runner_and_the_verdict_runs_inside_decide() 
 
     assert {node.id for node in used} == DECIDING
     assert all(id(node) in guarded for node in used), [node.id for node in used if id(node) not in guarded]
-    assert [ast.unparse(statement) for statement in record.body[1:]] == [
-        "return decide(ledger, 'recording the verdict', lambda: _write_verdict(study, ledger, verdict, reason))"
-    ]
+    expected = "return decide(ledger, 'recording the verdict', lambda: _write_verdict(study, ledger, verdict, reason))"
+    assert [ast.dump(statement) for statement in record.body[1:]] == [ast.dump(ast.parse(expected).body[0])]
