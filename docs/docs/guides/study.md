@@ -362,9 +362,13 @@ when:
 
 Resuming, rerunning the same spec, and a fresh held-out split, even one that reuses item ids, all run.
 An incomplete last line of `campaign.jsonl`, left by a crash mid-write, is dropped and noted in the
-record. Any other damage stops the run with an error, and nothing is written to the study. A run
-directory outside every campaign is unchanged: the spec hash, the ledger, and resume are as before, and
-no other directory is checked. A damaged `campaign.jsonl` stops a finished study too: rerunning it raises the same error with how to repair the record, and the study's stored verdict is left as it is.
+record. A run's own `ledger.jsonl` drops an incomplete last line the same way when it next opens, with no
+note, so the run resumes from its last complete record and matches an uninterrupted run byte for byte. A
+held-out run whose record was lost is evaluated again, and the held-out split still opens once. Any other
+damage stops the run with an error, and nothing is written to the study. A run directory outside every
+campaign is unchanged: the spec hash, the ledger, and resume are as before, and no other directory is
+checked. A damaged `campaign.jsonl` stops a finished study too: rerunning it raises the same error with how
+to repair the record, and the study's stored verdict is left as it is.
 
 A run directory takes one process at a time, with or without a campaign. A second `run_study`,
 `open_confirm_split`, or `register_study` on the same directory is refused at once, with an error that names the directory.
@@ -1067,9 +1071,9 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
 - **A campaign lives in a directory you control.** It does not protect against a second campaign
   folder, a run directory outside every campaign, never passing `campaign=`, deleting or cutting the
   end of `campaign.jsonl`, or editing its last line and recomputing that hash. A held-out set with one
-  item changed counts as fresh. Rerunning a finished study returns its stored verdict without reading
-  the record. A crash between a study write and its campaign record, followed by a cut of that entry, can
-  repeat a look. Closing these needs a process that holds the record and the held-out items out of your
+  item changed counts as fresh. Outside a campaign, rerunning a finished study returns its stored verdict
+  without checking any record. A crash between a study write and its campaign record, followed by a cut of
+  that entry, can repeat a look. Closing these needs a process that holds the record and the held-out items out of your
   code's reach.
 - **File tracking stops at Python source.** With `checks=` or `harness=`, Gauntlet hashes the project
   modules your evaluator and checks reach through their globals. A notebook, a data or config file,

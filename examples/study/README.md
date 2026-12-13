@@ -334,11 +334,11 @@ SST-2 study on a local model.
 - **A campaign is a directory you control.** It does not protect against a second campaign folder, a run
   outside every campaign, never passing `campaign=`, deleting or cutting the end of `campaign.jsonl` (or
   editing its last line and recomputing that hash), a held-out set with one item changed (it counts as
-  fresh), or rerunning a finished study, which returns its stored verdict without reading the record. Only
-  a process that holds the record and the held-out items out of your code's reach could stop these. A cut
-  of the ledger after its held-out opening repeats the look outside a campaign; inside one it is refused,
-  except that a crash after a held-out write and before its campaign record, followed by a cut of that
-  ledger record, still repeats the look.
+  fresh). Outside a campaign, rerunning a finished study returns its stored verdict without checking any
+  record. Only a process that holds the record and the held-out items out of your code's reach could stop
+  these. A cut of the ledger after its held-out opening repeats the look outside a campaign; inside one it
+  is refused, except that a crash after a held-out write and before its campaign record, followed by a cut
+  of that ledger record, still repeats the look.
 - **This is an input boundary, not a sandbox.** Gauntlet withholds held-out items from evaluator inputs before confirm. Code in the same process can still find them in files, module globals, or Python frames and objects.
 - **It runs your code in your process.** There is no scheduler, GPU provisioning, or retry. A long
   study is a series of runs on the same directory.
