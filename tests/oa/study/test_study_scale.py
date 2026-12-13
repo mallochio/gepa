@@ -26,7 +26,11 @@ from gepa.oa.study import (
     Split,
     Splits,
     Study,
+    Verdict,
+    confirm,
+    ladder,
     run_study,
+    screen,
 )
 
 CONSTANTS = (1e-310, 1e-170, 1e-8, 3.0, 1e8, 1e49)
@@ -43,8 +47,8 @@ EXPECTED = {
 }
 
 
-def _items(kind: str, c: float) -> Callable[[str, RunContext], EvaluationResult]:
-    """Return an evaluator that scores 16 items per run, everything multiplied by ``c``."""
+def _items(kind: str, c: float, offset: float = 0.0) -> Callable[[str, RunContext], EvaluationResult]:
+    """Return an evaluator that scores 16 items per run, everything multiplied by ``c`` and then shifted by ``offset``."""
 
     def evaluate(candidate: str, context: RunContext) -> EvaluationResult:
         noise = random.Random(f"{candidate}-{context.seed}-{context.rung.label}-{kind}")
@@ -77,7 +81,7 @@ def _growth(c: float) -> Callable[[str, RunContext], dict[str, float]]:
     return evaluate
 
 
-def _scenario(kind: str, c: float) -> Study:
+def _scenario(kind: str, c: float, offset: float = 0.0) -> Study:
     """Return one scenario's study with its scores and its smallest effect multiplied by ``c``."""
     if kind == "extend":
         rungs = (Rung("screen", 1.0, 48, 4, 1.0, "screen", 12), Rung("scale", 2.0, 48, 4, 2.0, "scale", 8))
@@ -89,7 +93,7 @@ def _scenario(kind: str, c: float) -> Study:
         claim = Claim(smallest_effect=0.1 * c, expected_seed_sd=0.03 * c, covers=covers)
         screen, scale = Rung("screen", 1.0, 16, 4, 1.0, "screen"), Rung("scale", 2.0, 16, 4, 2.0, "scale", seed_cap=8)
         ladder = Ladder(rungs=(screen, scale, Rung("confirm", 4.0, 16, 4, 4.0, "confirm")))
-        evaluator = _items(kind, c)
+        evaluator = _items(kind, c, offset)
     splits = Splits(Split("dev", tuple(range(48))), Split("held-out", tuple(range(48, 96))))
     arms = (Arm("baseline", "baseline"), Arm("treatment", "treatment"))
     return Study(kind, "The treatment improves the score.", *arms, evaluator, splits, claim, ladder)
@@ -109,6 +113,17 @@ def _reference(kind: str, root: Path) -> tuple[str, list[tuple[str, str, object]
     return _path(kind, 1.0, root)
 
 
+@pytest.mark.parametrize("offset", [0.1, -0.3, 1e6], ids=repr)
+@pytest.mark.parametrize("kind", ["items-confirm", "items-inconclusive", "confirm", "kill"])
+def test_adding_a_constant_to_every_score_does_not_change_the_verdict(
+    tmp_path_factory: pytest.TempPathFactory, kind: str, offset: float
+) -> None:
+    root = tmp_path_factory.getbasetemp() / "scale-reference"
+    shifted = run_study(_scenario(kind, 1.0, offset), tmp_path_factory.mktemp("shifted"))
+
+    assert shifted.verdict.value == _reference(kind, root)[0]
+
+
 @pytest.mark.parametrize("c", CONSTANTS, ids=repr)
 @pytest.mark.parametrize("kind", EXPECTED)
 def test_the_verdict_and_gate_path_do_not_depend_on_the_unit_of_the_scores(
@@ -120,3 +135,35 @@ def test_the_verdict_and_gate_path_do_not_depend_on_the_unit_of_the_scores(
     assert reference[0] == EXPECTED[kind]
     assert kind != "extend" or any(action == "extend" for _, action, _ in reference[1])
     assert _path(kind, c, tmp_path_factory.mktemp("scaled")) == reference
+
+
+def _traded_off(perturb: float, offset: float) -> Callable[[bool, RunContext], EvaluationResult]:
+    """Return the reviewer's evaluator: held-out gains of 0.015625 +/- 0.25 that alternate by seed and item."""
+
+    def score(candidate: bool, context: RunContext) -> EvaluationResult:
+        start, held = 0.3125 + context.seed / 32, context.rung.role == "confirm"
+        values = {}
+        for item in context.split.items[: context.rung.examples]:
+            gain = (0.015625 + (0.25 if (context.seed + item) % 2 else -0.25) if held else 0.125) if candidate else 0.0
+            values[str(item)] = start + gain + offset + (perturb if candidate and held and (item, context.seed) == (24, 0) else 0.0)
+        return EvaluationResult({"score": statistics.fmean(values.values())}, {"item_scores": values})
+
+    return score
+
+
+@pytest.mark.parametrize(("perturb", "offset"), [(0.0, 0.0), (0.0, 0.1), (0.001, 0.0)], ids=["control", "offset", "perturbed"])
+def test_the_reviewers_traded_off_study_is_inconclusive_however_it_rounds(
+    tmp_path: Path, perturb: float, offset: float
+) -> None:
+    study = Study(
+        "bounded-item-scores",
+        "Treatment improves a soft per-item score",
+        Arm("baseline", False),
+        Arm("treatment", True),
+        _traded_off(perturb, offset),
+        Splits(Split("dev", tuple(range(24))), Split("held-out", tuple(range(24, 48)))),
+        Claim(smallest_effect=0.05, expected_seed_sd=0.003, covers="seeds_and_items"),
+        ladder(screen(1), confirm(2), seeds=6, items=24),
+    )
+
+    assert run_study(study, tmp_path).verdict is Verdict.INCONCLUSIVE

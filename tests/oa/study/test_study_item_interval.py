@@ -230,3 +230,38 @@ def test_the_interval_is_never_narrower_than_the_seed_only_interval() -> None:
         assert interval is not None
         assert interval.ci_low <= seed_only.ci_low + 1e-12
         assert interval.ci_high >= seed_only.ci_high - 1e-12
+
+
+def _traded_off(perturb: float = 0.0, offset: float = 0.0) -> list[list[float]]:
+    """Return the reviewer's held-out improvements: each seed helps alternate items, so seed and item means agree."""
+    rows = []
+    for seed in range(6):
+        start = 0.3125 + seed / 32
+        gains = [0.015625 + (0.25 if (seed + item) % 2 else -0.25) for item in range(24)]
+        gains[0] += perturb if seed == 0 else 0.0
+        rows.append([(start + gain + offset) - (start + offset) for gain in gains])
+    return rows
+
+
+def test_seeds_that_trade_off_items_give_a_wide_interval_whatever_the_rounding() -> None:
+    """The two-way estimate is zero here, so rounding alone once decided between -0.044 to +0.076 and a point."""
+    intervals = [seed_item_interval(_traded_off()), seed_item_interval(_traded_off(offset=0.1))]
+    intervals.append(seed_item_interval(_traded_off(perturb=0.001)))
+
+    for interval in intervals:
+        assert interval is not None
+        assert interval.ci_low < -0.03 and interval.ci_high > 0.06
+
+
+def test_no_effect_with_seed_by_item_interaction_and_no_seed_spread_rarely_confirms() -> None:
+    """Under no effect, each one-sided false verdict rate stays below alpha / 2 = 2.5%."""
+    for seeds in (6, 12):
+        rng = random.Random(seeds)
+        confirmed = 0
+        for _ in range(4000):
+            items = [rng.gauss(0.0, 0.05) for _ in range(24)]
+            rows = [[item + rng.gauss(0.0, 0.25) for item in items] for _ in range(seeds)]
+            interval = seed_item_interval(rows)
+            assert interval is not None
+            confirmed += interval.ci_low > 0
+        assert confirmed / 4000 <= 0.025

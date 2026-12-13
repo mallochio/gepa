@@ -13,7 +13,7 @@ from typing import Any
 
 from gepa.oa.study.checks import _previous_run, crash_verdict
 from gepa.oa.study.ledger import Ledger
-from gepa.oa.study.run_result import result_problem, shown, storable_info
+from gepa.oa.study.run_result import normalized, result_problem, shown, storable_info
 from gepa.oa.study.spec import Arm, RunContext, RunExcludedError, Study, as_evaluation_result
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.verdict import StudyResult
@@ -47,7 +47,7 @@ def _built_record(
         except RunExcludedError as exc:
             return ledger.prepare("run", _payload(key, context, "excluded", reason=shown(exc.reason, str)))
         step = "its result could not be checked or recorded:"
-        result = as_evaluation_result(returned)
+        result = normalized(as_evaluation_result(returned))
         problem = result_problem(study, result, context.rung.label, runs)
         if problem is None:
             metrics = {metric: float(value) for metric, value in result.metrics.items()}

@@ -84,7 +84,7 @@ def _costed(cost: object) -> object:
     return evaluate
 
 
-@pytest.mark.parametrize("cost", [1e308, 10**500, -1.0, float("nan"), float("inf")], ids=repr)
+@pytest.mark.parametrize("cost", [1e308, 10**500, -1.0, float("nan"), float("inf"), "not measured", True], ids=repr)
 def test_a_measured_cost_the_gate_cannot_charge_is_a_crashed_run(tmp_path: Path, cost: object) -> None:
     result = run_study(_study(_costed(cost), Claim(expected_seed_sd=0.001, smallest_effect=0.005)), tmp_path)
 
@@ -94,8 +94,8 @@ def test_a_measured_cost_the_gate_cannot_charge_is_a_crashed_run(tmp_path: Path,
     assert (ledger.sealed_open_count(), len(ledger.events("verdict"))) == (1, 1)
 
 
-@pytest.mark.parametrize("cost", ["not measured", None, 1e50], ids=repr)
-def test_a_cost_that_is_not_a_number_or_is_at_the_limit_lets_the_study_stand(tmp_path: Path, cost: object) -> None:
+@pytest.mark.parametrize("cost", [None, 1e50], ids=repr)
+def test_a_cost_of_none_or_at_the_limit_lets_the_study_stand(tmp_path: Path, cost: object) -> None:
     result = run_study(_study(_costed(cost), Claim(expected_seed_sd=0.001, smallest_effect=0.005)), tmp_path)
 
     assert result.verdict is Verdict.CONFIRMED

@@ -287,9 +287,14 @@ return. With the default `covers="seeds"`, the summary says why it printed no it
 
 If every counted run at a rung returns a numeric `info["cost"]`, the gate charges their sum as the
 rung's compute instead of the declared `Rung.cost`. Use this for measured model calls or GPU
-seconds. A run with a missing or non-numeric cost makes the rung fall back to the declared estimate.
-A numeric cost that is negative, NaN, infinite, or larger than 1e50 is a crashed run, because the
-gate adds it to the budget.
+seconds. Leave the key out or set it to `None`, not -1, when a run's cost was not measured; the rung
+then falls back to the declared estimate. Any other value that is not a real number, or a number that
+is negative, NaN, infinite, or larger than 1e50, is a crashed run, because the gate adds it to the
+budget.
+
+Metrics, guards, item scores, and `info["cost"]` may be any real number: a Python number, a NumPy
+scalar, a zero-dimensional array or tensor, a `Decimal`, or a `Fraction`. Each is stored as a Python
+number, so the ledger and the verdict do not depend on the type.
 
 ## `Search`
 
@@ -429,7 +434,7 @@ where the baseline gets three right and the treatment gets nearly all of them ri
 ```text
   confirm: baseline 0.3750 -> treatment 0.9375; effect +0.5625 (95% CI +0.4477 to +0.6773); confirm
 What the intervals cover: seed-to-seed variation on the evaluation items that were run. They do not cover how the result would change with a different sample of items.
-  confirm, also counting the choice of its 8 items: effect +0.5625 (95% CI +0.0941 to +1.0309); the baseline got 38% of these items right; the verdict uses the seed-only interval above
+  confirm, also counting the choice of its 8 items: effect +0.5625 (95% CI +0.0894 to +1.0356); the baseline got 38% of these items right; the verdict uses the seed-only interval above
 ```
 
 The second interval is about four times as wide, because eight items say little about other items.
@@ -441,7 +446,11 @@ The interval treats seeds and items as two crossed sources of variation: varianc
 over the seed count, plus variance of the item means over the item count, minus the residual
 variance they share. It is a Student t interval, not clipped to the metric's range, whose degrees of
 freedom come from Satterthwaite's formula: they weigh how much data stands behind each of the three
-terms. It is never narrower than the seed-only interval. It is computed on the improvements scaled to
+terms. That sum is unbiased, but because it subtracts, it can fall far below the truth, even to
+zero, when seeds trade off which items they improve while their means agree. The interval therefore
+uses the largest of that sum and each of the three terms, since the true variance is at least each of
+them: it is never narrower than clustering on seeds alone or on items alone, and no rounding error
+can tip it from one to the other. It is never narrower than the seed-only interval. It is computed on the improvements scaled to
 about one and scaled back, so multiplying every score by a constant multiplies its bounds by the same
 constant, and it never shrinks to a single point when the improvements differ.
 
@@ -454,9 +463,9 @@ zero and `REFUTED` only when it lies below. The summary says which interval deci
 
 ```text
 What the intervals cover: each rung line above covers seed-to-seed variation on the evaluation items that were run. The first screen's kill and the confirm verdict use an interval that also counts the choice of items.
-  confirm, also counting the choice of its 8 items: effect +0.5625 (95% CI +0.0941 to +1.0309); the baseline got 38% of these items right; this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
+  confirm, also counting the choice of its 8 items: effect +0.5625 (95% CI +0.0894 to +1.0356); the baseline got 38% of these items right; this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
 Verdict: CONFIRMED
-Why: confirm lower bound excludes zero, counting seeds and the choice of 8 items (+0.0941 to +1.0309)
+Why: confirm lower bound excludes zero, counting seeds and the choice of 8 items (+0.0894 to +1.0356)
 ```
 
 When the seeds agree and the items do not, the verdict is `INCONCLUSIVE` and the reason says why.
@@ -976,6 +985,8 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
 
 These are documented, not fixed:
 
+- For small effects, set `expected_item_sd` from development data: with a smallest effect of 0.0001, the default item SD makes `check()` stop at its sample-size ceiling even when the study itself could run to a verdict.
+- Keep scores in natural units: multiplying a constant-difference refutation by 1e43 makes floating-point rounding look like seed skew, and the skew check withholds the verdict.
 - A `GauntletInternalError` means a bug in Gauntlet's deciding code, with no verdict recorded; report it, upgrade, and rerun the same command to resume without a second held-out look.
 - Run studies with `-m` consistently; a by-path launch can choose a longer module name when a parent directory comes before the package root on `sys.path`.
 - Legacy specs that pin absolute harness paths, such as calibration, can get a different hash in a different checkout directory.

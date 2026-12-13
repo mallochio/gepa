@@ -8,10 +8,12 @@ stored as a placeholder naming its type. Strings and numbers the ledger can writ
 from __future__ import annotations
 
 import math
+import numbers
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, is_dataclass
+from decimal import Decimal
 from enum import Enum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from gepa.oa.study.entities import EvaluationResult
 from gepa.oa.study.item_scores import SCORE_LIMIT, run_problem
@@ -35,6 +37,42 @@ def shown(value: Any, form: Callable[[Any], str] = repr, limit: int = INFO_TEXT_
     return text if len(text) <= limit else f"<{kind}: {form.__name__}() is over {limit:,} characters>"
 
 
+def real_number(value: Any) -> int | float | None:
+    """Return a real numeric scalar as a Python int or float, or None when the value is not one.
+
+    NumPy scalars, zero-dimensional arrays and tensors, ``Decimal``, and ``Fraction`` count; booleans do not.
+    A value too large for a float becomes infinity, which the checks then refuse.
+    """
+    if getattr(value, "shape", None) == () and callable(getattr(value, "item", None)):
+        value = value.item()
+    if isinstance(value, bool) or not isinstance(value, (numbers.Real, Decimal)):
+        return None
+    if isinstance(value, numbers.Integral):
+        return int(value)
+    try:
+        return float(value)
+    except OverflowError:
+        return math.inf if cast(Any, value) > 0 else -math.inf
+
+
+def normalized(result: EvaluationResult) -> EvaluationResult:
+    """Return the result with every metric, ``info["cost"]``, and item score that is a real number as a Python number."""
+
+    def plain(value: Any) -> Any:
+        """Return the value as a Python number when it is a real number, and unchanged otherwise."""
+        number = real_number(value)
+        return value if number is None else number
+
+    info = result.info
+    if isinstance(info, dict):
+        info = dict(info)
+        if info.get("cost") is not None:
+            info["cost"] = plain(info["cost"])
+        if isinstance(info.get("item_scores"), Mapping):
+            info["item_scores"] = {key: plain(score) for key, score in info["item_scores"].items()}
+    return EvaluationResult({metric: plain(value) for metric, value in result.metrics.items()}, info)
+
+
 def _usable(value: Any) -> bool:
     """Return whether a score is a real number no larger than ``SCORE_LIMIT`` in size, which the analysis can use."""
     try:
@@ -44,13 +82,20 @@ def _usable(value: Any) -> bool:
 
 
 def _cost_problem(info: Any) -> str | None:
-    """Return why a numeric ``info["cost"]`` cannot be charged to the budget, if it cannot."""
+    """Return why ``info["cost"]`` cannot be charged to the budget, if it cannot; absent or None is not measured."""
     cost = info.get("cost") if isinstance(info, dict) else None
-    if not isinstance(cost, (int, float)) or isinstance(cost, bool) or (_usable(cost) and cost >= 0):
+    if cost is None:
+        return None
+    if not isinstance(cost, (int, float)) or isinstance(cost, bool):
+        return (
+            f"info['cost'] is a {type(cost).__name__}, not a number; the gate charges it to the budget, so pass a "
+            "number, or leave the key out or set it to None when the cost was not measured"
+        )
+    if _usable(cost) and cost >= 0:
         return None
     return (
-        f"info['cost'] is {shown(cost, limit=REASON_TEXT_LIMIT)}; the gate charges a numeric cost to the budget, "
-        f"so return a number from 0 to {SCORE_LIMIT:g}, or a non-number when the cost was not measured"
+        f"info['cost'] is {shown(cost, limit=REASON_TEXT_LIMIT)}; the gate charges it to the budget, so return a "
+        f"number from 0 to {SCORE_LIMIT:g}, or leave the key out or set it to None when the cost was not measured"
     )
 
 

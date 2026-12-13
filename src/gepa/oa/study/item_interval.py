@@ -11,7 +11,13 @@ sources of variation, and the variance of the overall mean is::
     variance of seed means / seeds + variance of item means / items - residual variance / (seeds * items)
 
 The residual term is subtracted because both of the first two terms already
-contain it once. The three terms rest on different amounts of data, so the
+contain it once. That unbiased estimate can fall far below the truth, even to
+zero, when the seed means and the item means happen to agree while the cells
+vary a lot, as when two arms trade off which items each seed improves. The true
+variance of the mean is at least each of its parts, the seed term, the item term,
+and the residual term, so the interval uses the largest of the estimate and
+those three. That costs some width on average and moves smoothly with the data,
+with no threshold for a rounding error to step over. The three terms rest on different amounts of data, so the
 Student t quantile uses Satterthwaite's degrees of freedom: the squared
 variance over the sum of each squared term divided by its own degrees of
 freedom, rounded down and never below the smaller of the two counts minus one.
@@ -81,7 +87,7 @@ def interval_from_terms(
     if not 0.0 < confidence < 1.0:
         raise ValueError(f"confidence must be in (0, 1), got {confidence}")
     seed_term, item_term, residual_term = terms
-    variance = max(seed_term, seed_term + item_term - residual_term)
+    variance = max(seed_term + item_term - residual_term, *terms)
     freedom = _degrees_of_freedom(terms, variance, seeds, items)
     quantile = 1.0 - (1.0 - confidence) / 2.0
     seed_only = t_quantile(quantile, seeds - 1) * math.sqrt(seed_term)
@@ -94,8 +100,7 @@ def seed_item_interval(rows: Sequence[Sequence[float]], *, confidence: float = 0
 
     The table is first scaled by a power of two so its largest value lies in [0.5, 1), which is exact in floating
     point, and the bounds are scaled back. Scores of any size then give the same interval up to that scale, and
-    squared terms cannot underflow to zero or overflow. When the variance estimate is still zero although the
-    improvements differ, the interval uses the sum of the three terms instead, so it never shrinks to a point.
+    squared terms cannot underflow to zero or overflow.
     """
     seeds = len(rows)
     items = len(rows[0]) if rows else 0
@@ -111,8 +116,6 @@ def seed_item_interval(rows: Sequence[Sequence[float]], *, confidence: float = 0
         statistics.variance(item_means) / items,
         _residual_variance(scaled, seed_means, item_means) / (seeds * items),
     )
-    if max(terms[0], terms[0] + terms[1] - terms[2]) <= 0.0 < sum(terms):
-        terms = (sum(terms), 0.0, 0.0)
     interval = interval_from_terms(statistics.fmean(seed_means), terms, seeds, items, confidence=confidence)
     low, estimate, high = (
         math.ldexp(value, -shift) for value in (interval.ci_low, interval.estimate, interval.ci_high)

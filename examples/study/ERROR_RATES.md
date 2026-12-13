@@ -202,7 +202,7 @@ Read it three ways.
   range includes 2.5% or sits below it. The right-or-wrong rows use a baseline that is right half
   the time; [far from 50% the rule exceeds 2.5%](#right-or-wrong-scores-the-item-rule-holds-25-near-a-50-baseline-and-exceeds-it-far-from-50).
 - Power, for a treatment that helps by exactly `smallest_effect` on both splits, now depends on the
-  number of items. Twenty-four items give 10% to 31%; 400 graded items give 96.8%. `study.check()`
+  number of items. Twenty-four items give 9% to 31%; 400 graded items give 96.8%. `study.check()`
   says how many items a claim needs.
 
 The first screen matters here too. When items are sampled, a first screen that reads only the
@@ -243,6 +243,12 @@ studies per cell at 6 × 24 and 2,000 at the other sizes (6,000 at 10 × 400 wit
   24 items and 3.3% to 7.1% with 100. Above about 65% it refutes one 5.4% to 9.5% of the time with
   24 items and 3.3% to 6.9% with 100.
 - More items help slowly: at a 10% baseline, 400 items still give 4.2%.
+
+Note, 2026-12-13: this table was measured before the seed-and-item variance became the largest of
+the two-way estimate and its three terms. Rerun at 6 × 24 with 2,000 studies per cell, the 10%
+baseline's false `CONFIRMED` fell from 10.2% to 7.5% and the 90% baseline's false `REFUTED` from
+10.8% to 8.2%, so the cells far from 50% above overstate the error. The 50% rows and every power
+figure above moved by at most 0.2 points.
 
 The rule is unchanged. The summary prints the baseline's share beside the interval and adds a line
 starting `Item warning:` when every score is 0 or 1 and the share is below 35% or above 65%;
