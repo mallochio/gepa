@@ -325,8 +325,8 @@ SST-2 study on a local model.
   test of equivalence.
 - **The interval speaks for the items you ran.** For a claim about new items like these, set
   `Claim(covers="seeds_and_items")` and return item scores; it needs many more items. With 0-or-1
-  scores and a baseline far from 50% right, that interval errs 3% to 10% of the time instead of
-  2.5%, and the summary warns.
+  scores and a baseline far from 50% right, that interval errs 3% to 9% of the time instead of
+  2.5%; the plan check warns before you register, when a larger held-out set can still fix it.
 - **Some mistakes only warn.** The pilot flags an evaluator that ignores `context.split` or the
   seed, and the constructor flags items that differ only in case or whitespace. Paraphrased copies,
   a split ignored only at confirm, and a held-out split reused outside a campaign, in a second

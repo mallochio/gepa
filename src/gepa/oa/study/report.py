@@ -80,7 +80,7 @@ def _item_lines(study: Study, ledger: Ledger, rung: Rung) -> list[str]:
         return [] if reason is None else [f"  {rung.label}: no interval that counts the choice of items; {reason}"]
     baseline = item_baseline(*table, study.claim.direction)
     lines = [_item_line(study, rung, interval, baseline)]
-    caution = None if baseline is None else baseline.caution()
+    caution = None if baseline is None else baseline.caution(before_registering=False)
     if caution is not None:
         lines.append(f"Item warning: {caution}.")
     return lines

@@ -16,17 +16,17 @@ cell), false CONFIRMED was:
 =================  =========  ==========  ==========
 baseline is right  6 x 24     10 x 100    10 x 400
 =================  =========  ==========  ==========
-10% of the time    9.4%       7.1%        4.2%
-20%                7.9%       4.8%        3.8%
-30%                5.0%       3.3%        3.0%
-40%                3.0%       2.7%        --
-50%                2.6%       2.1%        2.6%
+10% of the time    7.3%       6.9%        4.5%
+20%                8.5%       4.2%        3.8%
+30%                5.2%       4.1%        3.5%
+40%                3.7%       2.5%        --
+50%                2.4%       2.0%        2.8%
 =================  =========  ==========  ==========
 
-False REFUTED mirrors it: 5.4% to 9.5% at 6 x 24 and 3.3% to 6.9% at 10 x 100
+False REFUTED mirrors it: 4.7% to 8.6% at 6 x 24 and 2.9% to 7.7% at 10 x 100
 for a baseline that is right 70% to 90% of the time. No test repairs this at
 24 items, so the rule is unchanged: the summary prints the baseline's share
-beside the interval and warns below 35% or above 65%.
+beside the interval and warns below 35% or above 65%, saying first what to do.
 """
 
 from __future__ import annotations
@@ -43,9 +43,19 @@ if TYPE_CHECKING:
 
 LOW_SHARE = 0.35
 HIGH_SHARE = 0.65
+BEFORE_REGISTERING = (
+    'Before registering, choose a larger fresh held-out set; use Claim(covers="seeds") only if the claim really '
+    "is about these fixed items"
+)
+AFTER_THE_RUN = (
+    "Read a bound near zero as unsettled and keep this study's claim as registered; a firmer answer needs a new "
+    "study with a larger fresh held-out set"
+)
+LOW_RATES = "5% to 9% of the time in simulation with 24 items and 4% to 7% with 100"
+HIGH_RATES = "5% to 9% of the time in simulation with 24 items and 3% to 8% with 100"
 CHECK_NOTE = (
     "    with right-or-wrong scores and a baseline far from 50% right, this test confirms or refutes too often "
-    "(5% to 10% measured with 24 items, not 2.5%); the pilot and the summary report the baseline's share"
+    "(5% to 9% measured with 24 items, not 2.5%); the pilot and the summary report the baseline's share"
 )
 
 
@@ -63,22 +73,22 @@ class ItemBaseline:
             return f"the baseline got {self.right:.0%} of {items} right"
         return f"the baseline's mean score on {items} is {self.mean:.4f}"
 
-    def caution(self) -> str | None:
-        """Return why the seed-and-item interval is less reliable for this baseline, or None when it is not."""
+    def caution(self, *, before_registering: bool) -> str | None:
+        """Return what to do, then why the seed-and-item interval is less reliable for this baseline, or None."""
         if not self.right_or_wrong or LOW_SHARE <= self.right <= HIGH_SHARE:
             return None
-        if self.right < LOW_SHARE:
-            return (
-                "with right-or-wrong scores and a baseline this far below 50%, a treatment that does nothing gains "
-                "a little on many items and loses a few outright, and the interval that counts items confirms too "
-                "often: 5% to 9% of the time in simulation with 24 items and 3% to 7% with 100, not 2.5%. "
-                "Treat a lower bound near zero as unsettled; more held-out items narrow the gap"
-            )
+        low = self.right < LOW_SHARE
+        action = BEFORE_REGISTERING if before_registering else AFTER_THE_RUN
+        side = "below" if low else "above"
+        moves = (
+            "gains a little on many items and loses a few outright"
+            if low
+            else "loses a little on many items and gains a few outright"
+        )
+        verb, rates = ("confirms", LOW_RATES) if low else ("refutes", HIGH_RATES)
         return (
-            "with right-or-wrong scores and a baseline this far above 50%, a treatment that does nothing loses "
-            "a little on many items and gains a few outright, and the interval that counts items refutes too "
-            "often: 5% to 10% of the time in simulation with 24 items and 3% to 7% with 100, not 2.5%. "
-            "Treat an upper bound near zero as unsettled; more held-out items narrow the gap"
+            f"{action}. With right-or-wrong scores and a baseline this far {side} 50%, a treatment that does nothing "
+            f"{moves}, and the interval that counts items {verb} it too often: {rates}, not 2.5%"
         )
 
 
@@ -113,7 +123,7 @@ def pilot_lines(study: Study, runs: Mapping[str, Sequence[Mapping[str, float]]])
     if summary is None:
         return []
     lines = [f"  pilot items  {summary.describe(f'the {len(baseline[0])} development items')}"]
-    caution = summary.caution()
+    caution = summary.caution(before_registering=True)
     if caution is not None:
         lines.append(f"    warning: {caution}")
     return lines

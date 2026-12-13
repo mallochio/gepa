@@ -10,6 +10,7 @@ from __future__ import annotations
 import random
 import statistics
 from collections.abc import Callable
+from dataclasses import replace
 from functools import cache
 from pathlib import Path
 
@@ -167,3 +168,21 @@ def test_the_reviewers_traded_off_study_is_inconclusive_however_it_rounds(
     )
 
     assert run_study(study, tmp_path).verdict is Verdict.INCONCLUSIVE
+
+
+def _power_line(study: Study) -> str:
+    """Return the plan check's whole-ladder power line, which carries no number in the scores' unit."""
+    return next(line for line in study.check(pilot=False).lines if "whole ladder at" in line)
+
+
+@pytest.mark.parametrize("c", CONSTANTS, ids=repr)
+def test_the_plan_check_reads_the_same_at_every_unit_and_names_an_item_sd_out_of_range(c: float) -> None:
+    study = _scenario("items-confirm", c)
+    in_units = replace(study, claim=replace(study.claim, expected_item_sd=0.3 * c))
+    reference = _scenario("items-confirm", 1.0)
+
+    assert _power_line(in_units) == _power_line(
+        replace(reference, claim=replace(reference.claim, expected_item_sd=0.3))
+    )
+    report = str(study.check(pilot=False))
+    assert ("out of range: expected_item_sd 0.5 (the default" in report) is (c < 1e-3)

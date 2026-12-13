@@ -227,32 +227,45 @@ studies per cell at 6 × 24 and 2,000 at the other sizes (6,000 at 10 × 400 wit
 
 | Baseline is right | 6 seeds × 24 items | 10 × 100 | 10 × 400 |
 | ---: | --- | --- | --- |
-| 10% | 9.4% / 0.1% / 90.2% | 7.1% / 1.0% / 91.9% | 4.2% / 1.6% / 94.3% |
-| 20% | 7.9% / 0.5% / 91.4% | 4.8% / 1.5% / 93.7% | 3.8% / 1.8% / 94.5% |
-| 30% | 5.0% / 0.9% / 93.9% | 3.3% / 1.8% / 95.0% | 3.0% / 1.7% / 95.4% |
-| 40% | 3.0% / 1.5% / 95.4% | 2.7% / 2.2% / 95.2% | not run |
-| 50% | 2.6% / 2.5% / 94.8% | 2.1% / 2.4% / 95.6% | 2.6% / 2.9% / 94.5% |
-| 60% | 1.9% / 3.3% / 94.7% | not run | not run |
-| 70% | 1.3% / 5.4% / 93.1% | 1.5% / 3.3% / 95.3% | not run |
-| 80% | 0.6% / 9.4% / 89.7% | not run | 1.8% / 3.3% / 95.0% |
-| 90% | 0.2% / 9.5% / 90.0% | 1.0% / 6.9% / 92.2% | not run |
+| 10% | 7.3% / 0.1% / 92.4% | 6.9% / 0.9% / 92.2% | 4.5% / 1.0% / 94.5% |
+| 20% | 8.5% / 0.6% / 90.6% | 4.2% / 1.2% / 94.5% | 3.8% / 1.1% / 95.1% |
+| 30% | 5.2% / 1.1% / 93.5% | 4.1% / 1.7% / 94.2% | 3.5% / 1.5% / 95.1% |
+| 40% | 3.7% / 1.8% / 94.2% | 2.5% / 1.9% / 95.5% | not run |
+| 50% | 2.4% / 2.9% / 94.5% | 2.0% / 2.2% / 95.8% | 2.8% / 2.4% / 94.8% |
+| 60% | 1.7% / 3.3% / 94.9% | not run | not run |
+| 70% | 0.9% / 4.7% / 94.2% | 1.8% / 2.9% / 95.3% | not run |
+| 80% | 0.4% / 8.6% / 90.7% | not run | 2.0% / 3.3% / 94.7% |
+| 90% | 0.1% / 7.6% / 92.0% | 0.4% / 7.7% / 91.9% | not run |
 
-- From a 40% to a 60% baseline, false `CONFIRMED` and false `REFUTED` are 1.5% to 3.3%, within
+- From a 40% to a 60% baseline, false `CONFIRMED` and false `REFUTED` are 1.7% to 3.7%, within
   about a point of the 2.5% design level.
-- Below about 35%, the rule confirms a treatment that does nothing 5.0% to 9.4% of the time with
-  24 items and 3.3% to 7.1% with 100. Above about 65% it refutes one 5.4% to 9.5% of the time with
-  24 items and 3.3% to 6.9% with 100.
-- More items help slowly: at a 10% baseline, 400 items still give 4.2%.
+- Below about 35%, the rule confirms a treatment that does nothing 5.2% to 8.5% of the time with
+  24 items and 4.1% to 6.9% with 100. Above about 65% it refutes one 4.7% to 8.6% of the time with
+  24 items and 2.9% to 7.7% with 100.
+- More items help slowly: at a 10% baseline, 400 items still give 4.5%.
 
-Note, 2026-12-13: this table was measured before the seed-and-item variance became the largest of
-the two-way estimate and its three terms. Rerun at 6 × 24 with 2,000 studies per cell, the 10%
-baseline's false `CONFIRMED` fell from 10.2% to 7.5% and the 90% baseline's false `REFUTED` from
-10.8% to 8.2%, so the cells far from 50% above overstate the error. The 50% rows and every power
-figure above moved by at most 0.2 points.
+Note, 2026-12-13: the seed-and-item variance is now the largest of the two-way estimate and its
+three terms, and the table above was rerun with it, at the same counts and `--seed 0`. Rerun with
+the previous interval at `50b20f7` on the same simulated studies at 6 × 24, false `CONFIRMED` was
+10.1% at a 10% baseline and 8.9% at 20%, and false `REFUTED` was 10.0% at 90%; the new interval
+gives 7.3%, 8.5%, and 7.6%. Power at a 10% baseline, for a treatment that helps by
+`smallest_effect`, fell about a point, from 32.7% to 31.8%. At a 90% baseline the simulated
+population cannot also gain `smallest_effect`, so power is not measured there. The table this note
+replaces was measured with earlier simulation code, so some of its cells differ from the rerun by
+more than the interval change, in both directions: it gave 7.9% at 20% and 6.9% false `REFUTED` at
+10 × 100 with a 90% baseline. In the seed-and-item table earlier on this page, the right-or-wrong rows and
+every power figure moved by at most 0.2 points. A study that recorded item scores but lets the seed-only interval decide keeps
+its spec hash, every ledger record before the verdict, its gates, and its verdict, but its verdict
+record changed: the summary stored in it prints the item interval, which moved. A study whose
+summary carries an `Item warning:` line also has a new verdict record, because the warning now says
+first what to do.
 
 The rule is unchanged. The summary prints the baseline's share beside the interval and adds a line
-starting `Item warning:` when every score is 0 or 1 and the share is below 35% or above 65%;
-`study.check()` prints the share from its pilot. The size of the excess depends on how the
+starting `Item warning:` when every score is 0 or 1 and the share is below 35% or above 65%. The
+line says first what to do: read a bound near zero as unsettled, keep the registered claim, and
+answer it firmly with a new study on a larger fresh held-out set. `study.check()` prints the share
+from its pilot, and its warning says to choose a larger fresh held-out set before registering, and
+to use `Claim(covers="seeds")` only if the claim really is about those fixed items. The size of the excess depends on how the
 treatment changes answers: here the baseline's answer on an item is fixed and the treated answer
 varies by seed, and an independent review with its own model measured 3.4% to 7.0%.
 

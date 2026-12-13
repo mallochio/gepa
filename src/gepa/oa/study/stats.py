@@ -262,7 +262,10 @@ def required_sample_size(
 
     critical = _NORMAL.inv_cdf(1.0 - alpha / 2.0)
     target_z = _NORMAL.inv_cdf(target_power)
-    n = max(2, math.ceil(((critical + target_z) * sd / effect) ** 2))
+    ratio = (critical + target_z) * sd / effect
+    if ratio > 2.0 * math.sqrt(max_n):
+        raise SampleSizeTooLargeError(f"required sample size exceeds max_n={max_n}")
+    n = max(2, math.ceil(ratio**2))
     while n <= max_n and power_of_test(effect, sd, n, alpha) < target_power:
         n += 1
     if n > max_n:

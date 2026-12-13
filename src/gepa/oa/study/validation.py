@@ -7,7 +7,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from gepa.oa.study.preflight.core import near_duplicates, split_keys
-from gepa.oa.study.stats import required_sample_size
+from gepa.oa.study.stats import MAX_SAMPLE_SIZE, seeds_for_power
 
 if TYPE_CHECKING:
     from gepa.oa.study.spec import Study
@@ -15,10 +15,10 @@ if TYPE_CHECKING:
 
 def _max_expected_seed_sd(study: Study, max_seeds: int) -> float:
     """Return the largest declared SD that still fits the seed cap after the safety margin."""
-    low, high = 1e-9, study.claim.smallest_effect * 10.0
+    low, high = 0.0, study.claim.smallest_effect * 10.0
     for _ in range(80):
         middle = (low + high) / 2.0
-        needed = required_sample_size(
+        needed = seeds_for_power(
             study.claim.smallest_effect,
             middle * study.claim.sd_safety_margin,
             alpha=study.claim.alpha,
@@ -36,7 +36,7 @@ def _check_power(study: Study, max_seeds: int) -> None:
 
     The confirm rung checks power at ``expected_seed_sd * sd_safety_margin``, so this check uses the same SD.
     """
-    needed = required_sample_size(
+    needed = seeds_for_power(
         study.claim.smallest_effect,
         study.claim.expected_seed_sd * study.claim.sd_safety_margin,
         alpha=study.claim.alpha,
@@ -45,10 +45,11 @@ def _check_power(study: Study, max_seeds: int) -> None:
     if needed <= max_seeds:
         return
     maximum = _max_expected_seed_sd(study, max_seeds)
+    raise_seeds = f"Raise seeds to {needed}, " if needed <= MAX_SAMPLE_SIZE else "No seed count is enough; "
     raise ValueError(
         f"claim cannot be confirmed with this ladder: smallest_effect={study.claim.smallest_effect:g} at power "
         f"{study.claim.target_power:g} needs expected_seed_sd <= {maximum:.4g} with {max_seeds} seeds, "
-        f"but expected_seed_sd={study.claim.expected_seed_sd:g}. Raise seeds to {needed}, raise smallest_effect, or lower expected_seed_sd."
+        f"but expected_seed_sd={study.claim.expected_seed_sd:g}. {raise_seeds}raise smallest_effect, or lower expected_seed_sd."
     )
 
 

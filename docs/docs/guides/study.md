@@ -54,10 +54,14 @@ print(study.check(pilot=False))
 | `why` | `str` | `""` | Why the study exists, in your words. Printed by `study.check()` and in the summary, and hashed when set. |
 | `population` | `str` | `""` | What the result speaks for, such as "a tiny character model learning addition". Printed and hashed like `why`. |
 
-Construction runs every static plan check. It rejects a claim that cannot reach its power target
-with the confirm rung's seed count, a budget that cannot reach the confirm rung, overlapping
-development and held-out splits, a growing-effect ladder without two pre-confirm scales, and
-malformed rungs. The message names the fix.
+Construction rejects malformed plans: a budget that cannot reach the confirm rung, overlapping
+development and held-out splits, a growing-effect ladder without two pre-confirm scales, malformed
+rungs, and an `expected_seed_sd` too large for the confirm rung's seed count to pass the power check
+the runner makes before that rung, so the study could only stop `UNAFFORDABLE`. The message names
+the fix. Low power over the whole ladder is not a rejection: the six-seed default
+ladder builds, and `study.check()` reports its simulated power, such as `about 25% power`, with the
+seeds a confirmatory claim needs. A plan below its power target is an exploratory screen; you decide
+whether to run it.
 
 ## `Arm`
 
@@ -446,11 +450,24 @@ The interval treats seeds and items as two crossed sources of variation: varianc
 over the seed count, plus variance of the item means over the item count, minus the residual
 variance they share. It is a Student t interval, not clipped to the metric's range, whose degrees of
 freedom come from Satterthwaite's formula: they weigh how much data stands behind each of the three
-terms. That sum is unbiased, but because it subtracts, it can fall far below the truth, even to
-zero, when seeds trade off which items they improve while their means agree. The interval therefore
-uses the largest of that sum and each of the three terms, since the true variance is at least each of
-them: it is never narrower than clustering on seeds alone or on items alone, and no rounding error
-can tip it from one to the other. It is never narrower than the seed-only interval. It is computed on the improvements scaled to
+terms. When seed, item, and residual effects are independent and every seed scores every item,
+that sum is unbiased. Because it subtracts, one sample can put it far below the truth, even at
+zero, when seeds trade off which items they improve while their means agree.
+
+#### Why the interval takes the maximum
+
+The interval uses the largest of that sum and each of the three terms. Under the same model each
+term is, on average, no larger than the true variance of the mean, so the maximum is a floor that
+keeps the interval from collapsing: it is never narrower than clustering on seeds alone or on items
+alone, never narrower than the seed-only interval, and no rounding error can tip it from one to the
+other. That is all it guarantees. In one sample a term can still fall below the truth, so the
+floor is not a guaranteed lower bound. Taking a maximum also biases the variance upward, so the
+interval can be wider than it needs to be. Satterthwaite's degrees of freedom are an approximation,
+not a proof of coverage; the coverage on
+[the error-rate page](https://github.com/mallochio/gepa/blob/study/examples/study/ERROR_RATES.md#what-the-error-rates-are-and-where-they-come-from)
+is measured by simulation. The [known limits](#known-limits) list where that model may not hold.
+
+The interval is computed on the improvements scaled to
 about one and scaled back, so multiplying every score by a constant multiplies its bounds by the same
 constant, and it never shrinks to a single point when the improvements differ.
 
@@ -487,7 +504,10 @@ Three more things change with `covers="seeds_and_items"`:
 - **More seeds cannot make up for too few items.** Seeds shrink only the seed part of the interval.
   `study.check()` plans with the number of items at each rung and with `expected_item_sd`. When
   the evaluation sets are too small for any seed count, it says so and says how many items the
-  claim needs:
+  claim needs. For `Claim(smallest_effect=0.1, expected_seed_sd=0.06, covers="seeds_and_items")`
+  on a screen, scale, and confirm rung of 6 seeds each, with 24 development and 24 held-out items,
+  it prints the block below. Every count depends on `expected_seed_sd`: at the default 0.05 the same
+  plan prints about 12% power and 7 seeds per rung.
 
   ```text
     the confirm test counts seeds and the choice of its 24 held-out items; expected_item_sd 0.5 (assumed: a 0-or-1 score that changes on about a quarter of the items; set Claim(expected_item_sd=...))
@@ -521,23 +541,27 @@ point.
 
 | Baseline is right | 6 seeds × 24 items | 10 × 100 | 10 × 400 |
 | ---: | --- | --- | --- |
-| 10% | 9.4% / 0.1% / 90.2% | 7.1% / 1.0% / 91.9% | 4.2% / 1.6% / 94.3% |
-| 20% | 7.9% / 0.5% / 91.4% | 4.8% / 1.5% / 93.7% | 3.8% / 1.8% / 94.5% |
-| 30% | 5.0% / 0.9% / 93.9% | 3.3% / 1.8% / 95.0% | 3.0% / 1.7% / 95.4% |
-| 40% | 3.0% / 1.5% / 95.4% | 2.7% / 2.2% / 95.2% | not run |
-| 50% | 2.6% / 2.5% / 94.8% | 2.1% / 2.4% / 95.6% | 2.6% / 2.9% / 94.5% |
-| 60% | 1.9% / 3.3% / 94.7% | not run | not run |
-| 70% | 1.3% / 5.4% / 93.1% | 1.5% / 3.3% / 95.3% | not run |
-| 80% | 0.6% / 9.4% / 89.7% | not run | 1.8% / 3.3% / 95.0% |
-| 90% | 0.2% / 9.5% / 90.0% | 1.0% / 6.9% / 92.2% | not run |
+| 10% | 7.3% / 0.1% / 92.4% | 6.9% / 0.9% / 92.2% | 4.5% / 1.0% / 94.5% |
+| 20% | 8.5% / 0.6% / 90.6% | 4.2% / 1.2% / 94.5% | 3.8% / 1.1% / 95.1% |
+| 30% | 5.2% / 1.1% / 93.5% | 4.1% / 1.7% / 94.2% | 3.5% / 1.5% / 95.1% |
+| 40% | 3.7% / 1.8% / 94.2% | 2.5% / 1.9% / 95.5% | not run |
+| 50% | 2.4% / 2.9% / 94.5% | 2.0% / 2.2% / 95.8% | 2.8% / 2.4% / 94.8% |
+| 60% | 1.7% / 3.3% / 94.9% | not run | not run |
+| 70% | 0.9% / 4.7% / 94.2% | 1.8% / 2.9% / 95.3% | not run |
+| 80% | 0.4% / 8.6% / 90.7% | not run | 2.0% / 3.3% / 94.7% |
+| 90% | 0.1% / 7.6% / 92.0% | 0.4% / 7.7% / 91.9% | not run |
 
 Read it three ways.
 
-- From a 40% to a 60% baseline both error rates stay between 1.5% and 3.3%, within about a point
+- From a 40% to a 60% baseline both error rates stay between 1.7% and 3.7%, within about a point
   of the 2.5% design level.
 - Below about 35% it confirms a treatment that does nothing 5% to 9% of the time with 24 items and
-  3% to 7% with 100. Above about 65% it refutes one about as often: 5% to 10% and 3% to 7%.
-- More items help slowly: at a 10% baseline, 400 items still give 4.2%.
+  4% to 7% with 100. Above about 65% it refutes one about as often: 5% to 9% and 3% to 8%.
+- More items help slowly: at a 10% baseline, 400 items still give 4.5%.
+
+This table was rerun on 2026-12-13 with the current interval; the
+[error-rate page](https://github.com/mallochio/gepa/blob/study/examples/study/ERROR_RATES.md#right-or-wrong-scores-the-item-rule-holds-25-near-a-50-baseline-and-exceeds-it-far-from-50)
+has a dated note on what changed.
 
 The rule is unchanged, because no test repaired this at 24 items: the independent review tried a
 skew check on the item improvements and it did not help. The summary instead prints the baseline's share beside the interval and
@@ -545,13 +569,22 @@ warns when every score is 0 or 1 and the share is below 35% or above 65%:
 
 ```text
   confirm, also counting the choice of its 8 items: effect +0.5000 (95% CI +0.0921 to +0.9079); the baseline got 12% of these items right; this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
-Item warning: with right-or-wrong scores and a baseline this far below 50%, a treatment that does nothing gains a little on many items and loses a few outright, and the interval that counts items confirms too often: 5% to 9% of the time in simulation with 24 items and 3% to 7% with 100, not 2.5%. Treat a lower bound near zero as unsettled; more held-out items narrow the gap.
+Item warning: Read a bound near zero as unsettled and keep this study's claim as registered; a firmer answer needs a new study with a larger fresh held-out set. With right-or-wrong scores and a baseline this far below 50%, a treatment that does nothing gains a little on many items and loses a few outright, and the interval that counts items confirms it too often: 5% to 9% of the time in simulation with 24 items and 4% to 7% with 100, not 2.5%.
 Verdict: CONFIRMED
 ```
 
-The warning does not change the verdict. When you see it, report the interval and the baseline's
-share, and treat a bound near zero as unsettled. `study.check()` prints the same share from its
-pilot, so a far-from-50% baseline shows before the run. A graded metric never triggers the warning.
+The warning does not change the verdict, and it says first what to do. After the run, report the
+interval and the baseline's share, read a bound near zero as unsettled, and keep the claim you
+registered: switching to seed-only coverage once the held-out data is open would choose the claim
+after seeing the result. A firmer answer is a new study with a larger fresh held-out set.
+`study.check()` prints the same share from its pilot, so a far-from-50% baseline shows before you
+register, with the same warning led by what to do then:
+
+```text
+    warning: Before registering, choose a larger fresh held-out set; use Claim(covers="seeds") only if the claim really is about these fixed items. With right-or-wrong scores and a baseline this far below 50%, ...
+```
+
+A graded metric never triggers the warning.
 
 The size of the excess depends on how the treatment changes answers. In this simulation the
 baseline's answer on an item is fixed and the treated answer varies by seed; an independent review
@@ -635,6 +668,7 @@ the evaluator reads `context.split`.
 | `    add a rung at a different scale or raise smallest_effect` | No seed count up to 64 reaches the target; change the plan. |
 | `    the confirm test counts seeds and the choice of its <n> held-out items; expected_item_sd <s>` | Only for `Claim(covers="seeds_and_items")`. The power lines below count item variation at every rung. `(assumed: ...)` means `expected_item_sd` was left unset. |
 | `    the evaluation sets are too small: with <d> development and <h> held-out items, more seeds cannot reach <p> power, ...` | Only for `covers="seeds_and_items"`. The choice of items alone leaves more uncertainty than `smallest_effect`. The line names the held-out set or the development set alone when only one is short. |
+| `    out of range: expected_item_sd <s> ... is <r> times smallest_effect <e>, so no item count up to 10,000,000 reaches <p> power` | Only for `covers="seeds_and_items"`, in place of the two lines around this one. The item SD and `smallest_effect` are in different units, usually because `expected_item_sd` was left at its 0.5 default while the scores are far smaller than 0-or-1. Set `Claim(expected_item_sd=...)` in the units of your scores, measured on development items, or raise `smallest_effect`. |
 | `    this claim needs about <n> held-out items and as many development items; with <n> of each it needs <m> seeds per rung for <p>` | The item count and seed count that reach the target for a true effect of `smallest_effect`. Add evaluation items or raise `smallest_effect`. |
 | `  confirm test paired t, <n> seeds: one-sided null rate <r>` | The confirm test and its one-sided false-positive rate, normally `alpha / 2`. |
 | `  confirm test seed-and-item interval, <n> seeds x <i> items: one-sided null rate <r>` | The same line for `covers="seeds_and_items"`. |
@@ -890,6 +924,22 @@ The event types are `registration`, `preflight`, `run`, `gate`, `search`, `hando
 and `verdict`. Each record has a sequence number, the previous record's hash, and its own hash. Do
 not edit the file by hand; a broken chain makes the study `INADMISSIBLE`.
 
+## Other names in `gepa.oa.study`
+
+A first study imports only what [The shape of a Study](#the-shape-of-a-study) shows, plus
+`EvaluationResult`, `Ladder` and `Rung` or the named rungs, `Guard`, `check` and `CheckResult` for
+its own checks, `run_study`, and `Verdict` to read the result. `register_study`, `open_confirm_split`, `Search`, and `Ledger` for reading come next.
+The package also exports building blocks that a study does not need. They are kept for the
+simulations, the tests, and code that builds its own ledgers, and they may change:
+
+| Group | Names |
+| --- | --- |
+| Simulated evaluators | `SyntheticEvaluator`, `SyntheticArmEvaluator`, `SyntheticEffect` |
+| Gates | `decide_gate`, `GateConfig`, `GateDecision`, `GateAction`, `EffectType`, `EffectEstimate`, `expected_effect` |
+| Statistics | `paired_t_test`, `paired_bootstrap`, `cluster_bootstrap`, `analyze_sample`, `PairedSample`, `power_of_test`, `required_sample_size` |
+| Growth slope | `fit_trend`, `growth_power`, `TrendFit`, `TrendPoint`, `GrowthPower` |
+| Plan and checks | `check_study`, `split_disjointness_check` |
+
 ## Construction errors and fixes
 
 The constructor and the plan checks raise `ValueError` with a suggested fix. These are common.
@@ -929,7 +979,8 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
   seeds and items simply add. It says nothing about items of a different kind.
 - **Right-or-wrong scores bend the item interval.** With a 0-or-1 metric and a baseline far from
   50% right, the interval that counts items confirms or refutes a treatment that does nothing 3% to
-  10% of the time, not 2.5%. The summary and the pilot warn; the rule itself is unchanged. See
+  9% of the time, not 2.5%. The summary and the pilot warn and say what to do; the rule itself is
+  unchanged. See
   [Right-or-wrong scores and a baseline far from 50%](#right-or-wrong-scores-and-a-baseline-far-from-50).
 - **The noise prior matters.** The constructor sizes the plan from `expected_seed_sd`. Before each
   rung, the power check recomputes the seeds needed from the previous rung's measured SD times the
@@ -985,7 +1036,9 @@ The constructor and the plan checks raise `ValueError` with a suggested fix. The
 
 These are documented, not fixed:
 
-- For small effects, set `expected_item_sd` from development data: with a smallest effect of 0.0001, the default item SD makes `check()` stop at its sample-size ceiling even when the study itself could run to a verdict.
+- For small effects, set `expected_item_sd` from development data: with a smallest effect of 0.0001, the default item SD of 0.5 makes `check()` print an `out of range` line in place of its item advice, even when the study itself could run to a verdict.
+- Not tested: the seed-and-item interval may still be too narrow when items are duplicated or correlated, when seeds depend on one another, or with lopsided right-or-wrong scores beyond the one simulated model in [Right-or-wrong scores and a baseline far from 50%](#right-or-wrong-scores-and-a-baseline-far-from-50).
+- Not tested: the seed-and-item interval may be wider than it needs to be when seed-by-item interactions are very noisy, or with very few seeds or items.
 - Keep scores in natural units: multiplying a constant-difference refutation by 1e43 makes floating-point rounding look like seed skew, and the skew check withholds the verdict.
 - A `GauntletInternalError` means a bug in Gauntlet's deciding code, with no verdict recorded; report it, upgrade, and rerun the same command to resume without a second held-out look.
 - Run studies with `-m` consistently; a by-path launch can choose a longer module name when a parent directory comes before the package root on `sys.path`.

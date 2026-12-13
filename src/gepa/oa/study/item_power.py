@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 from gepa.oa.study.item_interval import SEEDS_AND_ITEMS
 from gepa.oa.study.ladder_power import PowerPlan, required_seeds
-from gepa.oa.study.stats import required_sample_size
+from gepa.oa.study.stats import MAX_SAMPLE_SIZE, seeds_for_power
 from gepa.oa.study.tdist import t_quantile
 
 if TYPE_CHECKING:
@@ -43,7 +43,7 @@ def items_floor(plan: PowerPlan) -> int:
     """Return the fewest held-out items that could reach the target power with unlimited seeds."""
     if plan.item_sd is None:
         return 0
-    return required_sample_size(plan.smallest_effect, plan.item_sd, alpha=plan.alpha, target_power=plan.target_power)
+    return seeds_for_power(plan.smallest_effect, plan.item_sd, alpha=plan.alpha, target_power=plan.target_power)
 
 
 def items_needed(plan: PowerPlan, *, start_seeds: int = 2) -> tuple[int, int] | None:
@@ -89,10 +89,26 @@ def _short_sets(plan: PowerPlan, needed: int | None) -> tuple[str, int]:
     )
 
 
+def _item_sd_out_of_range(study: Study, item_sd: float) -> list[str]:
+    """Return the advice for an item SD so large against smallest_effect that no item count is enough."""
+    effect = study.claim.smallest_effect
+    default = " (the default, which assumes 0-or-1 scores)" if study.claim.expected_item_sd is None else ""
+    ratio = item_sd / effect
+    times = f"{ratio:.3g} times" if math.isfinite(ratio) else "more than 1e308 times"
+    return [
+        f"    out of range: expected_item_sd {item_sd:g}{default} is {times} smallest_effect "
+        f"{effect:g}, so no item count up to {MAX_SAMPLE_SIZE:,} reaches {study.claim.target_power:.0%} power",
+        "    set Claim(expected_item_sd=...) in the units of your scores, measured on development items, "
+        "or raise smallest_effect",
+    ]
+
+
 def too_few_items_lines(study: Study, plan: PowerPlan, seed_only_needed: int) -> list[str]:
     """Return the plain-words advice for evaluation sets too small for any seed count."""
     if plan.item_sd is None:
         return []
+    if items_floor(plan) > MAX_SAMPLE_SIZE:
+        return _item_sd_out_of_range(study, plan.item_sd)
     found = items_needed(plan, start_seeds=max(2, seed_only_needed - 1))
     which, items = _short_sets(plan, None if found is None else found[0])
     target = f"{study.claim.target_power:.0%}"

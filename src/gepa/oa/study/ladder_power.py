@@ -143,9 +143,12 @@ def _counting_items(plan: PowerPlan, rung: Rung, analysis: EffectEstimate, draws
     if plan.item_sd is None:
         return analysis
     items = plan.items_at(rung)
-    terms = (analysis.unit_sd**2 / analysis.n_units, plan.item_sd**2 * draws.sample(rung).spread / items, 0.0)
-    interval = interval_from_terms(analysis.estimate, terms, analysis.n_units, items, confidence=1.0 - plan.alpha)
-    return replace(analysis, ci_low=interval.ci_low, ci_high=interval.ci_high)
+    shift = -math.frexp(max(plan.smallest_effect, plan.item_sd, analysis.unit_sd))[1]
+    unit_sd, item_sd = math.ldexp(analysis.unit_sd, shift), math.ldexp(plan.item_sd, shift)
+    terms = (unit_sd**2 / analysis.n_units, item_sd**2 * draws.sample(rung).spread / items, 0.0)
+    estimate = math.ldexp(analysis.estimate, shift)
+    interval = interval_from_terms(estimate, terms, analysis.n_units, items, confidence=1.0 - plan.alpha)
+    return replace(analysis, ci_low=math.ldexp(interval.ci_low, -shift), ci_high=math.ldexp(interval.ci_high, -shift))
 
 
 @lru_cache(maxsize=256)

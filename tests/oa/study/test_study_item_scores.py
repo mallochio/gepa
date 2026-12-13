@@ -127,8 +127,12 @@ def test_summary_prints_the_baseline_share_and_warns_when_it_is_far_from_half(tm
     middle = run_study(_study(_right_or_wrong(4), claim, name="middle"), tmp_path / "middle")
 
     assert "the baseline got 12% of these items right" in low.summary
-    assert "Item warning: with right-or-wrong scores and a baseline this far below 50%" in low.summary
-    assert "confirms too often" in low.summary and "Treat a lower bound near zero as unsettled" in low.summary
+    warning = next(line for line in low.summary.splitlines() if line.startswith("Item warning: "))
+    assert warning.startswith(
+        "Item warning: Read a bound near zero as unsettled and keep this study's claim as registered"
+    )
+    assert "a baseline this far below 50%" in warning and "confirms it too often" in warning
+    assert "covers" not in warning
     assert "the baseline got 50% of these items right" in middle.summary
     assert "Item warning" not in middle.summary
 
@@ -151,8 +155,9 @@ def test_check_reports_the_pilot_baseline_and_warns_when_it_is_far_from_half() -
         "with right-or-wrong scores and a baseline far from 50% right, this test confirms or refutes too often" in low
     )
     assert "pilot items  the baseline got 12% of the 8 development items right" in low
-    assert "warning: with right-or-wrong scores and a baseline this far below 50%" in low
-    assert "a baseline this far above 50%" in high and "refutes too often" in high
+    assert '    warning: Before registering, choose a larger fresh held-out set; use Claim(covers="seeds")' in low
+    assert "a baseline this far below 50%" in low and "confirms it too often" in low
+    assert "a baseline this far above 50%" in high and "refutes it too often" in high
     assert "pilot items  the baseline got 50% of the 8 development items right" in middle
     assert "    warning:" not in middle
 

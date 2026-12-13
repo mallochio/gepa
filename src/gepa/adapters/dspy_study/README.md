@@ -14,7 +14,19 @@ pip install "dspy==3.5.0"
 
 ## The smallest study fits on one screen
 
-This runs as pasted on CPU. The stub LM answers from each sentence's sentiment word, so
+Start with the offline example. From the repository root, the first command prints the plan and
+the second runs the study to a verdict in a campaign directory, on CPU with no model calls:
+
+```bash
+uv run --with dspy==3.5.0 --with-editable . python -m examples.dspy_study.offline --check
+uv run --with dspy==3.5.0 --with-editable . python -m examples.dspy_study.offline --campaign runs/offline
+```
+
+`--with-editable .` imports the checkout's `gepa` rather than the released package. The file,
+`examples/dspy_study/offline.py`, holds the study below under its own name and is launched the
+same way as `examples/study/template.py`.
+
+The study itself also runs as pasted on CPU. The stub LM answers from each sentence's sentiment word, so
 replace it with `dspy.LM(...)` for a real model.
 
 ```python
@@ -70,15 +82,6 @@ directory, as the core does. The study captures the task LM and the DSPy adapter
 are configured when you build it, and every call runs with those two, even if the global
 configuration changes later. The LM's model and settings and the adapter's class are part
 of the spec hash; its endpoint and API key are not.
-
-`examples/dspy_study/offline.py` is this study as a file, launched the same way as
-`examples/study/template.py`. Run it from the repository root with `--with-editable .`, so the
-checkout's `gepa` is imported rather than the released package:
-
-```bash
-uv run --with dspy==3.5.0 --with-editable . python -m examples.dspy_study.offline --check
-uv run --with dspy==3.5.0 --with-editable . python -m examples.dspy_study.offline --campaign runs/offline
-```
 
 A study can also say why it exists and who it speaks for. `why` and `population`
 are optional strings on `Study`, and `Arm("name", optimizer, change="...")` says
@@ -159,9 +162,10 @@ screen's kill uses the same kind of interval on the development items.
 The line also says how the uncompiled program did on those items. With a right-or-wrong metric such
 as exact match, the interval is reliable when the baseline is right on roughly 35% to 65% of the
 items. Outside that range a line starting `Item warning:` follows: an optimizer that does nothing
-is then confirmed (low baseline) or refuted (high baseline) 3% to 10% of the time in simulation,
-not 2.5%. Treat a bound near zero as unsettled. `study.check()` prints the pilot's baseline share,
-so you see this before the run. The core guide has
+is then confirmed (low baseline) or refuted (high baseline) 3% to 9% of the time in simulation,
+not 2.5%. `study.check()` prints the pilot's baseline share, so you see this before you register:
+choose a larger fresh held-out set then. After the run, read a bound near zero as unsettled and
+keep the claim you registered. The core guide has
 [the measured rates](https://github.com/mallochio/gepa/blob/study/docs/docs/guides/study.md#right-or-wrong-scores-and-a-baseline-far-from-50).
 
 `study.check()` plans with the number of evaluation items. More seeds cannot make up for too few
