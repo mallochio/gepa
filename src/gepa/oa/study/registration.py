@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -32,12 +34,39 @@ def exclusive_run(ledger_path: Path) -> Iterator[None]:
         yield
 
 
+def _drop_torn_line(path: Path) -> None:
+    """Cut an unparseable last line that a crash left without its newline; end a complete one that lost only it.
+
+    Call only while holding the run directory's lock, so no other process is mid-write.
+    """
+    data = path.read_bytes()
+    if not data or data.endswith(b"\n"):
+        return
+    cut = data.rfind(b"\n") + 1
+    with path.open("r+b") as handle:
+        try:
+            json.loads(data[cut:])
+        except ValueError:
+            handle.truncate(cut)
+        else:
+            handle.seek(0, os.SEEK_END)
+            handle.write(b"\n")
+        os.fsync(handle.fileno())
+
+
+def _open_repaired(path: Path) -> Ledger:
+    """Open a ledger under its lock, first repairing the incomplete last line a crash can leave."""
+    if path.exists():
+        _drop_torn_line(path)
+    return Ledger.open(path)
+
+
 def register_study(study: Study, run_dir: str | Path) -> str:
     """Register a study's spec hash before any run and return that hash."""
     path = Path(run_dir)
     path.mkdir(parents=True, exist_ok=True)
     with exclusive_run(path / "ledger.jsonl"):
-        ledger = Ledger.open(path / "ledger.jsonl")
+        ledger = _open_repaired(path / "ledger.jsonl")
         current_hash = study.spec_hash()
         registration = ledger.last("registration")
         if registration is None:
@@ -53,9 +82,14 @@ def register_study(study: Study, run_dir: str | Path) -> str:
 def open_ledger(path: Path) -> tuple[Ledger | None, StudyResult | None]:
     """Open a ledger, or return an inadmissible result on an integrity failure."""
     try:
-        return Ledger.open(path), None
+        return _open_repaired(path), None
     except LedgerIntegrityError as exc:
-        return None, StudyResult(Verdict.INADMISSIBLE, f"ledger integrity failure: {exc}", path)
+        return None, StudyResult(
+            Verdict.INADMISSIBLE,
+            f"ledger integrity failure: {exc}. Nothing was run or written; to repair it, restore "
+            f"{path.name} from a backup, and never edit it by hand",
+            path,
+        )
 
 
 def _ensure_registration(study: Study, ledger: Ledger) -> StudyResult | None:
