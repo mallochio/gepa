@@ -279,17 +279,17 @@ side than on the other. They differ in how it does that:
 - In the **whole-item** population (`--binary-changes whole`), the rarer side changes fewer items,
   and every changed item flips on about nine seeds in ten, so gains and losses are both whole items.
 
-Real models probably fall between: a change fixes some items on every seed and others only now and
-then.
-
-A third population sits between the two. An independent review on 2026-12-05, on a different model,
+A third population comes from an independent review on 2026-12-05, on a different model, which
 used its own simulation, not `item_simulation`: each item has a fixed baseline answer, the
 treatment's chance of being right on each item is drawn from a Beta distribution with mean equal
-to the baseline accuracy and concentration 2, and the true effect is zero. It measured false
-`CONFIRMED` only, with 10,000 studies per case and the interval as it was before it took the
+to the baseline accuracy and concentration 2, and the true effect is zero. It measured how often
+the confirm interval's lower bound excluded zero, in a simulation of the interval alone, not
+verdicts from the full ladder; it did not count false `REFUTED`. With 10,000 studies per case and the interval as it was before it took the
 largest of its four variance terms: with 6 seeds × 24 items, 3.4% at a 30% baseline, 4.0% at 20%
 and 7.0% at 10%; at a 10% baseline with 10 seeds, 3.7% at 100 items and 3.0% at 400. It did not
-measure false `REFUTED` at high baselines.
+measure the refuting side at high baselines.
+
+Where a real model falls is not known; the three populations show the range seen so far.
 
 In the table below, each cell is false `CONFIRMED` / false `REFUTED` with its 95% Monte Carlo interval, 4,000
 studies per cell at 6 × 24 and 2,000 at the other sizes, `--seed 0`. At a 50% baseline the two
@@ -310,8 +310,8 @@ populations draw the same studies, so their cells are identical.
 Read it three ways.
 
 - The excess is one-sided. Below 50% only false `CONFIRMED` rises; above 50% only false
-  `REFUTED`. The other verdict stayed at or under 2.5% in both populations, within simulation
-  noise: at most 1.7% with 24 items and 2.8% with 100 or more.
+  `REFUTED`. The other verdict was consistent with 2.5% or below it in every cell tested in both
+  populations: at most 1.7% with 24 items and 2.8% (2.2 to 3.6) with 100 or more.
 - The 5% to 9% in the warning is the spread population. In the whole-item population the rule
   holds 2.5% within noise at 10 × 100 at every baseline here, and errs low at 6 × 24.
 - Power depends on the population too. For a treatment that helps by `smallest_effect` at a 10%
@@ -364,5 +364,7 @@ rule rescored that way reproduced every cell. Cells are false `CONFIRMED` / fals
   right-or-wrong interval: power at a 50% baseline fell from 11.0% to 5.8% at 6 × 24 and from 57.6%
   to 53.8% at 10 × 100 (2,000 studies each, `--baseline-accuracy 0.5`).
 - **A skew check on the item means that blocks `CONFIRMED`**, tried by the 2026-12-05 review in its
-  own simulation, described above. At 24 items it changed almost nothing: 6.57% to 6.54% false
-  `CONFIRMED` at a 10% baseline. At 100 items it removed the excess but cut power from 52% to 7.5%.
+  own simulation of the interval, described above; its rates count lower bounds above zero, not
+  ladder verdicts. With no effect and a 10% baseline it changed almost nothing at 24 items, 6.57% to
+  6.54%, and removed the excess at 100 items, 3.71% to 1.00%. In a separate case with a true effect,
+  20% to 30% accuracy at 100 items, it cut power from 52% to 7.5%.

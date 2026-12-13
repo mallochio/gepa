@@ -25,7 +25,7 @@ baseline is right  6 x 24     10 x 100    10 x 400
 
 False REFUTED mirrors it: 4.7% to 8.6% at 6 x 24 and 2.9% to 7.7% at 10 x 100
 for a baseline that is right 70% to 90% of the time. In each case the other
-verdict stays at or under 2.5%. These rates come from the ``spread`` population,
+verdict was consistent with 2.5% or below it in the cells tested. These rates come from the ``spread`` population,
 where the treatment changes the rarer side as a small chance on many items; in
 the ``whole`` population, where every change is a whole item, both verdicts
 stay near 2.5% at 10 x 100. No correction tested repaired the excess at 24
@@ -60,7 +60,7 @@ WORSE_POPULATION = "in the worse of two simulated populations"
 CHECK_NOTE = (
     "    with right-or-wrong scores and a baseline far from 50% right, this test confirms too often below 50% and "
     f"refutes too often above it (5% to 9% with 24 items {WORSE_POPULATION}, not 2.5%), while the other verdict "
-    "stays at or under 2.5%; the pilot and the summary report the baseline's share"
+    "was consistent with 2.5% in the cells tested; the pilot and the summary report the baseline's share"
 )
 
 

@@ -163,9 +163,9 @@ The line also says how the uncompiled program did on those items. With a right-o
 as exact match, the interval is reliable when the baseline is right on roughly 35% to 65% of the
 items. Outside that range a line starting `Item warning:` follows: an optimizer that does nothing
 is then confirmed (low baseline) or refuted (high baseline) 3% to 9% of the time in the worse of
-two simulated populations, not 2.5%, while the other verdict stays at or under 2.5%. The warning
-names the verdict to doubt. `study.check()` prints the pilot's baseline share, so you see this before you register:
-choose a larger fresh held-out set then. After the run, read a bound near zero as unsettled and
+two simulated populations, not 2.5%, while the other verdict was consistent with 2.5% in the cells
+tested. The warning names the verdict to doubt. `study.check()` prints the pilot's baseline share,
+so you see this before you register: choose a larger fresh held-out set then. After the run, read a bound near zero as unsettled and
 keep the claim you registered. The core guide has
 [the measured rates](https://github.com/mallochio/gepa/blob/study/docs/docs/guides/study.md#right-or-wrong-scores-and-a-baseline-far-from-50).
 

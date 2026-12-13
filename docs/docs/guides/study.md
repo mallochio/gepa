@@ -569,8 +569,10 @@ has a dated note on what changed.
 
 The rule is unchanged. Three corrections to the interval, tested on the same simulated studies,
 did not repair it at 24 items. Neither did the 2026-12-05 review's skew check on the item means,
-which blocked `CONFIRMED`: at 24 items it changed almost nothing (6.57% to 6.54% false `CONFIRMED`
-at a 10% baseline), and at 100 items it removed the excess but cut power from 52% to 7.5%. The
+which blocked `CONFIRMED`. In that review's simulation of the interval alone, with no effect and a
+10% baseline, it moved how often the lower bound excluded zero from 6.57% to 6.54% at 24 items and
+from 3.71% to 1.00% at 100; in a separate case with a true effect, 20% to 30% accuracy at 100
+items, it cut power from 52% to 7.5%. The
 error-rate page has a dated note on each. The summary instead prints the baseline's share beside
 the interval and warns when every score is 0 or 1 and the share is below 35% or above 65%:
 
@@ -598,17 +600,19 @@ The 5% to 9% is the worse of two simulated populations. In both, the baseline's 
 is fixed and the treatment does nothing on the held-out items. In the **spread** population, the
 one in the table above, the treatment changes the same share of items either way and the rarer side
 flips each of them on only a few seeds. In the **whole-item** population the rarer side changes
-fewer items, and every changed item flips on about nine seeds in ten. Real models probably fall
-between.
+fewer items, and every changed item flips on about nine seeds in ten.
 
-A third population sits between the two. An independent review on 2026-12-05, on a different model,
+A third population comes from an independent review on 2026-12-05, on a different model, which
 used its own simulation, not `item_simulation`: each item has a fixed baseline answer, the
 treatment's chance of being right on each item is drawn from a Beta distribution with mean equal
-to the baseline accuracy and concentration 2, and the true effect is zero. It measured false
-`CONFIRMED` only, with 10,000 studies per case and the interval as it was before it took the
+to the baseline accuracy and concentration 2, and the true effect is zero. It measured how often
+the confirm interval's lower bound excluded zero, in a simulation of the interval alone, not
+verdicts from the full ladder; it did not count false `REFUTED`. With 10,000 studies per case and the interval as it was before it took the
 largest of its four variance terms: with 6 seeds × 24 items, 3.4% at a 30% baseline, 4.0% at 20%
 and 7.0% at 10%; at a 10% baseline with 10 seeds, 3.7% at 100 items and 3.0% at 400. It did not
-measure false `REFUTED` at high baselines.
+measure the refuting side at high baselines.
+
+Where a real model falls is not known; the three populations show the range seen so far.
 
 False `CONFIRMED` / false `REFUTED` in the two `item_simulation` populations, with 95% Monte Carlo
 intervals:
@@ -622,8 +626,8 @@ intervals:
 | 90% | 10 × 100 | 0.4% (0.2 to 0.8) / 7.7% (6.6 to 9.0) | 2.3% (1.7 to 3.1) / 2.7% (2.1 to 3.5) |
 | 90% | 10 × 400 | 1.1% (0.8 to 1.7) / 3.6% (2.9 to 4.5) | 2.6% (2.0 to 3.4) / 2.2% (1.7 to 3.0) |
 
-The excess is one-sided: in both populations the other verdict stayed at or under 2.5%, within
-simulation noise. The
+The excess is one-sided: in both populations the other verdict was consistent with 2.5% or below
+it in every cell tested. The
 [error-rate page](https://github.com/mallochio/gepa/blob/study/examples/study/ERROR_RATES.md#the-excess-is-one-sided-and-its-size-depends-on-how-the-treatment-changes-answers)
 has more baselines, the power in each population, and the commands.
 
