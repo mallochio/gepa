@@ -7,7 +7,9 @@ not the mean on the items that happened to be drawn.
 The item models, ``continuous`` and ``binary``, are described in
 :mod:`gepa.oa.study.item_population`. ``--baseline-accuracy`` sets how often
 the baseline is right on the held-out items of the binary model; a baseline far
-from 50% makes the item differences lopsided.
+from 50% makes the item differences lopsided. ``--binary-changes`` chooses how the
+treatment changes answers there: ``spread`` thins the rarer side into a small
+chance on many items, ``whole`` makes both gains and losses whole items.
 
 The table reports, for the seed-only interval and for the seed-and-item
 interval, how often the interval contains the population effect, how often a
@@ -22,6 +24,7 @@ Run with::
 
     uv run python -m gepa.oa.study.item_simulation --reps 2000 --seeds 6 --items 24
     uv run python -m gepa.oa.study.item_simulation --reps 2000 --models binary --baseline-accuracy 0.2
+    uv run python -m gepa.oa.study.item_simulation --reps 2000 --models binary --baseline-accuracy 0.2 --binary-changes whole
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ from dataclasses import asdict, dataclass
 
 from gepa.oa.study.gates import Verdict
 from gepa.oa.study.item_interval import rung_item_interval
-from gepa.oa.study.item_population import MODELS, ItemTruth, SimulatedItems, binary_fits
+from gepa.oa.study.item_population import BINARY_CHANGES, MODELS, ItemTruth, SimulatedItems, binary_fits
 from gepa.oa.study.monte_carlo import BASELINE, TREATMENT, Rate, rate, run_ledger
 from gepa.oa.study.spec import Arm, Claim, Ladder, Split, Splits, Study
 from gepa.oa.study.synthetic import Rung
@@ -53,11 +56,21 @@ class ItemConfig:
     seed_sd: float = 0.02
     residual_sd: float = 0.1
     baseline_accuracy: float | None = None
+    binary_changes: str = "spread"
 
     def truth(self, model: str, held_out_effect: float, dev_effect: float) -> ItemTruth:
         """Return an item population with this configuration's noise and held-out baseline accuracy."""
         accuracy = self.baseline_accuracy if model == "binary" else None
-        return ItemTruth(model, held_out_effect, dev_effect, self.item_sd, self.seed_sd, self.residual_sd, accuracy)
+        return ItemTruth(
+            model,
+            held_out_effect,
+            dev_effect,
+            self.item_sd,
+            self.seed_sd,
+            self.residual_sd,
+            accuracy,
+            self.binary_changes,
+        )
 
     def study(self, truth: ItemTruth, covers: str, rng_seed: int) -> Study:
         """Return a real two-rung Study around a simulated item population."""
@@ -205,6 +218,12 @@ def _parser() -> argparse.ArgumentParser:
         default=None,
         help="how often the baseline is right on held-out items of the binary model; default: half the time",
     )
+    parser.add_argument(
+        "--binary-changes",
+        choices=BINARY_CHANGES,
+        default="spread",
+        help="how the binary model's treatment changes answers away from a 50%% baseline; default: spread",
+    )
     parser.add_argument("--json", action="store_true", help="emit machine-readable rows")
     return parser
 
@@ -212,7 +231,12 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse arguments and run the item simulation."""
     args = _parser().parse_args(argv)
-    config = ItemConfig(seeds=args.seeds, items=args.items, baseline_accuracy=args.baseline_accuracy)
+    config = ItemConfig(
+        seeds=args.seeds,
+        items=args.items,
+        baseline_accuracy=args.baseline_accuracy,
+        binary_changes=args.binary_changes,
+    )
     rows = [
         run_row(model, config, reps=args.reps, rng_seed=args.seed + 10_000 * index)
         for index, model in enumerate(args.models)
@@ -221,7 +245,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps([asdict(row) for row in rows], indent=2))
         return 0
     accuracy = "0.5" if args.baseline_accuracy is None else f"{args.baseline_accuracy:g}"
-    print(f"reps={args.reps} seed={args.seed} seeds={args.seeds} items={args.items} baseline_accuracy={accuracy}")
+    print(
+        f"reps={args.reps} seed={args.seed} seeds={args.seeds} items={args.items} baseline_accuracy={accuracy} "
+        f"binary_changes={args.binary_changes}"
+    )
     print()
     print(format_table(rows))
     return 0

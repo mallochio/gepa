@@ -24,9 +24,14 @@ baseline is right  6 x 24     10 x 100    10 x 400
 =================  =========  ==========  ==========
 
 False REFUTED mirrors it: 4.7% to 8.6% at 6 x 24 and 2.9% to 7.7% at 10 x 100
-for a baseline that is right 70% to 90% of the time. No test repairs this at
-24 items, so the rule is unchanged: the summary prints the baseline's share
-beside the interval and warns below 35% or above 65%, saying first what to do.
+for a baseline that is right 70% to 90% of the time. In each case the other
+verdict stays at or under 2.5%. These rates come from the ``spread`` population,
+where the treatment changes the rarer side as a small chance on many items; in
+the ``whole`` population, where every change is a whole item, both verdicts
+stay near 2.5% at 10 x 100. No correction tested repaired the excess at 24
+items, so the rule is unchanged: the summary prints the baseline's share beside
+the interval and warns below 35% or above 65%, saying first what to do and
+which verdict to doubt.
 """
 
 from __future__ import annotations
@@ -49,11 +54,13 @@ AFTER_THE_RUN = (
     "Read a bound near zero as unsettled and keep this study's claim as registered; a firmer answer needs a new "
     "study with a larger fresh held-out set"
 )
-LOW_RATES = "5% to 9% of the time in simulation with 24 items and 4% to 7% with 100"
-HIGH_RATES = "5% to 9% of the time in simulation with 24 items and 3% to 8% with 100"
+LOW_RATES = "5% to 9% of the time with 24 items and 4% to 7% with 100"
+HIGH_RATES = "5% to 9% of the time with 24 items and 3% to 8% with 100"
+WORSE_POPULATION = "in the worse of two simulated populations"
 CHECK_NOTE = (
-    "    with right-or-wrong scores and a baseline far from 50% right, this test confirms or refutes too often "
-    "(5% to 9% measured with 24 items, not 2.5%); the pilot and the summary report the baseline's share"
+    "    with right-or-wrong scores and a baseline far from 50% right, this test confirms too often below 50% and "
+    f"refutes too often above it (5% to 9% with 24 items {WORSE_POPULATION}, not 2.5%), while the other verdict "
+    "stays at or under 2.5%; the pilot and the summary report the baseline's share"
 )
 
 
@@ -79,14 +86,16 @@ class ItemBaseline:
         action = BEFORE_REGISTERING if before_registering else AFTER_THE_RUN
         side = "below" if low else "above"
         moves = (
-            "gains a little on many items and loses a few outright"
+            "can gain a little on many items and lose a few outright"
             if low
-            else "loses a little on many items and gains a few outright"
+            else "can lose a little on many items and gain a few outright"
         )
+        risky, other = ("CONFIRMED", "REFUTED") if low else ("REFUTED", "CONFIRMED")
         verb, rates = ("confirms", LOW_RATES) if low else ("refutes", HIGH_RATES)
         return (
-            f"{action}. With right-or-wrong scores and a baseline this far {side} 50%, a treatment that does nothing "
-            f"{moves}, and the interval that counts items {verb} it too often: {rates}, not 2.5%"
+            f"{action}. With right-or-wrong scores and a baseline this far {side} 50%, {risky} is the verdict to "
+            f"doubt: a treatment that does nothing {moves}, and the interval that counts items {verb} it too often, "
+            f"{rates} {WORSE_POPULATION}, not 2.5%. {other} stayed at or under 2.5% in both, within simulation noise"
         )
 
 

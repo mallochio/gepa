@@ -227,6 +227,7 @@ false `CONFIRMED` / false `REFUTED` / how often the seed-and-item interval conta
 false-verdict rates count every simulated study; the coverage counts only the studies that reached
 the confirm rung, since a study stopped earlier has no confirm interval. 4,000
 studies per cell at 6 × 24 and 2,000 at the other sizes (6,000 at 10 × 400 with a 50% baseline).
+This table is the spread population described [below](#the-excess-is-one-sided-and-its-size-depends-on-how-the-treatment-changes-answers).
 
 | Baseline is right | 6 seeds × 24 items | 10 × 100 | 10 × 400 |
 | ---: | --- | --- | --- |
@@ -238,14 +239,15 @@ studies per cell at 6 × 24 and 2,000 at the other sizes (6,000 at 10 × 400 wit
 | 60% | 1.7% / 3.3% / 94.9% | not run | not run |
 | 70% | 0.9% / 4.7% / 94.2% | 1.8% / 2.9% / 95.3% | not run |
 | 80% | 0.4% / 8.6% / 90.7% | not run | 2.0% / 3.3% / 94.7% |
-| 90% | 0.1% / 7.6% / 92.0% | 0.4% / 7.7% / 91.9% | not run |
+| 90% | 0.1% / 7.6% / 92.0% | 0.4% / 7.7% / 91.9% | 1.1% / 3.6% / 95.2% |
 
 - From a 40% to a 60% baseline, false `CONFIRMED` and false `REFUTED` are 1.7% to 3.7%, within
   about a point of the 2.5% design level.
 - Below about 35%, the rule confirms a treatment that does nothing 5.2% to 8.5% of the time with
   24 items and 4.1% to 6.9% with 100. Above about 65% it refutes one 4.7% to 8.6% of the time with
   24 items and 2.9% to 7.7% with 100.
-- More items help slowly: at a 10% baseline, 400 items still give 4.5%.
+- More items help slowly: 400 items still give 4.5% false `CONFIRMED` at a 10% baseline and
+  3.6% false `REFUTED` at 90%.
 
 Note, 2026-12-13: the seed-and-item variance is now the largest of the two-way estimate and its
 three terms, and the table above was rerun with it, at the same counts and `--seed 0`. Rerun with
@@ -263,18 +265,90 @@ record changed: the summary stored in it prints the item interval, which moved. 
 summary carries an `Item warning:` line also has a new verdict record, because the warning now says
 first what to do.
 
-The rule is unchanged. The summary prints the baseline's share beside the interval and adds a line
-starting `Item warning:` when every score is 0 or 1 and the share is below 35% or above 65%. The
-line says first what to do: read a bound near zero as unsettled, keep the registered claim, and
-answer it firmly with a new study on a larger fresh held-out set. `study.check()` prints the share
-from its pilot, and its warning says to choose a larger fresh held-out set before registering, and
-to use `Claim(covers="seeds")` only if the claim really is about those fixed items. The size of the excess depends on how the
-treatment changes answers: here the baseline's answer on an item is fixed and the treated answer
-varies by seed, and an independent review with its own model measured 3.4% to 7.0%.
+#### The excess is one-sided, and its size depends on how the treatment changes answers
+
+The table above uses one simulated population; it is the worse of the two that
+`item_simulation` offers. In both, the baseline's answer on an item is fixed and the treatment does
+nothing on the held-out population, so away from 50% the treatment must change fewer answers on one
+side than on the other. They differ in how it does that:
+
+- In the **spread** population (`--binary-changes spread`, the default), the treatment changes the
+  same share of items either way and the rarer side flips each of them on only a few seeds: at a
+  10% baseline it fixes 40% of the wrong answers on about one seed in ten and breaks 40% of the
+  right answers on nine seeds in ten.
+- In the **whole-item** population (`--binary-changes whole`), the rarer side changes fewer items,
+  and every changed item flips on about nine seeds in ten, so gains and losses are both whole items.
+
+Real models probably fall between: a change fixes some items on every seed and others only now and
+then. Each cell is false `CONFIRMED` / false `REFUTED` with its 95% Monte Carlo interval, 4,000
+studies per cell at 6 × 24 and 2,000 at the other sizes, `--seed 0`. At a 50% baseline the two
+populations draw the same studies, so their cells are identical.
+
+| Baseline is right | Seeds × items | Spread population | Whole-item population |
+| ---: | ---: | --- | --- |
+| 10% | 6 × 24 | 7.3% (6.5 to 8.1) / 0.1% (0.0 to 0.2) | 0.3% (0.2 to 0.6) / 0.6% (0.4 to 0.9) |
+| 10% | 10 × 100 | 6.9% (5.9 to 8.1) / 0.9% (0.6 to 1.5) | 2.6% (2.0 to 3.4) / 2.2% (1.6 to 2.9) |
+| 20% | 6 × 24 | 8.5% (7.7 to 9.4) / 0.6% (0.4 to 0.9) | 2.0% (1.6 to 2.5) / 1.7% (1.3 to 2.1) |
+| 20% | 10 × 100 | 4.2% (3.5 to 5.2) / 1.2% (0.8 to 1.8) | 2.1% (1.6 to 2.8) / 2.8% (2.2 to 3.6) |
+| 50% | 6 × 24 | 2.4% (2.0 to 2.9) / 2.9% (2.4 to 3.5) | 2.4% (2.0 to 2.9) / 2.9% (2.4 to 3.5) |
+| 50% | 10 × 100 | 2.0% (1.5 to 2.7) / 2.2% (1.6 to 2.9) | 2.0% (1.5 to 2.7) / 2.2% (1.6 to 2.9) |
+| 90% | 6 × 24 | 0.1% (0.1 to 0.3) / 7.6% (6.8 to 8.5) | 0.5% (0.3 to 0.8) / 0.2% (0.1 to 0.5) |
+| 90% | 10 × 100 | 0.4% (0.2 to 0.8) / 7.7% (6.6 to 9.0) | 2.3% (1.7 to 3.1) / 2.7% (2.1 to 3.5) |
+| 90% | 10 × 400 | 1.1% (0.8 to 1.7) / 3.6% (2.9 to 4.5) | 2.6% (2.0 to 3.4) / 2.2% (1.7 to 3.0) |
+
+Read it three ways.
+
+- The excess is one-sided. Below 50% only false `CONFIRMED` rises; above 50% only false
+  `REFUTED`. The other verdict stayed at or under 2.5% in both populations, within simulation
+  noise: at most 1.7% with 24 items and 2.8% with 100 or more.
+- The 5% to 9% in the warning is the spread population. In the whole-item population the rule
+  holds 2.5% within noise at 10 × 100 at every baseline here, and errs low at 6 × 24.
+- Power depends on the population too. For a treatment that helps by `smallest_effect` at a 10%
+  baseline, the spread population is confirmed 31.8% of the time at 6 × 24 (4,000 studies) and
+  87.6% at 10 × 100 (2,000); the whole-item population 16.4% and 72.8%.
 
 ```bash
-uv run python -m gepa.oa.study.item_simulation --reps 2000 --seeds 6 --items 24 --models binary --baseline-accuracy 0.2
+uv run python -m gepa.oa.study.item_simulation --reps 4000 --seeds 6 --items 24 --models binary --baseline-accuracy 0.1 --binary-changes whole
+uv run python -m gepa.oa.study.item_simulation --reps 2000 --seeds 10 --items 400 --models binary --baseline-accuracy 0.9
 ```
 
-Above about a 74% baseline the power columns print `n/a`, because the simulated population cannot
-also gain `smallest_effect` there.
+Above about a 74% baseline the power columns print `n/a`, because neither population can also gain
+`smallest_effect` there.
+
+#### What to do with a baseline far from 50%
+
+The rule is unchanged. The summary prints the baseline's share beside the interval and adds a line
+starting `Item warning:` when every score is 0 or 1 and the share is below 35% or above 65%. The
+line says first what to do, then names the verdict to doubt. `study.check()` prints the share from
+its pilot, with the same warning led by what to do before registering. In the guide's words:
+
+> If your baseline is right on most items, say 90%, doubt `REFUTED`, not `CONFIRMED`. In the two
+> simulated populations a treatment that does nothing was confirmed at most 0.4% and 2.3% of the
+> time at 10 × 100, and refuted up to 7.7%. A baseline right on few items, say 10%, is the mirror
+> image: doubt `CONFIRMED`. On the verdict to doubt, read a bound near zero as unsettled, keep the
+> claim you registered, and answer it with a new study on a larger fresh held-out set. With 400
+> items, false `REFUTED` at a 90% baseline was 3.6% in the spread population and 2.2% in the
+> whole-item one, and false `CONFIRMED` at a 10% baseline 4.5% in the spread population. Use
+> `Claim(covers="seeds")` only if the claim really is about the items you ran; switching to it after
+> the held-out data is open chooses the claim after seeing the result.
+
+Note, 2026-12-13: three corrections to the interval were tested and rejected, so the rule stays and
+the warning carries the limit. Each was scored on the confirm-rung tables of the same simulated
+studies as the spread rows above, with the first screen left to the current rule, and the current
+rule rescored that way reproduced every cell. Cells are false `CONFIRMED` / false `REFUTED`.
+
+- **Hall's (1992) skewness-corrected t**, applied to the item part of the variance, each side kept
+  at least as wide as clustering on seeds or on items alone. It helped at 10 × 100: 3.0% / 1.0% at
+  a 10% baseline, 0.4% / 3.4% at 90%, against 6.9% / 0.9% and 0.4% / 7.7%. It made 6 × 24 worse:
+  11.0% / 0.1% at 10% and 0.1% / 10.9% at 90%, against 7.3% / 0.1% and 0.1% / 7.6%. At 10 × 100
+  it also cost power at a 10% baseline, 87.6% to 83.3% (2,000 studies). The cause is what a small
+  sample cannot show: at a 10% baseline, 37% of 24-item samples contain no item the treatment
+  loses, those samples carry every false `CONFIRMED`, and their measured skew points the wrong way.
+- **A two-way bootstrap-t**, resampling seeds and items 499 times with the same floor. It failed
+  the same way: 11.1% / 0.1% at 10% and 0.1% / 11.0% at 90% with 6 × 24, and 0.4% / 7.0% at 90%
+  with 10 × 100. It would also need seeded resampling to keep ledgers reproducible.
+- **Pseudo-items after Agresti and Min**: one item that every seed gains and one that every seed
+  loses, added when every score is 0 or 1. It removed the excess, 0.0% / 0.0% at 10% and
+  0.1% / 0.0% at 90% with 6 × 24 and 1.9% / 0.4% and 0.2% / 2.4% with 10 × 100, by widening every
+  right-or-wrong interval: power at a 50% baseline fell from 11.0% to 5.8% at 6 × 24 and from 57.6%
+  to 53.8% at 10 × 100 (2,000 studies each, `--baseline-accuracy 0.5`).

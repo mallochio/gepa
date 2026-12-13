@@ -552,7 +552,7 @@ point.
 | 60% | 1.7% / 3.3% / 94.9% | not run | not run |
 | 70% | 0.9% / 4.7% / 94.2% | 1.8% / 2.9% / 95.3% | not run |
 | 80% | 0.4% / 8.6% / 90.7% | not run | 2.0% / 3.3% / 94.7% |
-| 90% | 0.1% / 7.6% / 92.0% | 0.4% / 7.7% / 91.9% | not run |
+| 90% | 0.1% / 7.6% / 92.0% | 0.4% / 7.7% / 91.9% | 1.1% / 3.6% / 95.2% |
 
 Read it three ways.
 
@@ -560,19 +560,20 @@ Read it three ways.
   of the 2.5% design level.
 - Below about 35% it confirms a treatment that does nothing 5% to 9% of the time with 24 items and
   4% to 7% with 100. Above about 65% it refutes one about as often: 5% to 9% and 3% to 8%.
-- More items help slowly: at a 10% baseline, 400 items still give 4.5%.
+- More items help slowly: 400 items still give 4.5% false `CONFIRMED` at a 10% baseline and
+  3.6% false `REFUTED` at 90%.
 
 This table was rerun on 2026-12-13 with the current interval; the
 [error-rate page](https://github.com/mallochio/gepa/blob/study/examples/study/ERROR_RATES.md#right-or-wrong-scores-the-item-rule-holds-25-near-a-50-baseline-and-exceeds-it-far-from-50)
 has a dated note on what changed.
 
-The rule is unchanged, because no test repaired this at 24 items: the independent review tried a
-skew check on the item improvements and it did not help. The summary instead prints the baseline's share beside the interval and
-warns when every score is 0 or 1 and the share is below 35% or above 65%:
+The rule is unchanged: three corrections to the interval, tested on the same simulated studies,
+did not repair it at 24 items, and the error-rate page has a dated note on each. The summary
+instead prints the baseline's share beside the interval and warns when every score is 0 or 1 and the share is below 35% or above 65%:
 
 ```text
   confirm, also counting the choice of its 8 items: effect +0.5000 (95% CI +0.0921 to +0.9079); the baseline got 12% of these items right; this interval decided the verdict. It covers both a fresh set of seeds and a fresh sample of items like these
-Item warning: Read a bound near zero as unsettled and keep this study's claim as registered; a firmer answer needs a new study with a larger fresh held-out set. With right-or-wrong scores and a baseline this far below 50%, a treatment that does nothing gains a little on many items and loses a few outright, and the interval that counts items confirms it too often: 5% to 9% of the time in simulation with 24 items and 4% to 7% with 100, not 2.5%.
+Item warning: Read a bound near zero as unsettled and keep this study's claim as registered; a firmer answer needs a new study with a larger fresh held-out set. With right-or-wrong scores and a baseline this far below 50%, CONFIRMED is the verdict to doubt: a treatment that does nothing can gain a little on many items and lose a few outright, and the interval that counts items confirms it too often, 5% to 9% of the time with 24 items and 4% to 7% with 100 in the worse of two simulated populations, not 2.5%. REFUTED stayed at or under 2.5% in both, within simulation noise.
 Verdict: CONFIRMED
 ```
 
@@ -590,12 +591,40 @@ register, with the same warning led by what to do then:
 A DSPy study always counts items, so its warning leaves out the seed-only option. A graded metric
 never triggers the warning.
 
-The size of the excess depends on how the treatment changes answers. In this simulation the
-baseline's answer on an item is fixed and the treated answer varies by seed; an independent review
-with its own model measured 3.4% to 7.0%. Reproduce a cell with:
+The 5% to 9% is the worse of two simulated populations. In both, the baseline's answer on an item
+is fixed and the treatment does nothing on the held-out items. In the **spread** population, the
+one in the table above, the treatment changes the same share of items either way and the rarer side
+flips each of them on only a few seeds. In the **whole-item** population the rarer side changes
+fewer items, and every changed item flips on about nine seeds in ten. Real models probably fall
+between. False `CONFIRMED` / false `REFUTED`, with 95% Monte Carlo intervals:
+
+| Baseline is right | Seeds × items | Spread population | Whole-item population |
+| ---: | ---: | --- | --- |
+| 10% | 6 × 24 | 7.3% (6.5 to 8.1) / 0.1% (0.0 to 0.2) | 0.3% (0.2 to 0.6) / 0.6% (0.4 to 0.9) |
+| 10% | 10 × 100 | 6.9% (5.9 to 8.1) / 0.9% (0.6 to 1.5) | 2.6% (2.0 to 3.4) / 2.2% (1.6 to 2.9) |
+| 50% | 10 × 100 | 2.0% (1.5 to 2.7) / 2.2% (1.6 to 2.9) | 2.0% (1.5 to 2.7) / 2.2% (1.6 to 2.9) |
+| 90% | 6 × 24 | 0.1% (0.1 to 0.3) / 7.6% (6.8 to 8.5) | 0.5% (0.3 to 0.8) / 0.2% (0.1 to 0.5) |
+| 90% | 10 × 100 | 0.4% (0.2 to 0.8) / 7.7% (6.6 to 9.0) | 2.3% (1.7 to 3.1) / 2.7% (2.1 to 3.5) |
+| 90% | 10 × 400 | 1.1% (0.8 to 1.7) / 3.6% (2.9 to 4.5) | 2.6% (2.0 to 3.4) / 2.2% (1.7 to 3.0) |
+
+The excess is one-sided: in both populations the other verdict stayed at or under 2.5%, within
+simulation noise. The
+[error-rate page](https://github.com/mallochio/gepa/blob/study/examples/study/ERROR_RATES.md#the-excess-is-one-sided-and-its-size-depends-on-how-the-treatment-changes-answers)
+has more baselines, the power in each population, and the commands.
+
+**What to do with a baseline far from 50%.** If your baseline is right on most items, say 90%,
+doubt `REFUTED`, not `CONFIRMED`. In the two simulated populations a treatment that does nothing
+was confirmed at most 0.4% and 2.3% of the time at 10 × 100, and refuted up to 7.7%. A baseline
+right on few items, say 10%, is the mirror image: doubt `CONFIRMED`. On the verdict to doubt, read
+a bound near zero as unsettled, keep the claim you registered, and answer it with a new study on a
+larger fresh held-out set. With 400 items, false `REFUTED` at a 90% baseline was 3.6% in the
+spread population and 2.2% in the whole-item one, and false `CONFIRMED` at a 10% baseline 4.5% in
+the spread population. Use `Claim(covers="seeds")` only if
+the claim really is about the items you ran; switching to it after the held-out data is open
+chooses the claim after seeing the result. Reproduce a cell with:
 
 ```bash
-uv run python -m gepa.oa.study.item_simulation --reps 2000 --seeds 6 --items 24 --models binary --baseline-accuracy 0.2
+uv run python -m gepa.oa.study.item_simulation --reps 2000 --seeds 10 --items 100 --models binary --baseline-accuracy 0.9 --binary-changes whole
 ```
 
 ### Skewed differences

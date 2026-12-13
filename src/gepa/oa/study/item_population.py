@@ -12,10 +12,17 @@ Two item models are available:
   answers change.
 
 ``baseline_accuracy`` sets how often the baseline is right on the held-out
-items of the binary model. The chance of a gain or of a loss is then scaled to
-give the declared effect. A baseline far from 50% makes the item differences
-lopsided: with a baseline that is right 20% of the time and a treatment that
-does nothing, many items gain a little and a few lose a lot.
+items of the binary model. Gains or losses are then made rarer to give the
+declared effect, in one of two ways that ``binary_changes`` chooses:
+
+* ``spread`` (the default) lowers the chance that each changing item flips on a
+  seed. The rarer side is spread thin: with a baseline that is right 10% of the
+  time and a treatment that does nothing, 40% of the wrong answers are fixed on
+  about one seed in ten, while 40% of the right answers break on nine seeds in ten.
+* ``whole`` lowers the share of items that change. Every changing item flips on
+  about nine seeds in ten, so gains and losses are both whole items.
+
+At a 50% baseline with no effect the two coincide, draw for draw.
 
 Every run records ``info["item_scores"]`` keyed by the item's index in its split.
 """
@@ -30,6 +37,7 @@ from gepa.oa.study.monte_carlo import BASELINE
 from gepa.oa.study.spec import EvaluationResult, RunContext
 
 MODELS = ("continuous", "binary")
+BINARY_CHANGES = ("spread", "whole")
 HELD_OUT = "held-out"
 _CHANGE_SHARE = 0.4
 _CHANGE_RATE = 0.9
@@ -48,11 +56,14 @@ class ItemTruth:
     seed_sd: float = 0.02
     residual_sd: float = 0.1
     baseline_accuracy: float | None = None
+    binary_changes: str = "spread"
 
     def __post_init__(self) -> None:
-        """Reject an unknown item model or a baseline accuracy outside (0, 1)."""
+        """Reject an unknown item model or way of changing answers, or a baseline accuracy outside (0, 1)."""
         if self.model not in MODELS:
             raise ValueError(f"model must be one of {MODELS}, got {self.model!r}")
+        if self.binary_changes not in BINARY_CHANGES:
+            raise ValueError(f"binary_changes must be one of {BINARY_CHANGES}, got {self.binary_changes!r}")
         if self.baseline_accuracy is not None and not 0.0 < self.baseline_accuracy < 1.0:
             raise ValueError(f"baseline_accuracy must be between 0 and 1, got {self.baseline_accuracy}")
 
@@ -118,6 +129,12 @@ class SimulatedItems:
             return 0.0, rng.gauss(effect, self.truth.item_sd)
         accuracy, gain, loss = self._held_out_rates if split == HELD_OUT else binary_rates(effect, None)
         right = rng.random() < accuracy
+        if self.truth.binary_changes == "whole":
+            scale = loss if right else gain
+            share = _CHANGE_SHARE * scale
+            stray = (1.0 - _CHANGE_SHARE) * _STRAY_RATE * scale / (1.0 - share)
+            change = _CHANGE_RATE if rng.random() < share else stray
+            return (1.0, 1.0 - change) if right else (0.0, change)
         change = _CHANGE_RATE if rng.random() < _CHANGE_SHARE else _STRAY_RATE
         return (1.0, 1.0 - loss * change) if right else (0.0, gain * change)
 
