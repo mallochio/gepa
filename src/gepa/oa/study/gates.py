@@ -289,11 +289,11 @@ def decide_gate(
     trend_reason = _trend_reason(analysis, scale, trend, config, first_screen)
     if trend_reason is not None:
         return GateDecision(GateAction.KILL, Verdict.KILLED, trend_reason, expected, threshold, power, required)
-    if decision is not None:
-        return decision
     if guard_violations:
         reason = "guard violated: " + "; ".join(guard_violations)
         return GateDecision(GateAction.KILL, Verdict.KILLED, reason, expected, threshold, power, required)
+    if decision is not None:
+        return decision
     return _apply_screen(
         analysis, expected, threshold, power, required, config, first_screen, has_next_rung, next_rung_affordable
     )
