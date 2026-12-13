@@ -27,7 +27,7 @@ from gepa.oa.study.item_scores import ITEM_SCORES_MISSING, unmatched_reason
 from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.skew import observed_skew
 from gepa.oa.study.spec import Study
-from gepa.oa.study.stats import power_needs, seeds_for_power
+from gepa.oa.study.stats import fits, power_needs, seeds_for_power
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.trend import fit_trend
 from gepa.oa.study.verdict import StudyResult, _record_verdict
@@ -132,7 +132,7 @@ def _confirm_result(study: Study, ledger: Ledger, rung: Rung, estimate: EffectEs
     """Apply the confirm power check, paired t-test, growth test, and skew check."""
     effect, sd = study.claim.smallest_effect, study.claim.expected_seed_sd * study.claim.sd_safety_margin
     needed = seeds_for_power(effect, sd, alpha=study.claim.alpha, target_power=study.claim.target_power)
-    if needed > rung.seeds:
+    if not fits(needed, rung.seeds):
         reason = f"confirm power check needs {power_needs(needed, effect, sd)}, cap is {rung.seeds}"
         _append_gate(ledger, rung, "unaffordable", reason, estimate=estimate, seeds_run=seeds_run)
         return _record_verdict(study, ledger, Verdict.UNAFFORDABLE, reason)

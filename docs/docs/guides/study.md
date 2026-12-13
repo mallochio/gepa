@@ -526,8 +526,9 @@ needs fewer items; the measured rates are in
 
 #### Right-or-wrong scores and a baseline far from 50%
 
-The interval that counts items is a Student t interval on each item's mean improvement, so it
-assumes those improvements are roughly symmetric around their mean. With 0-or-1 scores they are not
+The interval that counts items combines seed and item variation, as
+[What the intervals cover](#what-the-intervals-cover) describes, with a Student t quantile. It
+assumes the item improvements are roughly symmetric around their mean. With 0-or-1 scores they are not
 when the baseline is far from 50% right. A baseline that is right on few items has many items it
 can gain on and few it can lose, and each loss is a whole item. When the treatment does nothing,
 many items gain a little and a few lose a lot, and the interval is too narrow on the side that
@@ -535,7 +536,9 @@ confirms. A baseline that is right on most items is the mirror image and refutes
 
 Measured through the real runner with a treatment that does nothing on the held-out items. Each
 cell is false `CONFIRMED` / false `REFUTED` / how often the interval contained the true effect of
-zero; the design levels are 2.5% / 2.5% / 95%. 4,000 studies per cell at 6 × 24 and 2,000 at the
+zero; the design levels are 2.5% / 2.5% / 95%. The two false-verdict rates count every simulated
+study; the coverage counts only the studies that reached the confirm rung, since a study stopped
+earlier has no confirm interval. 4,000 studies per cell at 6 × 24 and 2,000 at the
 other sizes (6,000 at 10 × 400 with a 50% baseline), so a rate near 5% is known to within about one
 point.
 
@@ -584,7 +587,8 @@ register, with the same warning led by what to do then:
     warning: Before registering, choose a larger fresh held-out set; use Claim(covers="seeds") only if the claim really is about these fixed items. With right-or-wrong scores and a baseline this far below 50%, ...
 ```
 
-A graded metric never triggers the warning.
+A DSPy study always counts items, so its warning leaves out the seed-only option. A graded metric
+never triggers the warning.
 
 The size of the excess depends on how the treatment changes answers. In this simulation the
 baseline's answer on an item is fixed and the treated answer varies by seed; an independent review

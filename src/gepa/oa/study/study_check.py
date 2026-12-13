@@ -11,7 +11,7 @@ from gepa.oa.study.item_power import assumption_line, items_floor, planning_item
 from gepa.oa.study.ladder_power import PowerPlan, ladder_power, required_seeds
 from gepa.oa.study.pilot import metric_lines, pilot_run
 from gepa.oa.study.preflight_run import preflight_lines
-from gepa.oa.study.stats import required_sample_size
+from gepa.oa.study.stats import fits, seeds_for_power
 from gepa.oa.study.t_test import one_sided_null_rate
 from gepa.oa.study.trend import GrowthPower, growth_power
 from gepa.oa.study.validation import near_duplicate_warning
@@ -123,11 +123,11 @@ def _power_plan(study: Study) -> PowerPlan:
 
 def _needed_seeds(study: Study, plan: PowerPlan) -> int | None:
     """Return the seeds a uniform confirmatory plan would need, or None when no seed count up to 64 is enough."""
-    if plan.item_sd is not None and plan.held_out_items < items_floor(plan):
+    if plan.item_sd is not None and not fits(items_floor(plan), plan.held_out_items):
         return None
     start = max(
         2,
-        required_sample_size(
+        seeds_for_power(
             study.claim.smallest_effect,
             study.claim.expected_seed_sd,
             alpha=study.claim.alpha,

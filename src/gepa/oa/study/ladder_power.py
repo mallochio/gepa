@@ -39,7 +39,7 @@ from gepa.oa.study.estimates import EffectEstimate
 from gepa.oa.study.gates import EffectType, GateAction, GateConfig, decide_gate, expected_effect
 from gepa.oa.study.item_interval import interval_from_terms
 from gepa.oa.study.skew import FALSE_FLAG_RATE, MIN_PAIRS
-from gepa.oa.study.stats import required_sample_size
+from gepa.oa.study.stats import fits, seeds_for_power
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.tdist import t_quantile
 from gepa.oa.study.trend import TrendPoint, fit_trend
@@ -188,15 +188,15 @@ def _power_stopped(plan: PowerPlan, measured_sd: float | None, cap: int) -> bool
     sd = plan.expected_seed_sd
     if measured_sd is not None and measured_sd > 0:
         sd = max(sd, measured_sd * plan.sd_safety_margin)
-    needed = required_sample_size(plan.smallest_effect, sd, alpha=plan.alpha, target_power=plan.target_power)
-    return needed > cap
+    needed = seeds_for_power(plan.smallest_effect, sd, alpha=plan.alpha, target_power=plan.target_power)
+    return not fits(needed, cap)
 
 
 def _confirmed(plan: PowerPlan, analysis: EffectEstimate, trend: list[TrendPoint]) -> bool:
     """Apply the confirm rung's declared-SD power check and the declared confirm tests."""
     planning_sd = plan.expected_seed_sd * plan.sd_safety_margin
-    needed = required_sample_size(plan.smallest_effect, planning_sd, alpha=plan.alpha, target_power=plan.target_power)
-    if needed > analysis.n_units or analysis.ci_low <= 0.0:
+    needed = seeds_for_power(plan.smallest_effect, planning_sd, alpha=plan.alpha, target_power=plan.target_power)
+    if not fits(needed, analysis.n_units) or analysis.ci_low <= 0.0:
         return False
     if plan.effect_type is EffectType.CONSTANT:
         return True

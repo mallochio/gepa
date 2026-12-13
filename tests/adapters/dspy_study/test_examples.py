@@ -73,3 +73,14 @@ def test_offline_starter_runs_in_a_campaign(settings_restored: None, tmp_path: P
     ledger = tmp_path / "campaign" / study.spec_hash()[:12] / "ledger.jsonl"
     assert ledger.is_file()
     assert Verdict.KILLED.value in ledger.read_text(encoding="utf-8")
+
+
+def test_offline_check_warns_without_offering_a_coverage_the_layer_forbids(
+    settings_restored: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The stub baseline is right on every item; a DSPy study cannot choose seed-only coverage."""
+    assert offline.main(["--check"]) == 0
+    out = capsys.readouterr().out
+
+    assert "    warning: Before registering, choose a larger fresh held-out set. With right-or-wrong scores" in out
+    assert "covers" not in out

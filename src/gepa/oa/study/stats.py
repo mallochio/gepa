@@ -281,6 +281,11 @@ def seeds_for_power(effect: float, sd: float, *, alpha: float, target_power: flo
         return MAX_SAMPLE_SIZE + 1
 
 
+def fits(required: int, available: int) -> bool:
+    """Return whether ``required`` from :func:`seeds_for_power` fits ``available``; its over-the-limit marker never fits."""
+    return required <= min(available, MAX_SAMPLE_SIZE)
+
+
 def power_needs(required: int, effect: float, sd: float) -> str:
     """Return how many seeds a power check needs, with the SD and effect when it is more than any plan can run."""
     if required <= MAX_SAMPLE_SIZE:

@@ -58,6 +58,7 @@ from gepa.oa.study import Study as CoreStudy
 from gepa.oa.study import register_study as register_core_study
 from gepa.oa.study import run_study as run_core_study
 from gepa.oa.study.fingerprint import callable_fingerprint
+from gepa.oa.study.item_baseline import SEED_ONLY_OPTION
 from gepa.oa.study.preflight import split_disjointness_check
 
 __all__ = [
@@ -271,7 +272,8 @@ class Study:
             "    items      every run records one score per evaluation item; CONFIRMED and REFUTED are decided by "
             "the interval that counts both seeds and the choice of held-out items",
         ]
-        return StudyCheck(self.name, tuple(header + list(report.lines)), report.metrics, report.observed_sd)
+        lines = [line.replace(SEED_ONLY_OPTION, "") for line in report.lines]
+        return StudyCheck(self.name, tuple(header + lines), report.metrics, report.observed_sd)
 
     def spec_hash(self) -> str:
         """Return the core spec hash, including the program, data, and model."""

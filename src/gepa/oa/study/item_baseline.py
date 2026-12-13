@@ -1,7 +1,7 @@
 """How the baseline did on the items behind an interval, and when a right-or-wrong metric needs a warning.
 
-The seed-and-item interval is a Student t interval on the items' mean
-improvements, so it assumes those are roughly symmetric. With 0-or-1 scores
+The seed-and-item interval combines seed and item variation with a Student t
+quantile, so it assumes the item improvements are roughly symmetric. With 0-or-1 scores
 they are not when the baseline is far from 50% right. A baseline that is right
 on few items can gain on many and lose on few, but each loss is a whole item:
 when the treatment does nothing, many items gain a little and a few lose a
@@ -43,10 +43,8 @@ if TYPE_CHECKING:
 
 LOW_SHARE = 0.35
 HIGH_SHARE = 0.65
-BEFORE_REGISTERING = (
-    'Before registering, choose a larger fresh held-out set; use Claim(covers="seeds") only if the claim really '
-    "is about these fixed items"
-)
+SEED_ONLY_OPTION = '; use Claim(covers="seeds") only if the claim really is about these fixed items'
+BEFORE_REGISTERING = f"Before registering, choose a larger fresh held-out set{SEED_ONLY_OPTION}"
 AFTER_THE_RUN = (
     "Read a bound near zero as unsettled and keep this study's claim as registered; a firmer answer needs a new "
     "study with a larger fresh held-out set"

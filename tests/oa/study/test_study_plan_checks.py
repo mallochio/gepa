@@ -24,6 +24,7 @@ from gepa.oa.study import (
 )
 from gepa.oa.study.gates import EffectType
 from gepa.oa.study.simulation import effect_for_sd_ratio
+from gepa.oa.study.stats import MAX_SAMPLE_SIZE
 
 
 def _arm(name: str) -> Arm:
@@ -59,6 +60,27 @@ def test_underpowered_plan_names_the_three_fixes() -> None:
         _study(claim=Claim(metric="score", smallest_effect=0.01, expected_seed_sd=0.5))
 
     assert "lower expected_seed_sd" in str(error.value)
+
+
+def test_a_plan_needing_more_seeds_than_the_search_limit_is_rejected_even_with_more_declared() -> None:
+    seeds = MAX_SAMPLE_SIZE + 1
+    rungs = (Rung("screen", 1.0, seeds, seeds, 1.0, "screen"), Rung("confirm", 2.0, seeds, seeds, 2.0, "confirm"))
+
+    with pytest.raises(ValueError, match="No seed count is enough"):
+        _study(claim=Claim(smallest_effect=0.1, expected_seed_sd=10_000.0), ladder=Ladder(rungs=rungs))
+
+
+@pytest.mark.parametrize("covers", ["seeds", "seeds_and_items"])
+@pytest.mark.parametrize("seed_sd", [10_000.0, 1e300])
+def test_check_reports_a_plan_past_the_sample_size_limit_without_raising(covers: str, seed_sd: float) -> None:
+    """A plan that reaches check() without construction's power check, as an edited spec could, still gets a report."""
+    study = _study()
+    object.__setattr__(study, "claim", replace(study.claim, expected_seed_sd=seed_sd, covers=covers))
+
+    report = str(study.check(pilot=False))
+
+    assert "whole ladder at 2 seeds: about 0% power" in report
+    assert "reachable" in report
 
 
 def test_budget_that_cannot_reach_confirm_is_rejected() -> None:

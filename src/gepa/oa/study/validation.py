@@ -7,7 +7,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from gepa.oa.study.preflight.core import near_duplicates, split_keys
-from gepa.oa.study.stats import MAX_SAMPLE_SIZE, seeds_for_power
+from gepa.oa.study.stats import MAX_SAMPLE_SIZE, fits, seeds_for_power
 
 if TYPE_CHECKING:
     from gepa.oa.study.spec import Study
@@ -24,7 +24,7 @@ def _max_expected_seed_sd(study: Study, max_seeds: int) -> float:
             alpha=study.claim.alpha,
             target_power=study.claim.target_power,
         )
-        if needed <= max_seeds:
+        if fits(needed, max_seeds):
             low = middle
         else:
             high = middle
@@ -42,7 +42,7 @@ def _check_power(study: Study, max_seeds: int) -> None:
         alpha=study.claim.alpha,
         target_power=study.claim.target_power,
     )
-    if needed <= max_seeds:
+    if fits(needed, max_seeds):
         return
     maximum = _max_expected_seed_sd(study, max_seeds)
     raise_seeds = f"Raise seeds to {needed}, " if needed <= MAX_SAMPLE_SIZE else "No seed count is enough; "

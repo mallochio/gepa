@@ -10,7 +10,7 @@ from gepa.oa.study.ledger import Ledger
 from gepa.oa.study.preflight import CheckResult, PreflightCheck
 from gepa.oa.study.preflight_run import hashes_a_file, run_check
 from gepa.oa.study.spec import Arm, Study
-from gepa.oa.study.stats import power_needs, seeds_for_power
+from gepa.oa.study.stats import fits, power_needs, seeds_for_power
 from gepa.oa.study.synthetic import Rung
 from gepa.oa.study.verdict import StudyResult, _record_verdict
 
@@ -122,7 +122,7 @@ def _power_stop(study: Study, ledger: Ledger, rung: Rung) -> StudyResult | None:
     """Stop as unaffordable when the power check exceeds the rung's seed cap."""
     effect, sd = study.claim.smallest_effect, _measured_sd(study, ledger)
     required = seeds_for_power(effect, sd, alpha=study.claim.alpha, target_power=study.claim.target_power)
-    if required <= rung.cap:
+    if fits(required, rung.cap):
         return None
     reason = f"power check needs {power_needs(required, effect, sd)}, cap is {rung.cap}"
     ledger.append(

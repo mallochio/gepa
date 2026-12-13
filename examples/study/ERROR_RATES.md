@@ -218,11 +218,14 @@ uv run python -m gepa.oa.study.item_simulation --reps 2000 --seeds 10 --items 10
 ### Right-or-wrong scores: the item rule holds 2.5% near a 50% baseline and exceeds it far from 50%
 
 The right-or-wrong rows above use a baseline that is right half the time. The interval that counts
-items is a Student t interval on each item's mean improvement, so it assumes those improvements are
-roughly symmetric. With 0-or-1 scores and a baseline far from 50% they are lopsided: a baseline
+items combines seed and item variation: its variance adds the spread of the seed means and of the
+item means, less the residual they share, and it uses a Student t quantile. It therefore assumes the
+item improvements are roughly symmetric. With 0-or-1 scores and a baseline far from 50% they are lopsided: a baseline
 that is right on few items can gain on many and lose on few, and each loss is a whole item. Here
 the treatment does nothing on the held-out items and the baseline's accuracy varies. Each cell is
-false `CONFIRMED` / false `REFUTED` / how often the seed-and-item interval contained zero. 4,000
+false `CONFIRMED` / false `REFUTED` / how often the seed-and-item interval contained zero. The two
+false-verdict rates count every simulated study; the coverage counts only the studies that reached
+the confirm rung, since a study stopped earlier has no confirm interval. 4,000
 studies per cell at 6 × 24 and 2,000 at the other sizes (6,000 at 10 × 400 with a 50% baseline).
 
 | Baseline is right | 6 seeds × 24 items | 10 × 100 | 10 × 400 |

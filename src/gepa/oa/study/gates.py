@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 
-from gepa.oa.study.stats import EffectEstimate, power_needs, power_of_test, seeds_for_power
+from gepa.oa.study.stats import EffectEstimate, fits, power_needs, power_of_test, seeds_for_power
 from gepa.oa.study.trend import TrendPoint, fit_trend
 
 
@@ -163,7 +163,7 @@ def _power_gate(
     power = power_of_test(expected, sd, analysis.n_units, config.alpha)
     required = seeds_for_power(expected, sd, alpha=config.alpha, target_power=config.target_power)
     max_seeds = config.max_seeds if config.max_seeds is not None else analysis.n_units
-    if required > max_seeds:
+    if not fits(required, max_seeds):
         decision = GateDecision(
             GateAction.UNAFFORDABLE,
             Verdict.UNAFFORDABLE,
