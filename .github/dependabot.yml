@@ -1,15 +1,11 @@
 version: 2
 updates:
-  # Refresh uv.lock to the newest versions already allowed by pyproject.toml.
-  # lockfile-only does not raise requirement floors or lift intentional ceilings
-  # (for example litellm <1.92). Declared-range edits stay manual / issue-driven.
-  # Version updates are one monthly grouped PR. Security updates stay ungrouped
-  # and are not subject to this schedule, limit, or cooldown.
+  # Retain the lockfile strategy for security fixes only.
   - package-ecosystem: "uv"
     directory: "/"
     schedule:
       interval: "monthly"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     cooldown:
       default-days: 7
     versioning-strategy: "lockfile-only"
@@ -23,11 +19,10 @@ updates:
         patterns:
           - "*"
 
-  # Actions version and SHA hygiene stays weekly.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     cooldown:
       default-days: 7
