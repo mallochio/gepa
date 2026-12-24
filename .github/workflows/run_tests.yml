@@ -110,7 +110,7 @@ jobs:
       - name: Run lint with tests
         run: uv run -p .venv ruff check
       - name: Run tests with pytest
-        run: uv run -p .venv pytest -vv -m "not llm_live and not extra" tests/
+        run: uv run -p .venv pytest -n auto -vv -m "not llm_live and not extra" tests/
       # - name: Install optional dependencies
       #   run: uv sync -p .venv --locked --extra dev --extra test_extras
       # - name: Run extra tests

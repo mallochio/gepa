@@ -63,6 +63,7 @@ dspy = []
 test = [
     "gepa[full]",
     "pytest",
+    "pytest-xdist",
     "pyright",
     # Exercises the psutil-backed child-process cleanup in
     # gepa.utils.code_execution (see tests/test_code_execution.py).
