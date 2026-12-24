@@ -55,7 +55,7 @@ jobs:
       - name: Run tests with pytest
         # Not `uv run` — that would sync the environment back to uv.lock and
         # clobber the fresh resolution under test.
-        run: .venv/bin/python -m pytest -vv -m "not llm_live and not extra" tests/
+        run: .venv/bin/python -m pytest -n auto -vv -m "not llm_live and not extra" tests/
 
   # Runs exactly once per canary run, after all matrix legs settle — a per-leg
   # notifier would race on the first simultaneous failures and file duplicate
